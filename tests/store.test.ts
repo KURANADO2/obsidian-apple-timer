@@ -1,0 +1,200 @@
+import { beforeEach, describe, expect, test } from 'vitest'
+import { DEFAULT_SETTINGS, Settings } from '../src/settings'
+import { RecordStore, VaultIO } from '../src/records/store'
+import { formatRecordLine } from '../src/records/format'
+import type { SessionRecord } from '../src/types'
+
+/** in-memory VaultIO recording every call, for order and content assertions */
+class FakeIO implements VaultIO {
+	files = new Map<string, string>()
+	dirs = new Set<string>()
+	calls: string[] = []
+	appendError: Error | null = null
+
+	async exists(path: string): Promise<boolean> {
+		this.calls.push(`exists:${path}`)
+		return this.files.has(path) || this.dirs.has(path)
+	}
+
+	async mkdir(path: string): Promise<void> {
+		this.calls.push(`mkdir:${path}`)
+		this.dirs.add(path)
+	}
+
+	async append(path: string, text: string): Promise<void> {
+		this.calls.push(`append:${path}`)
+		if (this.appendError) throw this.appendError
+		this.files.set(path, (this.files.get(path) ?? '') + text)
+	}
+
+	async read(path: string): Promise<string | null> {
+		this.calls.push(`read:${path}`)
+		return this.files.get(path) ?? null
+	}
+
+	async modify(path: string, fn: (content: string) => string): Promise<boolean> {
+		this.calls.push(`modify:${path}`)
+		const current = this.files.get(path)
+		if (current === undefined) return false
+		this.files.set(path, fn(current))
+		return true
+	}
+}
+
+const start = new Date(2026, 11, 1, 10, 0).getTime()
+const end = new Date(2026, 11, 1, 10, 25).getTime()
+
+function rec(over: Partial<SessionRecord> = {}): SessionRecord {
+	return {
+		title: 'Write the thing',
+		startMs: start,
+		endMs: end,
+		durationMinutes: 25,
+		status: 'done',
+		interruptions: 0,
+		taskPath: null,
+		taskBlockId: null,
+		author: '',
+		...over,
+	}
+}
+
+const TASK_FILE = 'Projects/X.md'
+const TASK_CONTENT = '# Projects\n\n- [ ] Write the thing ^pomo-abc123\n- [ ] Other task\n'
+const CHILD_LINE = '\t- [🍎:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)'
+
+let io: FakeIO
+
+function storeWith(over: Partial<Settings> = {}): RecordStore {
+	const settings: Settings = { ...DEFAULT_SETTINGS, ...over }
+	return new RecordStore(io, () => settings)
+}
+
+beforeEach(() => {
+	io = new FakeIO()
+})
+
+describe('write: record file', () => {
+	test('new folder + new file: mkdir, then header, then record line — in that order', async () => {
+		await storeWith().write(rec())
+		expect(io.calls).toEqual([
+			'exists:Pomodoro',
+			'mkdir:Pomodoro',
+			'exists:Pomodoro/2026-12.md',
+			'append:Pomodoro/2026-12.md',
+			'append:Pomodoro/2026-12.md',
+		])
+		expect(io.files.get('Pomodoro/2026-12.md')).toBe(
+			`# Apple Timer Log 2026-12\n\n${formatRecordLine(rec())}\n`
+		)
+	})
+
+	test('existing file in existing folder: pure append, no mkdir, no second header', async () => {
+		io.dirs.add('Pomodoro')
+		io.files.set('Pomodoro/2026-12.md', '# Apple Timer Log 2026-12\n\n- 🍎 old (start:: 2026-12-01 09:00)(end:: 2026-12-01 09:25)(dur:: 25)(status:: done)\n')
+		await storeWith().write(rec())
+		expect(io.calls).not.toContain('mkdir:Pomodoro')
+		const content = io.files.get('Pomodoro/2026-12.md')!
+		expect(content.match(/# Apple Timer Log/g)).toHaveLength(1)
+		expect(content.endsWith(`${formatRecordLine(rec())}\n`)).toBe(true)
+	})
+
+	test('enableLogging=false skips the record file entirely', async () => {
+		await storeWith({ enableLogging: false }).write(rec())
+		expect(io.files.size).toBe(0)
+		expect(io.calls).toEqual([])
+	})
+
+	test('record is archived by startMs (a session crossing midnight stays on its start day)', async () => {
+		const lateStart = new Date(2026, 11, 1, 23, 50).getTime()
+		const lateEnd = new Date(2026, 11, 2, 0, 15).getTime()
+		await storeWith({ rotation: 'daily' }).write(rec({ startMs: lateStart, endMs: lateEnd }))
+		expect(io.files.has('Pomodoro/2026-12-01.md')).toBe(true)
+		expect(io.files.has('Pomodoro/2026-12-02.md')).toBe(false)
+	})
+
+	test('append errors propagate to the caller (never swallowed)', async () => {
+		io.appendError = new Error('iCloud sync failure')
+		await expect(storeWith().write(rec())).rejects.toThrow('iCloud sync failure')
+	})
+})
+
+describe('write: task child line', () => {
+	test('done record with task anchor inserts the child line under the block reference', async () => {
+		io.dirs.add('Pomodoro')
+		io.files.set(TASK_FILE, TASK_CONTENT)
+		await storeWith().write(rec({ taskPath: TASK_FILE, taskBlockId: 'pomo-abc123' }))
+		expect(io.files.get(TASK_FILE)).toBe(
+			`# Projects\n\n- [ ] Write the thing ^pomo-abc123\n${CHILD_LINE}\n- [ ] Other task\n`
+		)
+	})
+
+	test('abandoned record writes no child line', async () => {
+		io.dirs.add('Pomodoro')
+		io.files.set(TASK_FILE, TASK_CONTENT)
+		await storeWith().write(rec({ status: 'abandoned', taskPath: TASK_FILE, taskBlockId: 'pomo-abc123' }))
+		expect(io.files.get(TASK_FILE)).toBe(TASK_CONTENT)
+	})
+
+	test('writeTaskChildLine=false writes only the record file', async () => {
+		io.dirs.add('Pomodoro')
+		io.files.set(TASK_FILE, TASK_CONTENT)
+		await storeWith({ writeTaskChildLine: false }).write(
+			rec({ taskPath: TASK_FILE, taskBlockId: 'pomo-abc123' })
+		)
+		expect(io.files.get(TASK_FILE)).toBe(TASK_CONTENT)
+		expect(io.files.has('Pomodoro/2026-12.md')).toBe(true)
+	})
+
+	test('note-level anchor (no blockId) writes no child line', async () => {
+		io.dirs.add('Pomodoro')
+		io.files.set(TASK_FILE, TASK_CONTENT)
+		await storeWith().write(rec({ taskPath: TASK_FILE, taskBlockId: null }))
+		expect(io.files.get(TASK_FILE)).toBe(TASK_CONTENT)
+	})
+
+	test('enableLogging=false still writes the child line when enabled', async () => {
+		io.files.set(TASK_FILE, TASK_CONTENT)
+		await storeWith({ enableLogging: false }).write(
+			rec({ taskPath: TASK_FILE, taskBlockId: 'pomo-abc123' })
+		)
+		expect(io.files.has('Pomodoro/2026-12.md')).toBe(false)
+		expect(io.files.get(TASK_FILE)).toContain(CHILD_LINE)
+	})
+})
+
+describe('insertTaskChildLine', () => {
+	test('hit: inserts after the block-reference line and returns true', async () => {
+		io.files.set(TASK_FILE, TASK_CONTENT)
+		const ok = await storeWith().insertTaskChildLine(TASK_FILE, 'pomo-abc123', CHILD_LINE)
+		expect(ok).toBe(true)
+		expect(io.files.get(TASK_FILE)).toBe(
+			`# Projects\n\n- [ ] Write the thing ^pomo-abc123\n${CHILD_LINE}\n- [ ] Other task\n`
+		)
+	})
+
+	test('miss: block reference absent → content unchanged, returns false (no throw)', async () => {
+		io.files.set(TASK_FILE, TASK_CONTENT)
+		const ok = await storeWith().insertTaskChildLine(TASK_FILE, 'pomo-doesnotexist', CHILD_LINE)
+		expect(ok).toBe(false)
+		expect(io.files.get(TASK_FILE)).toBe(TASK_CONTENT)
+	})
+
+	test('missing file → returns false', async () => {
+		const ok = await storeWith().insertTaskChildLine('Projects/Nope.md', 'pomo-abc123', CHILD_LINE)
+		expect(ok).toBe(false)
+	})
+})
+
+describe('readToday', () => {
+	test('returns the current rotation file content', async () => {
+		io.files.set('Pomodoro/2026-12.md', '# Apple Timer Log 2026-12\n\n- 🍎 x\n')
+		const content = await storeWith().readToday(new Date(2026, 11, 15, 8, 0).getTime())
+		expect(content).toBe('# Apple Timer Log 2026-12\n\n- 🍎 x\n')
+	})
+
+	test('missing file → empty string', async () => {
+		const content = await storeWith().readToday(start)
+		expect(content).toBe('')
+	})
+})
