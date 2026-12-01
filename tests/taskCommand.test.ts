@@ -1,0 +1,109 @@
+import { describe, expect, test } from 'vitest'
+import AppleTimerPlugin from '../src/main'
+import { DEFAULT_SETTINGS } from '../src/settings'
+import { TimerEngine } from '../src/timer/engine'
+import type { TimerConfig, TimerSnapshot } from '../src/types'
+
+const T0 = 1_700_000_000_000
+
+function config(over: Partial<TimerConfig> = {}): TimerConfig {
+	return {
+		focusMinutes: 25,
+		shortBreakMinutes: 5,
+		longBreakMinutes: 15,
+		longBreakInterval: 4,
+		autoStartBreak: false,
+		autoStartFocus: false,
+		author: '',
+		...over,
+	}
+}
+
+/** the plugin shell with just enough fake app/services for startTaskPomodoro */
+function makePlugin(engine: TimerEngine) {
+	const app = {
+		workspace: {
+			getActiveFile: () => ({ path: 'Notes/N.md', basename: 'N', extension: 'md' }),
+			getLeavesOfType: () => [],
+			getRightLeaf: () => null,
+			revealLeaf: () => undefined,
+		},
+	}
+	const plugin = new AppleTimerPlugin(app as never, {} as never)
+	const p = plugin as unknown as Record<string, unknown>
+	p.app = app
+	p.settings = { ...DEFAULT_SETTINGS }
+	p.engine = engine
+	p.sound = { unlock: () => undefined }
+	return plugin
+}
+
+function callStartTaskPomodoro(plugin: AppleTimerPlugin, editor: unknown): void {
+	const p = plugin as unknown as { startTaskPomodoro(editor: unknown): void }
+	p.startTaskPomodoro(editor)
+}
+
+function fakeEditor(lines: string[]) {
+	return {
+		getCursor: () => ({ line: 0, ch: 0 }),
+		getLine: (n: number) => lines[n] ?? '',
+		setLine: (n: number, value: string) => {
+			lines[n] = value
+		},
+	}
+}
+
+function engineInPhase(snapshot: TimerSnapshot | null, nowMs: number): TimerEngine {
+	return TimerEngine.restore(snapshot, config(), nowMs).engine
+}
+
+const breakSnapshot: TimerSnapshot = {
+	phase: 'shortBreak',
+	running: false,
+	endsAtMs: null,
+	remainingMs: 5 * 60_000,
+	startedAtMs: null,
+	cycleIndex: 1,
+	title: 'prev',
+	anchor: null,
+	interruptions: 0,
+}
+
+describe('startTaskPomodoro availability guard', () => {
+	test('while a focus is running the note is NOT touched and no second focus starts (I1)', () => {
+		const engine = new TimerEngine(config(), () => T0)
+		engine.startFocus({ title: 'already going' })
+		const plugin = makePlugin(engine)
+
+		const lines = ['- [ ] Task']
+		callStartTaskPomodoro(plugin, fakeEditor(lines))
+
+		expect(lines[0]).toBe('- [ ] Task') // no block reference appended
+		expect(engine.getSnapshot().title).toBe('already going') // original session untouched
+		expect(engine.getSnapshot().startedAtMs).toBe(T0)
+	})
+
+	test('during a break the note is NOT touched either', () => {
+		const engine = engineInPhase(breakSnapshot, T0)
+		const plugin = makePlugin(engine)
+
+		const lines = ['- [ ] Task']
+		callStartTaskPomodoro(plugin, fakeEditor(lines))
+
+		expect(lines[0]).toBe('- [ ] Task')
+		expect(engine.getSnapshot().phase).toBe('shortBreak')
+	})
+
+	test('idle positive control: appends the block reference and starts the anchored focus', () => {
+		const engine = new TimerEngine(config(), () => T0)
+		const plugin = makePlugin(engine)
+
+		const lines = ['- [ ] Task']
+		callStartTaskPomodoro(plugin, fakeEditor(lines))
+
+		expect(lines[0]).toMatch(/^- \[ \] Task \^pomo-[a-z0-9]{6}$/)
+		const snapshot = engine.getSnapshot()
+		expect(snapshot.phase).toBe('focus')
+		expect(snapshot.anchor).toMatchObject({ kind: 'task', path: 'Notes/N.md', display: 'Task' })
+	})
+})

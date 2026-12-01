@@ -71,6 +71,58 @@ export async function handleRestart(resolution: RestartResolution, deps: Restart
 	await deps.write({ ...resolution.record, status })
 }
 
+/**
+ * Snapshot persistence with three guards (review C1 + iCloud courtesy):
+ * - rulingPending: while an expired focus awaits the user's ruling, the stale
+ *   snapshot MUST stay in data.json — the idle engine's periodic save would
+ *   otherwise null it and an app exit before the ruling would silently drop
+ *   the record (Review Focus 1).
+ * - memoization: identical JSON is never rewritten (a running focus snapshot
+ *   is constant, so the per-second call costs zero writes).
+ * - throttle ≥2s with a trailing forced write, so the latest state is never lost.
+ */
+export class SnapshotPersistence {
+	rulingPending = false
+	private lastJson = ''
+	private lastSaveMs = 0
+	private trailingTimer: ReturnType<typeof setTimeout> | null = null
+
+	constructor(
+		private readState: () => TimerSnapshot | null,
+		private commit: (snapshot: TimerSnapshot | null) => Promise<void>,
+		private throttleMs = 2000
+	) {}
+
+	async save(force = false, nowMs: number = Date.now()): Promise<void> {
+		if (this.rulingPending) return
+		const toStore = this.readState()
+		const json = JSON.stringify(toStore)
+		if (!force && json === this.lastJson) return
+		if (!force && nowMs - this.lastSaveMs < this.throttleMs) {
+			this.scheduleTrailing()
+			return
+		}
+		this.lastSaveMs = nowMs
+		this.lastJson = json
+		await this.commit(toStore)
+	}
+
+	private scheduleTrailing(): void {
+		if (this.trailingTimer !== null) return
+		this.trailingTimer = setTimeout(() => {
+			this.trailingTimer = null
+			void this.save(true)
+		}, this.throttleMs)
+	}
+
+	dispose(): void {
+		if (this.trailingTimer !== null) {
+			clearTimeout(this.trailingTimer)
+			this.trailingTimer = null
+		}
+	}
+}
+
 export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	settings: Settings = DEFAULT_SETTINGS
 	engine!: TimerEngine
@@ -82,20 +134,24 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	todayStats = { count: 0, minutes: 0 }
 	private statsDay = ''
 
-	private lastSnapshotSaveMs = 0
-	private lastSnapshotJson = ''
-	private snapshotTrailingTimer: number | null = null
+	/**
+	 * authoritative in-memory copy of data.json, loaded once at startup —
+	 * every save path mutates this object and writes it whole, so concurrent
+	 * settings/snapshot saves can never roll each other back (review I2)
+	 */
+	private data: PluginData = {}
+	private snapshots!: SnapshotPersistence
 
 	async onload(): Promise<void> {
-		const data = ((await this.loadData()) ?? {}) as PluginData
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, data.settings ?? {})
+		this.data = ((await this.loadData()) ?? {}) as PluginData
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, this.data.settings ?? {})
 
 		this.sound = new SoundPlayer(this.app)
 		this.store = new RecordStore(obsidianVaultIO(this.app.vault), () => this.settings)
 
 		// restart resolution: restore (or rule on) a snapshot that outlived the app
 		const restored = TimerEngine.restore(
-			data.snapshot ?? null,
+			this.data.snapshot ?? null,
 			settingsToTimerConfig(this.settings),
 			Date.now()
 		)
@@ -103,6 +159,24 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.engine.on((event) => {
 			void this.handleEngineEvent(event)
 		})
+
+		this.snapshots = new SnapshotPersistence(
+			() => {
+				const s = this.engine.getSnapshot()
+				// idle keeps no residue (plan Task 11, behavior 1)
+				return s.phase === 'idle' ? null : s
+			},
+			async (snapshot) => {
+				this.data.snapshot = snapshot
+				try {
+					await this.saveData(this.data)
+				} catch (e) {
+					console.warn('Apple Timer: snapshot save failed', e)
+				}
+			}
+		)
+		// until an expired-focus ruling is made, the stale snapshot must survive (review C1)
+		this.snapshots.rulingPending = restored.resolution.action === 'prompt-expired-focus'
 
 		this.registerView(VIEW_TYPE, (leaf) =>
 			new TimerView(leaf, {
@@ -130,7 +204,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			window.setInterval(() => {
 				this.engine.tick()
 				this.statusBar.update()
-				void this.saveSnapshot()
+				void this.snapshots.save()
 			}, 1000)
 		)
 
@@ -211,10 +285,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	}
 
 	onunload(): void {
-		if (this.snapshotTrailingTimer !== null) {
-			window.clearTimeout(this.snapshotTrailingTimer)
-			this.snapshotTrailingTimer = null
-		}
+		this.snapshots?.dispose()
 	}
 
 	getSettings(): Settings {
@@ -222,9 +293,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	}
 
 	async saveSettings(): Promise<void> {
-		const data = ((await this.loadData()) ?? {}) as PluginData
-		data.settings = this.settings
-		await this.saveData(data)
+		this.data.settings = this.settings
+		await this.saveData(this.data)
 		// duration/automation changes apply to subsequent phases immediately
 		this.engine?.setConfig(settingsToTimerConfig(this.settings))
 		this.statusBar?.setVisible(this.settings.showStatusBar)
@@ -252,8 +322,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 					new ExpiredSessionModal(this.app, record, resolve).open()
 				}),
 		})
-		// persist the post-ruling state (e.g. silent-idle clears the snapshot)
-		await this.saveSnapshot(true)
+		// the ruling is done (or nothing was pending): snapshots may follow the engine again
+		this.snapshots.rulingPending = false
+		await this.snapshots.save(true)
 		this.refreshUI()
 	}
 
@@ -325,7 +396,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		}
 		// every event refreshes the UI and persists the snapshot
 		this.refreshUI()
-		await this.saveSnapshot()
+		await this.snapshots.save()
 	}
 
 	private refreshUI(): void {
@@ -335,39 +406,16 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		}
 	}
 
-	// ---- snapshot persistence (data.json = { settings, snapshot }) ----
-
-	private async saveSnapshot(force = false): Promise<void> {
-		const snap = this.engine.getSnapshot()
-		// idle keeps no residue (plan Task 11, behavior 1)
-		const toStore: TimerSnapshot | null = snap.phase === 'idle' ? null : snap
-		const json = JSON.stringify(toStore)
-		// unchanged state → no write (courtesy to the iCloud-synced vault)
-		if (!force && json === this.lastSnapshotJson) return
-		const now = Date.now()
-		if (!force && now - this.lastSnapshotSaveMs < 2000) {
-			// throttle to ≥2s but never lose the latest state: schedule a trailing write
-			if (this.snapshotTrailingTimer === null) {
-				this.snapshotTrailingTimer = window.setTimeout(() => {
-					this.snapshotTrailingTimer = null
-					void this.saveSnapshot(true)
-				}, 2000)
-			}
-			return
-		}
-		this.lastSnapshotSaveMs = now
-		this.lastSnapshotJson = json
-		try {
-			const data = ((await this.loadData()) ?? {}) as PluginData
-			data.snapshot = toStore
-			await this.saveData(data)
-		} catch (e) {
-			console.warn('Apple Timer: snapshot save failed', e)
-		}
-	}
+	// ---- snapshot persistence lives in SnapshotPersistence (see above) ----
 
 	/** shared logic of context-menu click and apple-timer-start-task command */
 	private startTaskPomodoro(editor: Editor): void {
+		// availability first — never touch the user's note when the engine would
+		// refuse the session anyway (review I1)
+		if (this.engine.getSnapshot().phase !== 'idle') {
+			new Notice('Apple Timer: a session is already running — finish or abandon it first')
+			return
+		}
 		const ctx = getTaskContextAtCursor(editor)
 		const file = this.app.workspace.getActiveFile()
 		if (!ctx || !file || ctx.inCodeFence) {

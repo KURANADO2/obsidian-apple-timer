@@ -611,3 +611,48 @@ describe('event hygiene', () => {
 		expect(types(seen)).toEqual(['focus-started'])
 	})
 })
+
+describe('idle hygiene (review I3)', () => {
+	test('completing a full cycle back to idle clears title, anchor and interruptions', () => {
+		const { engine } = engineWith()
+		engine.startFocus({ title: 'T', anchor: taskAnchor })
+		engine.registerInterruption()
+		t += 25 * MIN
+		engine.tick()
+		// during the break the completed session's context is still visible
+		expect(engine.getSnapshot().title).toBe('T')
+		expect(engine.getSnapshot().anchor).toEqual(taskAnchor)
+		engine.start()
+		t += 5 * MIN
+		engine.tick()
+		const idle = engine.getSnapshot()
+		expect(idle.phase).toBe('idle')
+		expect(idle.title).toBe('')
+		expect(idle.anchor).toBeNull()
+		expect(idle.interruptions).toBe(0)
+	})
+
+	test('abandon also returns to a clean idle', () => {
+		const { engine } = engineWith()
+		engine.startFocus({ title: 'Doomed', anchor: taskAnchor })
+		engine.registerInterruption()
+		t += 3 * MIN
+		engine.abandon()
+		const idle = engine.getSnapshot()
+		expect(idle.phase).toBe('idle')
+		expect(idle.title).toBe('')
+		expect(idle.anchor).toBeNull()
+		expect(idle.interruptions).toBe(0)
+	})
+
+	test('auto-start inheritance still works after idle clearing (lastCompleted is separate)', () => {
+		const { engine } = engineWith({ autoStartBreak: true, autoStartFocus: true })
+		engine.startFocus({ title: 'Chained', anchor: taskAnchor })
+		t += 25 * MIN
+		engine.tick()
+		t += 5 * MIN
+		engine.tick()
+		expect(engine.getSnapshot().title).toBe('Chained')
+		expect(engine.getSnapshot().anchor).toEqual(taskAnchor)
+	})
+})

@@ -1,6 +1,6 @@
 import { App, FuzzySuggestModal, MarkdownView, Notice } from 'obsidian'
 import { anchorFromTask } from '../anchor/editor'
-import { ensureBlockId, isInsideCodeFence, newBlockId, parseTaskLine, ParsedTaskLine } from '../anchor/taskLine'
+import { collectTaskLines, ensureBlockId, newBlockId, ParsedTaskLine } from '../anchor/taskLine'
 import type { Settings } from '../settings'
 import type { Anchor } from '../types'
 
@@ -57,12 +57,8 @@ export async function pickTaskAnchorViaModal(app: App, settings: Settings): Prom
 	}
 	const editor = view.editor
 	const lines = editor.getValue().split('\n')
-	const items: TaskItem[] = []
-	for (let i = 0; i < lines.length; i++) {
-		if (isInsideCodeFence(lines.slice(0, i))) continue
-		const parsed = parseTaskLine(lines[i])
-		if (parsed) items.push({ lineNo: i, parsed })
-	}
+	// single-pass collection, skips fenced code (Review Focus 2, review I4)
+	const items: TaskItem[] = collectTaskLines(lines)
 	if (items.length === 0) {
 		new Notice('Apple Timer: no checkbox tasks in this note')
 		return null

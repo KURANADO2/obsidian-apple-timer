@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { ensureBlockId, isInsideCodeFence, newBlockId, parseTaskLine } from '../src/anchor/taskLine'
+import { collectTaskLines, ensureBlockId, isInsideCodeFence, newBlockId, parseTaskLine } from '../src/anchor/taskLine'
 
 describe('parseTaskLine', () => {
 	test('standard unchecked task', () => {
@@ -123,5 +123,41 @@ describe('ensureBlockId', () => {
 			blockId: 'custom-id',
 			changed: false,
 		})
+	})
+})
+
+describe('collectTaskLines (review I4: single pass, O(n))', () => {
+	test('collects checkbox lines with line numbers, skipping fenced code', () => {
+		const lines = [
+			'# Tasks',
+			'- [ ] real one',
+			'```md',
+			'- [ ] fake inside fence',
+			'```',
+			'\t- [x] real two',
+			'~~~',
+			'- [ ] fake inside tilde fence',
+			'~~~',
+			'- [ ] real three',
+		]
+		const items = collectTaskLines(lines)
+		expect(items.map((i) => i.lineNo)).toEqual([1, 5, 9])
+		expect(items[0].parsed.text).toBe('real one')
+		expect(items[1].parsed.checked).toBe(true)
+		expect(items[2].parsed.text).toBe('real three')
+	})
+
+	test('an unclosed fence suppresses everything after it', () => {
+		expect(collectTaskLines(['```', '- [ ] a', '- [ ] b'])).toEqual([])
+	})
+
+	test('agrees with isInsideCodeFence on every line (equivalence to the old O(n²) path)', () => {
+		const lines = ['text', '```', '- [ ] x', '```', '- [ ] y', '~~~', '- [ ] z']
+		const collected = collectTaskLines(lines)
+		const reference = lines
+			.map((line, i) => ({ line, i }))
+			.filter(({ line, i }) => !isInsideCodeFence(lines.slice(0, i)) && parseTaskLine(line))
+			.map(({ i }) => i)
+		expect(collected.map((c) => c.lineNo)).toEqual(reference)
 	})
 })

@@ -23,13 +23,43 @@ export function parseTaskLine(line: string): ParsedTaskLine | null {
 	}
 }
 
+/** true when the line opens or closes a ``` / ~~~ code fence */
+export function isFenceLine(line: string): boolean {
+	return FENCE_RE.test(line)
+}
+
 /** true when an odd number of fence markers precede this position (Review Focus 2) */
 export function isInsideCodeFence(linesBefore: string[]): boolean {
 	let fences = 0
 	for (const line of linesBefore) {
-		if (FENCE_RE.test(line)) fences++
+		if (isFenceLine(line)) fences++
 	}
 	return fences % 2 === 1
+}
+
+export interface CollectedTaskLine {
+	lineNo: number
+	parsed: ParsedTaskLine
+}
+
+/**
+ * Single-pass collection of every task line in a document, skipping lines
+ * inside ``` / ~~~ code fences. O(n) — safe for huge notes (review I4).
+ */
+export function collectTaskLines(lines: string[]): CollectedTaskLine[] {
+	const out: CollectedTaskLine[] = []
+	let fences = 0
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i]
+		if (isFenceLine(line)) {
+			fences++
+			continue
+		}
+		if (fences % 2 === 1) continue
+		const parsed = parseTaskLine(line)
+		if (parsed) out.push({ lineNo: i, parsed })
+	}
+	return out
 }
 
 /** 'pomo-' + 6 chars of [a-z0-9]; rng injectable for deterministic tests */

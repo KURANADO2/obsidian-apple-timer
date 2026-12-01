@@ -194,7 +194,7 @@ body.theme-dark .at-root {
 .at-btn.at-danger:hover {
 	background: var(--background-modifier-error);
 	border-color: transparent;
-	color: #fff;
+	color: var(--text-on-accent, #fff);
 }
 
 /* ---- 6. apple row ---- */

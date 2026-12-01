@@ -256,6 +256,11 @@ export class TimerEngine {
 		this.remainingMs = null
 		this.startedAtMs = null
 		this.hasStartedCurrentPhase = false
+		// idle shows a clean panel: the finished session's context must not linger
+		// (auto-start inheritance reads lastCompleted, which stays untouched)
+		this.title = ''
+		this.anchor = null
+		this.interruptions = 0
 	}
 
 	private buildRecord(status: 'done' | 'abandoned', endMs: number, durationMinutes: number): SessionRecord {
