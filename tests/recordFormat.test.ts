@@ -84,6 +84,10 @@ describe('sanitizeTitle', () => {
 	test('trims surrounding whitespace', () => {
 		expect(sanitizeTitle('  padded  ')).toBe('padded')
 	})
+
+	test('closing parens become full-width so the paren-wrapped field cannot terminate early', () => {
+		expect(sanitizeTitle('Fix (edge) case')).toBe('Fix （edge） case')
+	})
 })
 
 describe('formatRecordLine', () => {
@@ -96,7 +100,7 @@ describe('formatRecordLine', () => {
 			author: 'jing',
 		})
 		expect(formatRecordLine(r)).toBe(
-			'- 🍎 写设计文档 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
+			'- 🍎 (title:: 写设计文档) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
 			+ ' (interruptions:: 1) (anchor:: [[ProjectX#^pomo-a1b2c3]]) (author:: jing)'
 		)
 	})
@@ -109,6 +113,7 @@ describe('formatRecordLine', () => {
 
 	test('omits optional fields when interruptions=0 / no task / no author', () => {
 		const line = formatRecordLine(rec({ title: 'Plain' }))
+		expect(line).toContain('(title:: Plain)')
 		expect(line).not.toContain('interruptions')
 		expect(line).not.toContain('anchor::')
 		expect(line).not.toContain('author')
@@ -116,7 +121,7 @@ describe('formatRecordLine', () => {
 
 	test('title with :: is sanitized inside the line', () => {
 		expect(formatRecordLine(rec({ title: 'Fix::this' }))).toBe(
-			'- 🍎 Fix: this (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
+			'- 🍎 (title:: Fix: this) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
 		)
 	})
 
@@ -159,7 +164,7 @@ describe('formatTaskChildLine', () => {
 
 describe('parseRecordLines', () => {
 	test('parses a full record line back into a SessionRecord', () => {
-		const line = '- 🍎 写设计文档 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
+		const line = '- 🍎 (title:: 写设计文档) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
 			+ '(interruptions:: 1)(task:: [[ProjectX#^pomo-a1b2c3]])(author:: jing)'
 		expect(parseRecordLines(line)).toEqual([
 			rec({

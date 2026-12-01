@@ -49,20 +49,20 @@ Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https:/
 **Record line** (one per session; optional fields omitted when empty; fields space-separated):
 
 ```markdown
-- 🍎 Write the design doc (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (interruptions:: 1) (anchor:: [[ProjectX#^apple-a1b2c3]]) (author:: jing)
+- 🍎 (title:: Write the design doc) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (interruptions:: 1) (anchor:: [[ProjectX#^apple-a1b2c3]]) (author:: jing)
 ```
 
-In Obsidian's reading view the line renders as its bare values (`🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done …`) — no locale mangling, keys hidden by the paren syntax.
+Every value is a dataview inline field, so the reading view renders the row as uniform chips: `🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done …`. Untitled rows skip the title chip and start with the time chip — the spacing after 🍎 stays identical either way.
 
-Break rows look the same but start with 🍏 and carry `(kind:: break)` (dataview cannot see the emoji, so rest rows need an explicit field); focus rows omit `kind`. The panel's today summary and the snippet below count **focus rows only**.
+Break rows look the same but start with 🍏 and carry `(kind:: break)` (dataview cannot see the emoji marker, so rest rows need an explicit field); focus rows omit `kind`. The panel's today summary and the snippet below count **focus rows only**.
 
 ```markdown
-- 🍏 [start:: 2026-12-01 10:25] [end:: 2026-12-01 10:30] [dur:: 5] [status:: done] [kind:: break]
+- 🍏 (start:: 2026-12-01 10:25) (end:: 2026-12-01 10:30) (dur:: 5) (status:: done) (kind:: break)
 ```
 
 | Field | Meaning |
 |---|---|
-| title | text after 🍎; empty when untitled; `::` in titles is sanitized to `: ` so dataview never misreads it |
+| `title` | inline field, omitted when untitled; sanitized: `::` → `: ` and half-width parens → full-width, so the field value can neither be misread nor terminate early |
 | `start` / `end` | local time `YYYY-MM-DD HH:mm`, kept human-readable on purpose: dataview indexes these as strings, which sort chronologically as-is; for date math use `date(substr(start, 0, 10))`. Fields are space-separated because live testing showed adjacent parens make dataview drop every second field |
 | `dur` | whole minutes (number, SUM-friendly); abandoned sessions carry actual elapsed minutes |
 | `status` | `done` or `abandoned` |

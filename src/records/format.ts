@@ -44,20 +44,31 @@ export function taskLink(path: string, blockId: string | null): string {
 	return blockId ? `${withoutExt}#^${blockId}` : withoutExt
 }
 
-/** `::` would be misread by dataview as a field marker — defuse it, then trim */
+/**
+ * `::` would be misread by dataview as a field marker; `)` would terminate a
+ * paren-wrapped inline field early — both defused (parens to full-width for
+ * visual symmetry), then trim.
+ */
 export function sanitizeTitle(title: string): string {
-	return title.replace(/::/g, ': ').trim()
+	return title
+		.replace(/::/g, ': ')
+		.replace(/\(/g, '（')
+		.replace(/\)/g, '）')
+		.trim()
 }
 
 const DATE_TIME = '\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}'
-const RECORD_LINE = new RegExp(
-	'^- (?<marker>🍎|🍏)(?<title>.*?) ?'
-	+ `\\(start:: (?<start>${DATE_TIME})\\)`
+const FIELDS_TAIL =
+	`\\(start:: (?<start>${DATE_TIME})\\)`
 	+ `\\s*\\(end:: (?<end>${DATE_TIME})\\)`
 	+ '\\s*\\(dur:: (?<dur>\\d+)\\)'
 	+ '\\s*\\(status:: (?<status>done|abandoned)\\)'
 	+ '(?<rest>.*)$'
-)
+// current form: title is an inline field too, so every row starts with chips
+// and the reading-view spacing after the marker stays uniform
+const FIELD_TITLE_LINE = new RegExp(`^- (?<marker>🍎|🍏) ?\\(title:: (?<title>[^)]*)\\) ?${FIELDS_TAIL}`)
+// legacy form: plain-text title (or none) before the first field
+const PLAIN_TITLE_LINE = new RegExp(`^- (?<marker>🍎|🍏)(?<title>.*?) ?${FIELDS_TAIL}`)
 
 function parseTaskLink(link: string): { path: string; blockId: string | null } {
 	const hash = link.indexOf('#^')
@@ -71,7 +82,8 @@ function parseTaskLink(link: string): { path: string; blockId: string | null } {
 export function parseRecordLines(content: string): SessionRecord[] {
 	const records: SessionRecord[] = []
 	for (const line of content.split('\n')) {
-		const m = RECORD_LINE.exec(line.trimEnd())
+		const trimmed = line.trimEnd()
+		const m = FIELD_TITLE_LINE.exec(trimmed) ?? PLAIN_TITLE_LINE.exec(trimmed)
 		if (!m?.groups) continue
 		const { title, start, end, dur, status, rest } = m.groups
 		const startMs = parseDateTime(start)
@@ -112,7 +124,10 @@ export function parseRecordLines(content: string): SessionRecord[] {
 export function formatRecordLine(r: SessionRecord): string {
 	const title = sanitizeTitle(r.title)
 	const marker = r.kind === 'break' ? '🍏' : '🍎'
-	let line = `- ${marker}${title ? ` ${title}` : ''}`
+	// title is an inline field as well, so titled and untitled rows both start
+	// with a dataview chip and the reading-view spacing stays uniform
+	let line = `- ${marker}`
+	if (title) line += ` (title:: ${title})`
 	line += ` (start:: ${formatDateTime(r.startMs)})`
 	line += ` (end:: ${formatDateTime(r.endMs)})`
 	line += ` (dur:: ${r.durationMinutes})`
