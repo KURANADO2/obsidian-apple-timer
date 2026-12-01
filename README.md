@@ -1,6 +1,6 @@
 # Apple Timer
 
-A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar panel, sound alerts, optional session titles, dataview-friendly Markdown logs, and task anchors. Zero configuration needed to start your first pomodoro: the title is optional, everything works offline, and no telemetry is collected.
+A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar panel, sound alerts, optional session titles, dataview-friendly Markdown logs, and task anchors. Zero configuration needed to start your first session: the title is optional, everything works offline, and no telemetry is collected.
 
 > **Apple Timer is an independent open-source plugin playing on the pomodoro (tomato) metaphor. It is not affiliated with, endorsed by, or related to Apple Inc.** The name swaps the tomato for an apple — 🍎 instead of 🍅 — as a fruit word-play brand.
 
@@ -10,10 +10,10 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 
 - **Ring-progress panel** — SVG countdown ring, phase label, apple row for the current cycle, today's summary (`N done · M min today`)
 - **Status bar mini timer** — `🍎 12:34` while focusing, `🍏 04:32` on breaks; click to open the panel; can be turned off
-- **Optional title** — start a pomodoro with or without a name (the title is never mandatory)
-- **Full pomodoro discipline** — pause/resume, abandon (recorded with actual elapsed minutes), skip break, `Interrupted +1` counter (the running count shows on the button and lands in the record's `interruptions` field), long break every N pomodoros
-- **Task anchors** — right-click any `- [ ]` task line to start an anchored pomodoro; a `^apple-xxxxxx` block reference is appended (reused on later sessions; older `^pomo-…` references keep working) and a summary child line is written under the task when the pomodoro completes. Your task text itself is never modified
-- **Markdown log** — every session is appended as a dataview-friendly list item in `Apple/YYYY-MM.md` (rotation: none/daily/monthly/yearly); append-only writes, safe for iCloud/git-synced vaults
+- **Optional title** — start a focus session with or without a name (the title is never mandatory)
+- **Full session discipline** — pause/resume, abandon (recorded with actual elapsed minutes), skip break, `Interrupted +1` counter (the running count shows on the button and lands in the record's `interruptions` field), long break every N focus sessions
+- **Task anchors** — right-click any `- [ ]` task line to start an anchored focus session; a `^apple-xxxxxx` block reference is appended (reused on later sessions; older `^pomo-…` references keep working) and a summary child line is written under the task when the session completes. Your task text itself is never modified
+- **Markdown log** — every completed focus session is appended as a dataview-friendly list item in `Apple/YYYY-MM.md` (rotation: none/daily/monthly/yearly); completed breaks are logged too, marked 🍏 instead of 🍎; append-only writes, safe for iCloud/git-synced vaults
 - **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; preview button; optional desktop notification
 - **Survives restarts** — timer state persists in `data.json`; if a focus session fully elapsed while Obsidian was closed, a dialog asks whether you completed it (nothing is silently dropped or double-recorded)
 - **Mobile-friendly** — no Node-only APIs, `isDesktopOnly: false`; missing APIs (Notification, AudioContext) degrade silently
@@ -31,20 +31,20 @@ Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https:/
 ## Usage
 
 - **Zero-input start**: click the 🍎 ribbon icon (or run *Apple Timer: Start or pause*) — the panel opens with the current note as anchor
-- **Task-anchored start**: put the cursor on a `- [ ]` line → right-click → **🍎 Start a pomodoro for this task** (fake task lines inside code fences are ignored)
-- **Panel**: title input (editable while focusing), Start/Pause/Resume, Abandon, Interrupted +1, Skip break, anchor display with click-to-jump, and *Pick task* to anchor to a task in the open note (locked while a pomodoro runs — one pomodoro, one task)
+- **Task-anchored start**: put the cursor on a `- [ ]` line → right-click → **🍎 Start a focus session for this task** (fake task lines inside code fences are ignored)
+- **Panel**: title input (editable while focusing), Start/Pause/Resume, Abandon, Interrupted +1, Skip break, anchor display with click-to-jump, and *Pick task* to anchor to a task in the open note (locked while a focus session runs — one session, one task)
 
 | Command | Description |
 |---|---|
 | Open timer panel | Open/focus the sidebar panel and the title input |
 | Start or pause | idle → start with active-note anchor; running → pause; paused → resume |
-| Start a pomodoro for the current task | Anchor to the task line under the cursor |
+| Start a focus session for the current task | Anchor to the task line under the cursor |
 | Abandon current session | Record as `abandoned` with elapsed minutes |
 | Skip break | End the current break immediately |
 
 ## Data format
 
-**Log file**: `<Log folder>/<rotation file>.md` — monthly rotation (default) writes `Apple/2026-12.md`; daily `Apple/2026-12-01.md`; yearly `Apple/2026.md`; none `Apple/pomodoro-log.md`. New files start with `# Apple Timer Log 2026-12`. Records are appended, never rewritten; the session is filed under the day it **started**.
+**Log file**: `<Log folder>/<rotation file>.md` — monthly rotation (default) writes `Apple/2026-12.md`; daily `Apple/2026-12-01.md`; yearly `Apple/2026.md`; none `Apple/apple-log.md`. New files start with `# Apple Timer Log 2026-12`. Records are appended, never rewritten; the session is filed under the day it **started**.
 
 **Record line** (one per session; optional fields omitted when empty; fields space-separated):
 
@@ -53,6 +53,12 @@ Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https:/
 ```
 
 In Obsidian's reading view the line renders as its bare values (`🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done …`) — no locale mangling, keys hidden by the paren syntax.
+
+Break rows look the same but start with 🍏 and carry `(kind:: break)` (dataview cannot see the emoji, so rest rows need an explicit field); focus rows omit `kind`. The panel's today summary and the snippet below count **focus rows only**.
+
+```markdown
+- 🍏 [start:: 2026-12-01 10:25] [end:: 2026-12-01 10:30] [dur:: 5] [status:: done] [kind:: break]
+```
 
 | Field | Meaning |
 |---|---|
@@ -73,10 +79,10 @@ Rows written by earlier experimental builds (ISO-T times or the old `task::` key
 	- [🍎:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)
 ```
 
-**Per-task pomodoro summary** — paste into any note as a `dataviewjs` block (adjust the folder to your Log folder setting):
+**Per-task focus summary** — paste into any note as a `dataviewjs` block (adjust the folder to your Log folder setting):
 
 ```dataviewjs
-const rows = dv.pages('"Apple"').file.lists.where(i => i.start && i.status === "done");
+const rows = dv.pages('"Apple"').file.lists.where(i => i.start && i.status === "done" && i.kind !== "break");
 const byTask = {};
 for (const r of rows) {
   const link = r.anchor || r.task; // r.task covers rows written before the anchor rename
@@ -97,9 +103,10 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Group | Setting | Default |
 |---|---|---|
 | Timers | Focus duration | 25 min (slider 1–60) |
+| Timers | Seconds mode (testing) | off — sliders switch to seconds (focus 5–600, breaks 1–300) for fast end-to-end tests; numbers keep their value and change unit when toggled |
 | Timers | Short break / Long break | 5 / 15 min (1–30) |
-| Timers | Long break interval | every 4 pomodoros (2–8) |
-| Automation | Auto-start breaks / Auto-start next pomodoro | off / off (auto-started focus inherits the previous title & anchor) |
+| Timers | Long break interval | every 4 focus sessions (2–8) |
+| Automation | Auto-start breaks / Auto-start next focus session | off / off (auto-started focus inherits the previous title & anchor) |
 | Logging | Enable logging | on |
 | Logging | Log folder | `Apple` |
 | Logging | Log file rotation | Monthly |
@@ -113,7 +120,7 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Appearance | Show status bar timer | on |
 | Author | Author name | empty (field omitted when empty) |
 
-Duration changes apply to subsequent phases — a running pomodoro keeps its schedule.
+Duration changes apply to subsequent phases — a running session keeps its schedule.
 
 ## Known limitations
 
@@ -130,7 +137,7 @@ Duration changes apply to subsequent phases — a running pomodoro keeps its sch
 src/
   main.ts            plugin entry: wiring only (events, commands, persistence)
   types.ts           all shared types
-  timer/engine.ts    pure pomodoro state machine (zero obsidian imports)
+  timer/engine.ts    pure timer state machine (zero obsidian imports)
   format/time.ts     local-time formatting helpers (pure)
   records/format.ts  log line & child line formatting/parsing (pure)
   records/stats.ts   today-count aggregation (pure)
