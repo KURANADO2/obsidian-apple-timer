@@ -5,8 +5,6 @@
  * Extend as later tasks need more surface.
  */
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 export class App {
 	vault = new Vault()
 	workspace: any = {}

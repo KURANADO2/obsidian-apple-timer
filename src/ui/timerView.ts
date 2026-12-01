@@ -36,7 +36,7 @@ export async function activateTimerView(app: App): Promise<void> {
 		leaf = rightLeaf
 		await leaf.setViewState({ type: VIEW_TYPE, active: true })
 	}
-	workspace.revealLeaf(leaf)
+	await workspace.revealLeaf(leaf)
 }
 
 export class TimerView extends ItemView {
@@ -107,23 +107,21 @@ export class TimerView extends ItemView {
 
 		// 1. progress ring
 		const ringWrap = this.rootEl.createDiv({ cls: 'at-ring-wrap' })
-		const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+		const svg = ringWrap.createSvg('svg')
 		svg.setAttribute('viewBox', '0 0 120 120')
 		svg.addClass('at-ring')
-		const track = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+		const track = svg.createSvg('circle')
 		track.setAttribute('cx', '60')
 		track.setAttribute('cy', '60')
 		track.setAttribute('r', String(RING_RADIUS))
 		track.addClass('at-ring-track')
-		this.progressEl = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+		this.progressEl = svg.createSvg('circle')
 		this.progressEl.setAttribute('cx', '60')
 		this.progressEl.setAttribute('cy', '60')
 		this.progressEl.setAttribute('r', String(RING_RADIUS))
 		this.progressEl.setAttribute('transform', 'rotate(-90 60 60)')
 		this.progressEl.setAttribute('stroke-dasharray', String(RING_CIRCUMFERENCE))
 		this.progressEl.addClass('at-ring-progress')
-		svg.appendChild(track)
-		svg.appendChild(this.progressEl)
 		ringWrap.appendChild(svg)
 
 		this.centerEl = ringWrap.createDiv({ cls: 'at-ring-center' })

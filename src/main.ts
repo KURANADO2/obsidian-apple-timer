@@ -25,6 +25,12 @@ function errMsg(e: unknown): string {
 	return e instanceof Error ? e.message : String(e)
 }
 
+/** data.json shape — settings and timer snapshot coexist in one object */
+interface PluginData {
+	settings?: Partial<Settings>
+	snapshot?: TimerSnapshot | null
+}
+
 /** pure mapping — engine config derives from user settings */
 export function settingsToTimerConfig(s: Settings): TimerConfig {
 	return {
@@ -81,7 +87,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	private snapshotTrailingTimer: number | null = null
 
 	async onload(): Promise<void> {
-		const data = (await this.loadData()) ?? {}
+		const data = ((await this.loadData()) ?? {}) as PluginData
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, data.settings ?? {})
 
 		this.sound = new SoundPlayer(this.app)
@@ -89,7 +95,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 		// restart resolution: restore (or rule on) a snapshot that outlived the app
 		const restored = TimerEngine.restore(
-			(data.snapshot as TimerSnapshot | null) ?? null,
+			data.snapshot ?? null,
 			settingsToTimerConfig(this.settings),
 			Date.now()
 		)
@@ -216,7 +222,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	}
 
 	async saveSettings(): Promise<void> {
-		const data = (await this.loadData()) ?? {}
+		const data = ((await this.loadData()) ?? {}) as PluginData
 		data.settings = this.settings
 		await this.saveData(data)
 		// duration/automation changes apply to subsequent phases immediately
@@ -352,7 +358,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.lastSnapshotSaveMs = now
 		this.lastSnapshotJson = json
 		try {
-			const data = (await this.loadData()) ?? {}
+			const data = ((await this.loadData()) ?? {}) as PluginData
 			data.snapshot = toStore
 			await this.saveData(data)
 		} catch (e) {

@@ -91,7 +91,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 		containerEl.empty()
 
 		// ---- Group 1: Timers ----
-		containerEl.createEl('h3', { text: 'Timers' })
+		new Setting(containerEl).setName('Timers').setHeading()
 
 		new Setting(containerEl)
 			.setName('Focus duration')
@@ -150,7 +150,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			)
 
 		// ---- Group 2: Automation ----
-		containerEl.createEl('h3', { text: 'Automation' })
+		new Setting(containerEl).setName('Automation').setHeading()
 
 		new Setting(containerEl)
 			.setName('Auto-start breaks')
@@ -173,11 +173,11 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			)
 
 		// ---- Group 3: Logging ----
-		containerEl.createEl('h3', { text: 'Logging' })
+		new Setting(containerEl).setName('Logging').setHeading()
 
 		new Setting(containerEl)
 			.setName('Enable logging')
-			.setDesc('Write completed and abandoned pomodoros to a markdown log file')
+			.setDesc('Write completed and abandoned pomodoros to a Markdown log file')
 			.addToggle((toggle) =>
 				toggle.setValue(this.s.enableLogging).onChange(async (value) => {
 					this.s.enableLogging = value
@@ -217,7 +217,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			)
 
 		// ---- Group 4: Task linking ----
-		containerEl.createEl('h3', { text: 'Task linking' })
+		new Setting(containerEl).setName('Task linking').setHeading()
 
 		new Setting(containerEl)
 			.setName('Write child line under task')
@@ -240,7 +240,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			)
 
 		// ---- Group 5: Sound ----
-		containerEl.createEl('h3', { text: 'Sound' })
+		new Setting(containerEl).setName('Sound').setHeading()
 
 		new Setting(containerEl)
 			.setName('Enable sound')
@@ -316,7 +316,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			)
 
 		// ---- Group 6: Appearance & author ----
-		containerEl.createEl('h3', { text: 'Appearance & author' })
+		new Setting(containerEl).setName('Appearance & author').setHeading()
 
 		new Setting(containerEl)
 			.setName('Show status bar timer')

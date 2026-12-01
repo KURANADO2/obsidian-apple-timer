@@ -1,0 +1,149 @@
+# Apple Timer
+
+A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar panel, sound alerts, optional session titles, dataview-friendly Markdown logs, and task anchors. Zero configuration needed to start your first pomodoro: the title is optional, everything works offline, and no telemetry is collected.
+
+> **Apple Timer is an independent open-source plugin playing on the pomodoro (tomato) metaphor. It is not affiliated with, endorsed by, or related to Apple Inc.** The name swaps the tomato for an apple — 🍎 instead of 🍅 — as a fruit word-play brand.
+
+**中文简介**：苹果钟是一个 Obsidian 番茄工作法计时插件——侧边栏环形进度面板、声音提醒、可选的番茄标题、dataview 友好的 Markdown 记录、任务锚点关联。安装即用，第一个番茄零配置；完全离线，无任何遥测。名字取「番茄换苹果」的水果文字游戏，与 Apple Inc. 无关
+
+## Features
+
+- **Ring-progress panel** — SVG countdown ring, phase label, apple row for the current cycle, today's summary (`N done · M min today`)
+- **Status bar mini timer** — `🍎 12:34` while focusing, `🍏 04:32` on breaks; click to open the panel; can be turned off
+- **Optional title** — start a pomodoro with or without a name (the title is never mandatory)
+- **Full pomodoro discipline** — pause/resume, abandon (recorded with actual elapsed minutes), skip break, `Interrupted +1` counter, long break every N pomodoros
+- **Task anchors** — right-click any `- [ ]` task line to start an anchored pomodoro; a `^pomo-xxxxxx` block reference is appended (reused on later sessions) and a summary child line is written under the task when the pomodoro completes. Your task text itself is never modified
+- **Markdown log** — every session is appended as a dataview-friendly list item in `Pomodoro/YYYY-MM.md` (rotation: none/daily/monthly/yearly); append-only writes, safe for iCloud/git-synced vaults
+- **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; preview button; optional desktop notification
+- **Survives restarts** — timer state persists in `data.json`; if a focus session fully elapsed while Obsidian was closed, a dialog asks whether you completed it (nothing is silently dropped or double-recorded)
+- **Mobile-friendly** — no Node-only APIs, `isDesktopOnly: false`; missing APIs (Notification, AudioContext) degrade silently
+
+## Installation
+
+Not yet in the community plugin directory (submission pending). Until then:
+
+1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](../../releases)
+2. Create the folder `<your vault>/.obsidian/plugins/apple-timer/` and put the three files in it
+3. In Obsidian: Settings → Community plugins → enable **Apple Timer**
+
+Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https://github.com/TfTHacker/obsidian42-brat) users can also install it by adding the repository URL.
+
+## Usage
+
+- **Zero-input start**: click the 🍎 ribbon icon (or run *Apple Timer: Start or pause*) — the panel opens with the current note as anchor
+- **Task-anchored start**: put the cursor on a `- [ ]` line → right-click → **🍎 Start a pomodoro for this task** (fake task lines inside code fences are ignored)
+- **Panel**: title input (editable while focusing), Start/Pause/Resume, Abandon, Interrupted +1, Skip break, anchor display with click-to-jump, and *Pick task* to anchor to a task in the open note (locked while a pomodoro runs — one pomodoro, one task)
+
+| Command | Description |
+|---|---|
+| Open timer panel | Open/focus the sidebar panel and the title input |
+| Start or pause | idle → start with active-note anchor; running → pause; paused → resume |
+| Start a pomodoro for the current task | Anchor to the task line under the cursor |
+| Abandon current session | Record as `abandoned` with elapsed minutes |
+| Skip break | End the current break immediately |
+
+## Data format
+
+**Log file**: `<Log folder>/<rotation file>.md` — monthly rotation (default) writes `Pomodoro/2026-12.md`; daily `Pomodoro/2026-12-01.md`; yearly `Pomodoro/2026.md`; none `Pomodoro/pomodoro-log.md`. New files start with `# Apple Timer Log 2026-12`. Records are appended, never rewritten; the session is filed under the day it **started**.
+
+**Record line** (one per session; optional fields omitted when empty):
+
+```markdown
+- 🍎 Write the design doc (start:: 2026-12-01 10:00)(end:: 2026-12-01 10:25)(dur:: 25)(status:: done)(interruptions:: 1)(task:: [[ProjectX#^pomo-a1b2c3]])(author:: jing)
+```
+
+| Field | Meaning |
+|---|---|
+| title | text after 🍎; empty when untitled; `::` in titles is sanitized to `: ` so dataview never misreads it |
+| `start` / `end` | local time `YYYY-MM-DD HH:mm` |
+| `dur` | whole minutes (number, SUM-friendly); abandoned sessions carry actual elapsed minutes |
+| `status` | `done` or `abandoned` |
+| `interruptions` | only when > 0 |
+| `task` | wikilink to the anchored note, `#^pomo-…` block for task-level anchors |
+| `author` | only when set in Settings (multi-vault reserve for v2) |
+
+**Task child line** (written under the anchored task on completion, tab-indented, never on abandoned sessions; can be disabled):
+
+```markdown
+- [ ] Finish the feature ^pomo-a1b2c3
+	- [🍎:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)
+```
+
+**Per-task pomodoro summary** — paste into any note as a `dataviewjs` block (adjust the folder to your Log folder setting):
+
+```dataviewjs
+const rows = dv.pages('"Pomodoro"').file.lists.where(i => i.start && i.status === "done");
+const byTask = {};
+for (const r of rows) {
+  const key = r.task ? r.task.toString() : "(no task)";
+  (byTask[key] ??= { count: 0, minutes: 0 });
+  byTask[key].count += 1;
+  byTask[key].minutes += Number(r.dur) || 0;
+}
+dv.table(["Task", "🍎", "Minutes"],
+  Object.entries(byTask).sort((a, b) => b[1].minutes - a[1].minutes)
+    .map(([t, v]) => [t, v.count, v.minutes]));
+```
+
+> The 🍎 key replaces the 🍅 convention used by some community snippets — if you copied such a snippet before, change the emoji in its code once.
+
+## Settings
+
+| Group | Setting | Default |
+|---|---|---|
+| Timers | Focus duration | 25 min (slider 5–60, step 5) |
+| Timers | Short break / Long break | 5 / 15 min (1–30) |
+| Timers | Long break interval | every 4 pomodoros (2–8) |
+| Automation | Auto-start breaks / Auto-start next pomodoro | off / off (auto-started focus inherits the previous title & anchor) |
+| Logging | Enable logging | on |
+| Logging | Log folder | `Pomodoro` |
+| Logging | Log file rotation | Monthly |
+| Task linking | Write child line under task | on |
+| Task linking | Auto-append block reference | on |
+| Sound | Enable sound | on |
+| Sound | Alert sound | Chime (5 built-in + vault audio files) |
+| Sound | Volume | 70% |
+| Sound | Also alert on break end | on |
+| Sound | System notification | off (desktop only; asks for permission when enabled) |
+| Appearance | Show status bar timer | on |
+| Author | Author name | empty (field omitted when empty) |
+
+Duration changes apply to subsequent phases — a running pomodoro keeps its schedule.
+
+## Known limitations
+
+- Log line format is fixed (no Templater/template engine in v1); dataview queries cover customization needs
+- `start`/`end` are stored in **local time**; editing the log from another timezone does not convert them
+- A break paused at exactly 0:00 is indistinguishable from a not-yet-started break in the snapshot — cosmetic only (button label)
+- After a restart mid-session, an abandoned session's active-minutes calculation uses the configured focus length (the original length is not persisted)
+- Today's panel counter is seeded from the log file at startup and day-change; records added by other machines mid-day appear after reload
+- v1 is single-user by design; multi-user presence (see the author field) is planned for v2
+
+## Development
+
+```
+src/
+  main.ts            plugin entry: wiring only (events, commands, persistence)
+  types.ts           all shared types
+  timer/engine.ts    pure pomodoro state machine (zero obsidian imports)
+  format/time.ts     local-time formatting helpers (pure)
+  records/format.ts  log line & child line formatting/parsing (pure)
+  records/stats.ts   today-count aggregation (pure)
+  records/store.ts   append-only vault writes behind a VaultIO seam
+  anchor/            task line parsing, block ids, editor helpers
+  sound/sound.ts     WebAudio synth, file playback, notification guards
+  settings.ts        settings tab & defaults
+  ui/                sidebar panel, task picker, status bar, restart modal
+tests/               vitest unit tests (obsidian stubbed via alias)
+```
+
+- `npm install && npm run dev` — watch build to `main.js`
+- `npm run build` — type-check + production bundle
+- `npm test` — vitest unit suite
+- `npm run lint` — eslint (obsidianmd plugin rules)
+- Manual testing: `dev-vault/` (gitignored) symlinks the plugin into a scratch vault
+- Design doc & implementation plan: `docs/superpowers/`
+
+## License
+
+MIT — see [LICENSE](LICENSE).
