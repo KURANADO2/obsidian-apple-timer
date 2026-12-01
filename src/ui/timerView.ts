@@ -1,0 +1,317 @@
+import { App, ItemView, TFile, WorkspaceLeaf } from 'obsidian'
+import { formatClock } from '../format/time'
+import type { Settings } from '../settings'
+import type { SoundPlayer } from '../sound/sound'
+import type { TimerEngine } from '../timer/engine'
+import type { Anchor, Phase, TimerSnapshot } from '../types'
+import { appleRow, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset } from './viewHelpers'
+
+export const VIEW_TYPE = 'apple-timer-view'
+
+const MINUTE_MS = 60_000
+
+const PHASE_LABEL: Record<Phase, string> = {
+	idle: 'Ready',
+	focus: 'Focus',
+	shortBreak: 'Short break',
+	longBreak: 'Long break',
+}
+
+export interface TimerViewCtx {
+	engine: TimerEngine
+	sound: SoundPlayer
+	getSettings: () => Settings
+	getTodayStats: () => { count: number; minutes: number }
+	pickTaskAnchor(): Promise<Anchor | null>
+	getActiveFileAnchor(): Anchor | null
+}
+
+/** open (or focus) the timer panel in the right sidebar */
+export async function activateTimerView(app: App): Promise<void> {
+	const { workspace } = app
+	let leaf = workspace.getLeavesOfType(VIEW_TYPE)[0]
+	if (!leaf) {
+		const rightLeaf = workspace.getRightLeaf(false)
+		if (!rightLeaf) return
+		leaf = rightLeaf
+		await leaf.setViewState({ type: VIEW_TYPE, active: true })
+	}
+	workspace.revealLeaf(leaf)
+}
+
+export class TimerView extends ItemView {
+	private ctx: TimerViewCtx
+
+	private clockEl!: HTMLElement
+	private phaseEl!: HTMLElement
+	private centerEl!: HTMLElement
+	private progressEl!: SVGCircleElement
+	private anchorTextEl!: HTMLElement
+	private pickBtnEl!: HTMLButtonElement
+	private titleInputEl!: HTMLInputElement
+	private buttonsEl!: HTMLElement
+	private applesEl!: HTMLElement
+	private todayEl!: HTMLElement
+	private rootEl!: HTMLElement
+
+	private unsubscribe: (() => void) | null = null
+	/** anchor picked while idle — consumed by the next Start */
+	private pendingAnchor: Anchor | null = null
+
+	constructor(leaf: WorkspaceLeaf, ctx: TimerViewCtx) {
+		super(leaf)
+		this.ctx = ctx
+	}
+
+	getViewType(): string {
+		return VIEW_TYPE
+	}
+
+	getDisplayText(): string {
+		return 'Apple Timer'
+	}
+
+	getIcon(): string {
+		return 'timer'
+	}
+
+	async onOpen(): Promise<void> {
+		this.buildSkeleton()
+		this.unsubscribe = this.ctx.engine.on(() => this.render())
+		// per-second refresh for the countdown; engine events refresh immediately
+		this.registerInterval(window.setInterval(() => this.render(), 1000))
+		this.render()
+	}
+
+	async onClose(): Promise<void> {
+		this.unsubscribe?.()
+		this.unsubscribe = null
+	}
+
+	/** Task 11 wiring calls this after engine/persistence events */
+	requestRender(): void {
+		this.render()
+	}
+
+	focusTitle(): void {
+		this.titleInputEl?.focus()
+	}
+
+	// ---- DOM skeleton (built once; render() only updates values) ----
+
+	private buildSkeleton(): void {
+		const container = this.contentEl
+		container.empty()
+		container.addClass('at-panel')
+		this.rootEl = container.createDiv({ cls: 'at-root' })
+
+		// 1. progress ring
+		const ringWrap = this.rootEl.createDiv({ cls: 'at-ring-wrap' })
+		const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+		svg.setAttribute('viewBox', '0 0 120 120')
+		svg.addClass('at-ring')
+		const track = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+		track.setAttribute('cx', '60')
+		track.setAttribute('cy', '60')
+		track.setAttribute('r', String(RING_RADIUS))
+		track.addClass('at-ring-track')
+		this.progressEl = document.createElementNS('http://www.w3.org/2000/svg', 'circle')
+		this.progressEl.setAttribute('cx', '60')
+		this.progressEl.setAttribute('cy', '60')
+		this.progressEl.setAttribute('r', String(RING_RADIUS))
+		this.progressEl.setAttribute('transform', 'rotate(-90 60 60)')
+		this.progressEl.setAttribute('stroke-dasharray', String(RING_CIRCUMFERENCE))
+		this.progressEl.addClass('at-ring-progress')
+		svg.appendChild(track)
+		svg.appendChild(this.progressEl)
+		ringWrap.appendChild(svg)
+
+		this.centerEl = ringWrap.createDiv({ cls: 'at-ring-center' })
+		this.clockEl = this.centerEl.createDiv({ cls: 'at-clock' })
+		this.phaseEl = this.centerEl.createDiv({ cls: 'at-phase' })
+
+		// 3. anchor row (display + jump on text click, task picker button)
+		const anchorRow = this.rootEl.createDiv({ cls: 'at-anchor-row' })
+		this.anchorTextEl = anchorRow.createSpan({ cls: 'at-anchor-text' })
+		this.anchorTextEl.addEventListener('click', () => this.jumpToAnchor())
+		this.pickBtnEl = anchorRow.createEl('button', { cls: 'at-anchor-pick', text: 'Pick task' })
+		this.pickBtnEl.addEventListener('click', () => void this.pickTask())
+
+		// 4. title input (persists across renders — never rebuilt, keeps caret)
+		this.titleInputEl = this.rootEl.createEl('input', { cls: 'at-title' })
+		this.titleInputEl.type = 'text'
+		this.titleInputEl.placeholder = 'What are you working on? (optional)'
+		this.titleInputEl.addEventListener('input', () => {
+			const phase = this.ctx.engine.getSnapshot().phase
+			if (phase === 'idle' || phase === 'focus') {
+				this.ctx.engine.setTitle(this.titleInputEl.value)
+			}
+		})
+
+		// 5. buttons, 6. apples, 7. today summary
+		this.buttonsEl = this.rootEl.createDiv({ cls: 'at-buttons' })
+		this.applesEl = this.rootEl.createDiv({ cls: 'at-apples' })
+		this.todayEl = this.rootEl.createDiv({ cls: 'at-today' })
+	}
+
+	// ---- render ----
+
+	private phaseTotalMs(snap: TimerSnapshot, settings: Settings): number {
+		switch (snap.phase) {
+			case 'focus':
+				return settings.focusMinutes * MINUTE_MS
+			case 'shortBreak':
+				return settings.shortBreakMinutes * MINUTE_MS
+			case 'longBreak':
+				return settings.longBreakMinutes * MINUTE_MS
+			case 'idle':
+				return settings.focusMinutes * MINUTE_MS
+		}
+	}
+
+	private remainingMs(snap: TimerSnapshot, totalMs: number): number {
+		if (snap.running && snap.endsAtMs !== null) {
+			return Math.max(0, snap.endsAtMs - Date.now())
+		}
+		if (!snap.running && snap.phase !== 'idle' && snap.remainingMs !== null) {
+			return snap.remainingMs
+		}
+		return totalMs // idle: full ring
+	}
+
+	private render(): void {
+		if (!this.rootEl) return
+		const snap = this.ctx.engine.getSnapshot()
+		const settings = this.ctx.getSettings()
+
+		// ring + clock + phase label
+		const total = this.phaseTotalMs(snap, settings)
+		const remaining = this.remainingMs(snap, total)
+		this.progressEl.setAttribute('stroke-dashoffset', String(ringDashOffset(remaining, total)))
+		this.clockEl.setText(formatClock(remaining))
+		this.phaseEl.setText(PHASE_LABEL[snap.phase])
+
+		this.rootEl.removeClass('at-phase-idle', 'at-phase-focus', 'at-phase-break')
+		this.rootEl.addClass(
+			snap.phase === 'focus'
+				? 'at-phase-focus'
+				: snap.phase === 'idle'
+					? 'at-phase-idle'
+					: 'at-phase-break'
+		)
+		// paused or waiting-to-start → dimmed
+		const dimmed = !snap.running && snap.phase !== 'idle'
+		this.centerEl.toggleClass('at-dimmed', dimmed)
+
+		// anchor row
+		const anchor = snap.anchor ?? this.pendingAnchor
+		this.anchorTextEl.setText(anchor?.display ?? this.ctx.getActiveFileAnchor()?.display ?? 'No anchor')
+		this.anchorTextEl.toggleClass('at-clickable', anchor !== null)
+		// a pomodoro in progress is never re-anchored (spec §8.5.4)
+		this.pickBtnEl.disabled = snap.phase === 'focus'
+
+		// title input: editable in idle and focus only
+		this.titleInputEl.disabled = snap.phase !== 'idle' && snap.phase !== 'focus'
+		if (document.activeElement !== this.titleInputEl && this.titleInputEl.value !== snap.title) {
+			this.titleInputEl.value = snap.title
+		}
+
+		this.renderButtons(snap)
+		this.renderApples(snap, settings)
+
+		const stats = this.ctx.getTodayStats()
+		this.todayEl.setText(`${stats.count} done · ${stats.minutes} min today`)
+	}
+
+	private renderButtons(snap: TimerSnapshot): void {
+		this.buttonsEl.empty()
+		const add = (label: string, cls: string, onClick: () => void): void => {
+			const btn = this.buttonsEl.createEl('button', { cls: `at-btn ${cls}`, text: label })
+			btn.addEventListener('click', onClick)
+		}
+
+		if (snap.phase === 'idle') {
+			add('Start', 'at-primary', () => {
+				this.ctx.sound.unlock()
+				this.ctx.engine.startFocus({
+					title: this.titleInputEl.value,
+					anchor: this.pendingAnchor ?? this.ctx.getActiveFileAnchor(),
+				})
+				this.pendingAnchor = null
+			})
+			return
+		}
+
+		if (snap.phase === 'focus') {
+			if (snap.running) {
+				add('Pause', 'at-primary', () => this.ctx.engine.pause())
+			} else {
+				add('Resume', 'at-primary', () => {
+					this.ctx.sound.unlock()
+					this.ctx.engine.start()
+				})
+			}
+			add('Abandon', 'at-danger', () => this.ctx.engine.abandon())
+			add('Interrupted +1', '', () => this.ctx.engine.registerInterruption())
+			return
+		}
+
+		// break phases
+		if (snap.running) {
+			add('Pause', 'at-primary', () => this.ctx.engine.pause())
+		} else if (snap.remainingMs !== null && this.isBreakPending(snap)) {
+			add('Start break', 'at-primary', () => {
+				this.ctx.sound.unlock()
+				this.ctx.engine.start()
+			})
+		} else {
+			add('Resume', 'at-primary', () => {
+				this.ctx.sound.unlock()
+				this.ctx.engine.start()
+			})
+		}
+		add('Skip break', '', () => this.ctx.engine.skipBreak())
+	}
+
+	/** a waiting break sits at its full configured duration and was never started */
+	private isBreakPending(snap: TimerSnapshot): boolean {
+		const settings = this.ctx.getSettings()
+		const full = (snap.phase === 'longBreak' ? settings.longBreakMinutes : settings.shortBreakMinutes) * MINUTE_MS
+		return snap.remainingMs === full
+	}
+
+	private renderApples(snap: TimerSnapshot, settings: Settings): void {
+		this.applesEl.empty()
+		const state = appleRow(settings.longBreakInterval, snap.cycleIndex, snap.phase === 'focus' && snap.running)
+		for (let i = 0; i < settings.longBreakInterval; i++) {
+			const apple = this.applesEl.createDiv({ cls: 'at-apple' })
+			if (i < state.filled) apple.addClass('at-filled')
+			if (state.pulsingIndex === i) apple.addClass('at-pulsing')
+		}
+	}
+
+	// ---- interactions ----
+
+	private jumpToAnchor(): void {
+		const anchor = this.ctx.engine.getSnapshot().anchor ?? this.pendingAnchor
+		if (!anchor) return
+		if (anchor.kind === 'task' && anchor.blockId) {
+			const link = `${anchor.path.replace(/\.md$/, '')}#^${anchor.blockId}`
+			void this.app.workspace.openLinkText(link, anchor.path, false)
+			return
+		}
+		const file = this.app.vault.getAbstractFileByPath(anchor.path)
+		if (file instanceof TFile) {
+			void this.app.workspace.getLeaf(false).openFile(file)
+		}
+	}
+
+	private async pickTask(): Promise<void> {
+		const snap = this.ctx.engine.getSnapshot()
+		if (snap.phase === 'focus') return
+		const anchor = await this.ctx.pickTaskAnchor()
+		if (!anchor) return
+		this.pendingAnchor = anchor
+		this.render()
+	}
+}

@@ -1,0 +1,244 @@
+/* Apple Timer — all classes prefixed `at-`, colors from Obsidian theme variables
+   plus two brand variables (Global Constraint 6: light/dark/Minimal-safe) */
+
+.at-root {
+	--at-focus: #e35d6a;
+	--at-break: #4caf7d;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 14px;
+	padding: 16px 12px;
+	width: 100%;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+body.theme-dark .at-root {
+	--at-focus: #ff7a85;
+	--at-break: #66c794;
+}
+
+/* ---- 1. progress ring ---- */
+
+.at-ring-wrap {
+	position: relative;
+	width: 100%;
+	max-width: 180px;
+}
+
+.at-ring {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+
+.at-ring-track {
+	fill: none;
+	stroke: var(--background-modifier-border);
+	stroke-width: 8;
+}
+
+.at-ring-progress {
+	fill: none;
+	stroke: var(--interactive-accent);
+	stroke-width: 8;
+	stroke-linecap: round;
+	transition: stroke-dashoffset 0.4s linear;
+}
+
+.at-phase-focus .at-ring-progress {
+	stroke: var(--at-focus);
+}
+
+.at-phase-break .at-ring-progress {
+	stroke: var(--at-break);
+}
+
+.at-ring-center {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+}
+
+.at-ring-center.at-dimmed {
+	opacity: 0.5;
+}
+
+.at-clock {
+	font-size: 2rem;
+	font-weight: 600;
+	line-height: 1.1;
+	color: var(--text-normal);
+	font-variant-numeric: tabular-nums;
+}
+
+.at-phase {
+	font-size: 0.72rem;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	color: var(--text-muted);
+}
+
+.at-phase-focus .at-phase {
+	color: var(--at-focus);
+}
+
+.at-phase-break .at-phase {
+	color: var(--at-break);
+}
+
+/* ---- 3. anchor row ---- */
+
+.at-anchor-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	max-width: 320px;
+}
+
+.at-anchor-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 0.85rem;
+	color: var(--text-muted);
+	text-align: center;
+}
+
+.at-anchor-text.at-clickable {
+	cursor: pointer;
+}
+
+.at-anchor-text.at-clickable:hover {
+	color: var(--text-normal);
+	text-decoration: underline;
+}
+
+.at-anchor-pick {
+	flex: 0 0 auto;
+	font-size: 0.72rem;
+	padding: 2px 8px;
+	border-radius: 5px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.at-anchor-pick:hover:not(:disabled) {
+	color: var(--text-normal);
+	border-color: var(--background-modifier-border-hover);
+}
+
+.at-anchor-pick:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+/* ---- 4. title input ---- */
+
+.at-title {
+	width: 100%;
+	max-width: 320px;
+	box-sizing: border-box;
+}
+
+.at-title:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+/* ---- 5. buttons ---- */
+
+.at-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 6px;
+	width: 100%;
+	max-width: 320px;
+}
+
+.at-btn {
+	padding: 5px 14px;
+	border-radius: 6px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	color: var(--text-normal);
+	font-size: 0.85rem;
+	cursor: pointer;
+}
+
+.at-btn:hover {
+	border-color: var(--background-modifier-border-hover);
+}
+
+.at-btn.at-primary {
+	background: var(--interactive-accent);
+	border-color: transparent;
+	color: var(--text-on-accent);
+}
+
+.at-btn.at-primary:hover {
+	background: var(--interactive-accent-hover);
+}
+
+.at-btn.at-danger:hover {
+	background: var(--background-modifier-error);
+	border-color: transparent;
+	color: #fff;
+}
+
+/* ---- 6. apple row ---- */
+
+.at-apples {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+}
+
+.at-apple {
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	border: 2px solid var(--at-focus);
+	background: transparent;
+	box-sizing: border-box;
+}
+
+.at-apple.at-filled {
+	background: var(--at-focus);
+}
+
+.at-apple.at-pulsing {
+	background: var(--at-focus);
+	animation: at-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes at-pulse {
+	0%,
+	100% {
+		transform: scale(1);
+		opacity: 1;
+	}
+	50% {
+		transform: scale(1.4);
+		opacity: 0.65;
+	}
+}
+
+/* ---- 7. today summary ---- */
+
+.at-today {
+	font-size: 0.8rem;
+	color: var(--text-muted);
+	text-align: center;
+}

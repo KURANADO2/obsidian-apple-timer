@@ -1,9 +1,11 @@
 import { Editor, Notice, Plugin } from 'obsidian'
-import { anchorFromTask, getTaskContextAtCursor } from './anchor/editor'
+import { anchorFromActiveFile, anchorFromTask, getTaskContextAtCursor } from './anchor/editor'
 import { ensureBlockId, newBlockId } from './anchor/taskLine'
 import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from './settings'
 import { SoundPlayer } from './sound/sound'
 import { TimerEngine } from './timer/engine'
+import { pickTaskAnchorViaModal } from './ui/taskPicker'
+import { activateTimerView, TimerView, VIEW_TYPE } from './ui/timerView'
 import type { TimerConfig } from './types'
 
 /** pure mapping — engine config derives from user settings */
@@ -23,14 +25,27 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	settings: Settings = DEFAULT_SETTINGS
 	engine!: TimerEngine
 	sound!: SoundPlayer
+	/** in-memory today counters — event increments + startup baseline land in Task 11 */
+	todayStats = { count: 0, minutes: 0 }
 
 	async onload(): Promise<void> {
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, (await this.loadData())?.settings ?? {})
 		this.engine = new TimerEngine(settingsToTimerConfig(this.settings))
 		this.sound = new SoundPlayer(this.app)
 
+		this.registerView(VIEW_TYPE, (leaf) =>
+			new TimerView(leaf, {
+				engine: this.engine,
+				sound: this.sound,
+				getSettings: () => this.settings,
+				getTodayStats: () => this.todayStats,
+				pickTaskAnchor: () => pickTaskAnchorViaModal(this.app, this.settings),
+				getActiveFileAnchor: () => anchorFromActiveFile(this.app),
+			})
+		)
+
 		this.addRibbonIcon('timer', 'Apple Timer', () => {
-			// Task 9: activateTimerView(this.app)
+			void activateTimerView(this.app)
 		})
 
 		this.addSettingTab(new AppleTimerSettingTab(this.app, this))
@@ -55,6 +70,51 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			name: 'Start a pomodoro for the current task',
 			editorCallback: (editor) => {
 				this.startTaskPomodoro(editor)
+			},
+		})
+
+		this.addCommand({
+			id: 'apple-timer-open-panel',
+			name: 'Open timer panel',
+			callback: () => {
+				void activateTimerView(this.app).then(() => {
+					const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0]
+					const view = leaf?.view
+					if (view instanceof TimerView) view.focusTitle()
+				})
+			},
+		})
+
+		this.addCommand({
+			id: 'apple-timer-toggle',
+			name: 'Start or pause',
+			callback: () => {
+				const snap = this.engine.getSnapshot()
+				if (snap.phase === 'idle') {
+					this.sound.unlock()
+					this.engine.startFocus({ anchor: anchorFromActiveFile(this.app) })
+				} else if (snap.running) {
+					this.engine.pause()
+				} else {
+					this.sound.unlock()
+					this.engine.start()
+				}
+			},
+		})
+
+		this.addCommand({
+			id: 'apple-timer-abandon',
+			name: 'Abandon current session',
+			callback: () => {
+				this.engine.abandon()
+			},
+		})
+
+		this.addCommand({
+			id: 'apple-timer-skip-break',
+			name: 'Skip break',
+			callback: () => {
+				this.engine.skipBreak()
 			},
 		})
 	}
@@ -97,6 +157,6 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		}
 
 		this.engine.startFocus({ anchor: anchorFromTask(file.path, ctx.parsed, blockId) })
-		// Task 9: void activateTimerView(this.app)
+		void activateTimerView(this.app)
 	}
 }
