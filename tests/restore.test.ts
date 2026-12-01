@@ -8,6 +8,7 @@ function settings(over: Partial<Settings> = {}): Settings {
 }
 
 const expiredRecord: SessionRecord = {
+	kind: 'focus',
 	title: 'Overnight focus',
 	startMs: new Date(2026, 11, 1, 10, 0).getTime(),
 	endMs: new Date(2026, 11, 1, 10, 25).getTime(),

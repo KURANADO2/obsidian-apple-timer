@@ -35,7 +35,7 @@ export class TaskSuggestModal extends FuzzySuggestModal<TaskItem> {
 		private onResult: (item: TaskItem | null) => void
 	) {
 		super(app)
-		this.setPlaceholder('Pick a task to anchor this pomodoro')
+		this.setPlaceholder('Pick a task to anchor this session')
 	}
 
 	getItems(): TaskItem[] {

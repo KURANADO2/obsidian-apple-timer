@@ -15,6 +15,7 @@ const end = new Date(2026, 11, 1, 10, 25).getTime()
 
 function rec(over: Partial<SessionRecord> = {}): SessionRecord {
 	return {
+		kind: 'focus' as const,
 		title: '',
 		startMs: start,
 		endMs: end,
@@ -38,8 +39,8 @@ describe('rotationFilePath', () => {
 	test('yearly → YYYY.md', () => {
 		expect(rotationFilePath('Pomodoro', 'yearly', start)).toBe('Pomodoro/2026.md')
 	})
-	test('none → fixed pomodoro-log.md', () => {
-		expect(rotationFilePath('Pomodoro', 'none', start)).toBe('Pomodoro/pomodoro-log.md')
+	test('none → fixed apple-log.md', () => {
+		expect(rotationFilePath('Pomodoro', 'none', start)).toBe('Pomodoro/apple-log.md')
 	})
 	test('date is taken in local time (just before midnight stays on the same day)', () => {
 		const late = new Date(2026, 11, 1, 23, 59).getTime()
@@ -122,6 +123,29 @@ describe('formatRecordLine', () => {
 	test('note-level anchor writes anchor field without block reference', () => {
 		const line = formatRecordLine(rec({ taskPath: 'Notes/Deep Note.md', taskBlockId: null }))
 		expect(line).toContain('(anchor:: [[Notes/Deep Note]])')
+	})
+})
+
+describe('break rows (green apple)', () => {
+	test('break record formats with 🍏 marker and explicit kind field', () => {
+		expect(formatRecordLine(rec({ kind: 'break', durationMinutes: 5 }))).toBe(
+			'- 🍏 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 5) (status:: done) (kind:: break)'
+		)
+	})
+
+	test('parse maps the 🍏 marker to kind break', () => {
+		const parsed = parseRecordLines(
+			'- 🍏 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 5) (status:: done) (kind:: break)'
+		)
+		expect(parsed).toHaveLength(1)
+		expect(parsed[0]).toMatchObject({ kind: 'break', durationMinutes: 5, status: 'done' })
+	})
+
+	test('🍎 rows parse as focus even without a kind field (legacy rows)', () => {
+		const parsed = parseRecordLines(
+			'- 🍎 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
+		)
+		expect(parsed[0].kind).toBe('focus')
 	})
 })
 
@@ -235,6 +259,7 @@ describe('format → parse round-trip', () => {
 			'abandoned partial session',
 			rec({ title: 'Distracted', durationMinutes: 10, status: 'abandoned', interruptions: 2, author: 'jing' }),
 		],
+		['break session', rec({ kind: 'break', durationMinutes: 5 })],
 	]
 
 	test.each(cases)('round-trips: %s', (_name, record) => {

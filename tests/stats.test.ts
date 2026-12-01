@@ -4,6 +4,7 @@ import type { SessionRecord } from '../src/types'
 
 function rec(over: Partial<SessionRecord> = {}): SessionRecord {
 	return {
+		kind: 'focus' as const,
 		title: '',
 		startMs: new Date(2026, 11, 1, 10, 0).getTime(),
 		endMs: new Date(2026, 11, 1, 10, 25).getTime(),
@@ -31,6 +32,16 @@ describe('todayStats', () => {
 			rec({ startMs: new Date(2026, 10, 30, 23, 0).getTime(), durationMinutes: 50 }), // excluded: yesterday
 		]
 		expect(todayStats(records, now)).toEqual({ count: 2, minutes: 40 })
+	})
+
+	test('break rows never count toward today stats (focus-only summary)', () => {
+		const now = new Date(2026, 11, 1, 18, 0).getTime()
+		const records = [
+			rec({ durationMinutes: 25 }),
+			rec({ kind: 'break', durationMinutes: 5 }),
+			rec({ kind: 'break', durationMinutes: 15 }),
+		]
+		expect(todayStats(records, now)).toEqual({ count: 1, minutes: 25 })
 	})
 
 	test('a record ending after midnight still counts on its start day', () => {

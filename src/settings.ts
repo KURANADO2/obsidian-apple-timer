@@ -8,6 +8,30 @@ import {
 
 export { AUDIO_EXTENSIONS, listAudioFiles }
 
+export interface DurationSliderSpec {
+	min: number
+	max: number
+	step: number
+}
+
+/** slider range for a duration control, in the active unit (minutes or seconds) */
+export function durationSliderSpec(secondsMode: boolean, which: 'focus' | 'break'): DurationSliderSpec {
+	if (secondsMode) {
+		return which === 'focus' ? { min: 5, max: 600, step: 5 } : { min: 1, max: 300, step: 1 }
+	}
+	return which === 'focus' ? { min: 1, max: 60, step: 1 } : { min: 1, max: 30, step: 1 }
+}
+
+/** slider value (in the active unit) → stored minutes (fractional in seconds mode) */
+export function sliderToMinutes(secondsMode: boolean, value: number): number {
+	return secondsMode ? value / 60 : value
+}
+
+/** stored minutes → slider value in the active unit */
+export function minutesToSlider(secondsMode: boolean, minutes: number): number {
+	return secondsMode ? Math.round(minutes * 60) : Math.round(minutes)
+}
+
 export type Rotation = 'none' | 'daily' | 'monthly' | 'yearly'
 
 export interface Settings {
@@ -16,6 +40,8 @@ export interface Settings {
 	shortBreakMinutes: number
 	longBreakMinutes: number
 	longBreakInterval: number
+	/** durations sliders work in seconds instead of minutes (fast testing) */
+	secondsMode: boolean
 	// Automation
 	autoStartBreak: boolean
 	autoStartFocus: boolean
@@ -42,6 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	shortBreakMinutes: 5,
 	longBreakMinutes: 15,
 	longBreakInterval: 4,
+	secondsMode: false,
 	autoStartBreak: false,
 	autoStartFocus: false,
 	enableLogging: true,
@@ -94,29 +121,45 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 		new Setting(containerEl).setName('Timers').setHeading()
 
 		new Setting(containerEl)
+			.setName('Seconds mode (testing)')
+			.setDesc(
+				'Duration sliders use seconds instead of minutes for fast end-to-end testing. '
+				+ 'Numbers keep their value and change unit when toggled — reset your durations after switching back'
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.s.secondsMode).onChange(async (value) => {
+					this.s.secondsMode = value
+					await this.save()
+					this.display()
+				})
+			)
+
+		const focusSpec = durationSliderSpec(this.s.secondsMode, 'focus')
+		new Setting(containerEl)
 			.setName('Focus duration')
 			.setDesc('Length of a focus session, in minutes')
 			.addSlider((slider) =>
 				slider
-					.setLimits(1, 60, 1)
-					.setValue(this.s.focusMinutes)
+					.setLimits(focusSpec.min, focusSpec.max, focusSpec.step)
+					.setValue(minutesToSlider(this.s.secondsMode, this.s.focusMinutes))
 					.setDynamicTooltip()
 					.onChange(async (value) => {
-						this.s.focusMinutes = value
+						this.s.focusMinutes = sliderToMinutes(this.s.secondsMode, value)
 						await this.save()
 					})
 			)
 
+		const breakSpec = durationSliderSpec(this.s.secondsMode, 'break')
 		new Setting(containerEl)
 			.setName('Short break duration')
 			.setDesc('Length of a short break, in minutes')
 			.addSlider((slider) =>
 				slider
-					.setLimits(1, 30, 1)
-					.setValue(this.s.shortBreakMinutes)
+					.setLimits(breakSpec.min, breakSpec.max, breakSpec.step)
+					.setValue(minutesToSlider(this.s.secondsMode, this.s.shortBreakMinutes))
 					.setDynamicTooltip()
 					.onChange(async (value) => {
-						this.s.shortBreakMinutes = value
+						this.s.shortBreakMinutes = sliderToMinutes(this.s.secondsMode, value)
 						await this.save()
 					})
 			)
@@ -126,18 +169,18 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			.setDesc('Length of a long break, in minutes')
 			.addSlider((slider) =>
 				slider
-					.setLimits(1, 30, 1)
-					.setValue(this.s.longBreakMinutes)
+					.setLimits(breakSpec.min, breakSpec.max, breakSpec.step)
+					.setValue(minutesToSlider(this.s.secondsMode, this.s.longBreakMinutes))
 					.setDynamicTooltip()
 					.onChange(async (value) => {
-						this.s.longBreakMinutes = value
+						this.s.longBreakMinutes = sliderToMinutes(this.s.secondsMode, value)
 						await this.save()
 					})
 			)
 
 		new Setting(containerEl)
 			.setName('Long break interval')
-			.setDesc('Take a long break every N pomodoros')
+			.setDesc('Take a long break every N focus sessions')
 			.addSlider((slider) =>
 				slider
 					.setLimits(2, 8, 1)
@@ -163,7 +206,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			)
 
 		new Setting(containerEl)
-			.setName('Auto-start next pomodoro')
+			.setName('Auto-start next focus session')
 			.setDesc('Start the next focus session automatically when a break ends (reuses the previous title and anchor)')
 			.addToggle((toggle) =>
 				toggle.setValue(this.s.autoStartFocus).onChange(async (value) => {
@@ -177,7 +220,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Enable logging')
-			.setDesc('Write completed and abandoned pomodoros to a Markdown log file')
+			.setDesc('Write completed and abandoned sessions to a Markdown log file')
 			.addToggle((toggle) =>
 				toggle.setValue(this.s.enableLogging).onChange(async (value) => {
 					this.s.enableLogging = value
@@ -221,7 +264,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Write child line under task')
-			.setDesc('After a completed pomodoro anchored to a task, append a summary child line under it')
+			.setDesc('After a completed focus session anchored to a task, append a summary child line under it')
 			.addToggle((toggle) =>
 				toggle.setValue(this.s.writeTaskChildLine).onChange(async (value) => {
 					this.s.writeTaskChildLine = value

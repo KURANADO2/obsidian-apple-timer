@@ -65,8 +65,14 @@ export class RecordStore {
 			await this.io.append(filePath, `${formatRecordLine(r)}\n`)
 		}
 
-		// abandoned sessions never get a child line (spec §8.5.5)
-		if (s.writeTaskChildLine && r.taskPath && r.taskBlockId && r.status === 'done') {
+		// abandoned sessions and breaks never get a child line (spec §8.5.5)
+		if (
+			s.writeTaskChildLine
+			&& r.kind === 'focus'
+			&& r.taskPath
+			&& r.taskBlockId
+			&& r.status === 'done'
+		) {
 			await this.insertTaskChildLine(r.taskPath, r.taskBlockId, formatTaskChildLine(r))
 		}
 	}

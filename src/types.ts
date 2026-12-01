@@ -29,7 +29,10 @@ export interface TimerConfig {
   author: string
 }
 
+export type SessionKind = 'focus' | 'break'
+
 export interface SessionRecord {
+  kind: SessionKind         // focus = 🍎 row, break = 🍏 row
   title: string              // 可空串
   startMs: number
   endMs: number
@@ -49,7 +52,7 @@ export type TimerEventType =
 export interface TimerEvent {
   type: TimerEventType
   snapshot: TimerSnapshot
-  record?: SessionRecord     // 仅 focus-completed / focus-abandoned 携带
+  record?: SessionRecord     // 仅 focus-completed / focus-abandoned / break-completed 携带
 }
 
 export type RestartResolution =

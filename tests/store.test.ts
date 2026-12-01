@@ -46,6 +46,7 @@ const end = new Date(2026, 11, 1, 10, 25).getTime()
 
 function rec(over: Partial<SessionRecord> = {}): SessionRecord {
 	return {
+		kind: 'focus',
 		title: 'Write the thing',
 		startMs: start,
 		endMs: end,

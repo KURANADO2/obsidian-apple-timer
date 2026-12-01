@@ -16,7 +16,7 @@ export function rotationFilePath(folder: string, rotation: Rotation, dateMs: num
 		case 'yearly':
 			return `${folder}/${year}.md`
 		case 'none':
-			return `${folder}/pomodoro-log.md`
+			return `${folder}/apple-log.md`
 	}
 }
 
@@ -51,7 +51,7 @@ export function sanitizeTitle(title: string): string {
 
 const DATE_TIME = '\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}'
 const RECORD_LINE = new RegExp(
-	'^- 🍎(?<title>.*?) ?'
+	'^- (?<marker>🍎|🍏)(?<title>.*?) ?'
 	+ `\\(start:: (?<start>${DATE_TIME})\\)`
 	+ `\\s*\\(end:: (?<end>${DATE_TIME})\\)`
 	+ '\\s*\\(dur:: (?<dur>\\d+)\\)'
@@ -86,6 +86,7 @@ export function parseRecordLines(content: string): SessionRecord[] {
 		const task = taskMatch !== undefined ? parseTaskLink(taskMatch) : null
 
 		records.push({
+			kind: m.groups.marker === '🍏' ? 'break' : 'focus',
 			title: (title ?? '').trim(),
 			startMs,
 			endMs,
@@ -110,12 +111,16 @@ export function parseRecordLines(content: string): SessionRecord[] {
  */
 export function formatRecordLine(r: SessionRecord): string {
 	const title = sanitizeTitle(r.title)
-	let line = `- 🍎${title ? ` ${title}` : ''}`
+	const marker = r.kind === 'break' ? '🍏' : '🍎'
+	let line = `- ${marker}${title ? ` ${title}` : ''}`
 	line += ` (start:: ${formatDateTime(r.startMs)})`
 	line += ` (end:: ${formatDateTime(r.endMs)})`
 	line += ` (dur:: ${r.durationMinutes})`
 	line += ` (status:: ${r.status})`
 	if (r.interruptions > 0) line += ` (interruptions:: ${r.interruptions})`
+	// dataview cannot see the emoji marker — breaks carry an explicit field so
+	// queries can separate rest rows from focus rows
+	if (r.kind === 'break') line += ` (kind:: break)`
 	if (r.taskPath) line += ` (anchor:: [[${taskLink(r.taskPath, r.taskBlockId)}]])`
 	if (r.author) line += ` (author:: ${r.author})`
 	return line

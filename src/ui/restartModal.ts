@@ -19,7 +19,7 @@ export class ExpiredSessionModal extends Modal {
 	}
 
 	onOpen(): void {
-		this.titleEl.setText('Unfinished pomodoro found')
+		this.titleEl.setText('Unfinished focus session found')
 
 		const start = formatDateTime(this.record.startMs)
 		const end = formatDateTime(this.record.endMs)

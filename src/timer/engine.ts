@@ -8,13 +8,12 @@ import type {
 	TimerEventType,
 	TimerSnapshot,
 } from '../types'
-
 type Listener = (event: TimerEvent) => void
 
 const MINUTE_MS = 60_000
 
 /**
- * Pure pomodoro state machine. Zero obsidian imports — all time comes from an
+ * Pure timer state machine (focus/break cycles). Zero obsidian imports — all time comes from an
  * injectable `now()` so tests drive a fake clock.
  *
  * Invariants:
@@ -174,6 +173,7 @@ export class TimerEngine {
 		if (snap.phase === 'focus') {
 			const endMs = snap.endsAtMs ?? nowMs
 			const record: SessionRecord = {
+				kind: 'focus',
 				title: snap.title,
 				startMs: snap.startedAtMs ?? endMs - config.focusMinutes * MINUTE_MS,
 				endMs,
@@ -219,7 +219,7 @@ export class TimerEngine {
 	}
 
 	private completeFocus(): void {
-		const record = this.buildRecord('done', this.endsAtMs ?? this.now(), Math.round(this.sessionTotalMs / MINUTE_MS))
+		const record = this.buildRecord('done', this.endsAtMs ?? this.now(), Math.floor(this.sessionTotalMs / MINUTE_MS))
 		this.lastCompleted = { title: this.title, anchor: this.anchor }
 		this.cycleIndex++
 		const longDue = this.cycleIndex % this.config.longBreakInterval === 0
@@ -235,9 +235,25 @@ export class TimerEngine {
 
 	private completeBreak(): void {
 		const wasLong = this.phase === 'longBreak'
+		const totalMs = (wasLong ? this.config.longBreakMinutes : this.config.shortBreakMinutes) * MINUTE_MS
+		const endMs = this.endsAtMs ?? this.now()
+		// breaks are logged too — green apple rows (user decision 2026-12-01);
+		// the rest window is the scheduled span, pauses excluded
+		const record: SessionRecord = {
+			kind: 'break',
+			title: '',
+			startMs: endMs - totalMs,
+			endMs,
+			durationMinutes: Math.floor(totalMs / MINUTE_MS),
+			status: 'done',
+			interruptions: 0,
+			taskPath: null,
+			taskBlockId: null,
+			author: this.config.author,
+		}
 		this.resetToIdle()
 		if (wasLong) this.cycleIndex = 0
-		this.emit('break-completed')
+		this.emit('break-completed', record)
 		this.autoStartFocusIfEnabled()
 	}
 
@@ -265,6 +281,7 @@ export class TimerEngine {
 
 	private buildRecord(status: 'done' | 'abandoned', endMs: number, durationMinutes: number): SessionRecord {
 		return {
+			kind: 'focus',
 			title: this.title,
 			startMs: this.startedAtMs ?? endMs,
 			endMs,

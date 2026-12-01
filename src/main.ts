@@ -217,9 +217,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				if (!ctx || ctx.inCodeFence) return
 				menu.addItem((item) => {
 					item
-						.setTitle('🍎 Start a pomodoro for this task')
+						.setTitle('🍎 Start a focus session for this task')
 						.onClick(() => {
-							this.startTaskPomodoro(editor)
+							this.startTaskSession(editor)
 						})
 				})
 			})
@@ -227,9 +227,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 		this.addCommand({
 			id: 'apple-timer-start-task',
-			name: 'Start a pomodoro for the current task',
+			name: 'Start a focus session for the current task',
 			editorCallback: (editor) => {
-				this.startTaskPomodoro(editor)
+				this.startTaskSession(editor)
 			},
 		})
 
@@ -380,14 +380,26 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				}
 				break
 			}
-			case 'break-completed':
-			case 'break-skipped': {
+			case 'break-completed': {
+				if (event.record) {
+					try {
+						await this.store.write(event.record)
+					} catch (e) {
+						new Notice(`Apple Timer: failed to save record — ${errMsg(e)}`)
+					}
+				}
 				// playSettingSound honors the enableSound master switch itself
 				if (s.notifyBreakEnd) {
 					await this.sound.playSettingSound(s)
 				}
 				if (shouldNotifySystem(event.type, s)) {
 					notifySystem('Apple Timer', 'Break finished')
+				}
+				break
+			}
+			case 'break-skipped': {
+				if (s.notifyBreakEnd) {
+					await this.sound.playSettingSound(s)
 				}
 				break
 			}
@@ -409,7 +421,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	// ---- snapshot persistence lives in SnapshotPersistence (see above) ----
 
 	/** shared logic of context-menu click and apple-timer-start-task command */
-	private startTaskPomodoro(editor: Editor): void {
+	private startTaskSession(editor: Editor): void {
 		// availability first — never touch the user's note when the engine would
 		// refuse the session anyway (review I1)
 		if (this.engine.getSnapshot().phase !== 'idle') {

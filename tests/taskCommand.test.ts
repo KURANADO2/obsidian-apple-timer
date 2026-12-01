@@ -19,7 +19,7 @@ function config(over: Partial<TimerConfig> = {}): TimerConfig {
 	}
 }
 
-/** the plugin shell with just enough fake app/services for startTaskPomodoro */
+/** the plugin shell with just enough fake app/services for startTaskSession */
 function makePlugin(engine: TimerEngine) {
 	const app = {
 		workspace: {
@@ -39,8 +39,8 @@ function makePlugin(engine: TimerEngine) {
 }
 
 function callStartTaskPomodoro(plugin: AppleTimerPlugin, editor: unknown): void {
-	const p = plugin as unknown as { startTaskPomodoro(editor: unknown): void }
-	p.startTaskPomodoro(editor)
+	const p = plugin as unknown as { startTaskSession(editor: unknown): void }
+	p.startTaskSession(editor)
 }
 
 function fakeEditor(lines: string[]) {
@@ -69,7 +69,7 @@ const breakSnapshot: TimerSnapshot = {
 	interruptions: 0,
 }
 
-describe('startTaskPomodoro availability guard', () => {
+describe('startTaskSession availability guard', () => {
 	test('while a focus is running the note is NOT touched and no second focus starts (I1)', () => {
 		const engine = new TimerEngine(config(), () => T0)
 		engine.startFocus({ title: 'already going' })

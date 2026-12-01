@@ -221,7 +221,7 @@ export class TimerView extends ItemView {
 		const anchor = this.displayAnchor()
 		this.anchorTextEl.setText(anchor?.display ?? 'No anchor')
 		this.anchorTextEl.toggleClass('at-clickable', anchor !== null)
-		// a pomodoro in progress is never re-anchored (spec §8.5.4)
+		// a focus session in progress is never re-anchored (spec §8.5.4)
 		this.pickBtnEl.disabled = snap.phase === 'focus'
 
 		// title input: editable in idle and focus only

@@ -182,6 +182,7 @@ describe('behavior 3: tick expiry', () => {
 		const completed = events.find((e) => e.type === 'focus-completed')
 		expect(completed).toBeDefined()
 		expect(completed!.record).toEqual({
+			kind: 'focus',
 			title: 'Deep work',
 			startMs: start,
 			endMs: start + 25 * MIN,
@@ -240,6 +241,48 @@ describe('behavior 3: tick expiry', () => {
 		expect(engine.getSnapshot().phase).toBe('idle')
 		expect(engine.getSnapshot().cycleIndex).toBe(1)
 		expect(types(events)).toEqual(['focus-started', 'focus-completed', 'break-started', 'break-completed'])
+	})
+
+	test('break-completed carries a green-apple break record', () => {
+		const { engine, events } = engineWith({ author: 'jing' })
+		engine.startFocus({ title: 'T', anchor: taskAnchor })
+		t += 25 * MIN
+		engine.tick()
+		engine.start()
+		const breakEnd = t + 5 * MIN
+		t += 5 * MIN
+		engine.tick()
+		const completed = events.find((e) => e.type === 'break-completed')
+		expect(completed!.record).toEqual({
+			kind: 'break',
+			title: '',
+			startMs: breakEnd - 5 * MIN,
+			endMs: breakEnd,
+			durationMinutes: 5,
+			status: 'done',
+			interruptions: 0,
+			taskPath: null,
+			taskBlockId: null,
+			author: 'jing',
+		})
+	})
+
+	test('long break record carries the long duration', () => {
+		const { engine, events } = engineWith({ longBreakInterval: 2 })
+		for (let i = 0; i < 2; i++) {
+			engine.startFocus({})
+			t += 25 * MIN
+			engine.tick()
+			engine.start()
+			const isLong = engine.getSnapshot().phase === 'longBreak'
+			t += isLong ? 15 * MIN : 5 * MIN
+			engine.tick()
+		}
+		const breaks = events.filter((e) => e.type === 'break-completed')
+		expect(breaks).toHaveLength(2)
+		expect(breaks[0].record!.durationMinutes).toBe(5)
+		expect(breaks[1].record!.kind).toBe('break')
+		expect(breaks[1].record!.durationMinutes).toBe(15)
 	})
 
 	test('long break completion resets cycleIndex to zero', () => {
@@ -312,6 +355,7 @@ describe('behavior 4: abandon', () => {
 		const abandoned = events.find((e) => e.type === 'focus-abandoned')
 		expect(abandoned).toBeDefined()
 		expect(abandoned!.record).toEqual({
+			kind: 'focus',
 			title: 'Distracted',
 			startMs: start,
 			endMs: start + 10 * MIN + 30_000,
@@ -528,6 +572,7 @@ describe('behavior 7: restore', () => {
 		expect(resolution).toEqual({
 			action: 'prompt-expired-focus',
 			record: {
+				kind: 'focus',
 				title: 'Overnight focus',
 				startMs: t - 26 * MIN,
 				endMs: t - MIN,
