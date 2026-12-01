@@ -1,0 +1,118 @@
+import { formatDateTime, parseDateTime } from '../format/time'
+import type { Rotation } from '../settings'
+import type { SessionRecord } from '../types'
+
+/** vault-relative log file path for a rotation strategy; date taken in local time */
+export function rotationFilePath(folder: string, rotation: Rotation, dateMs: number): string {
+	const d = new Date(dateMs)
+	const year = d.getFullYear()
+	const month = String(d.getMonth() + 1).padStart(2, '0')
+	const day = String(d.getDate()).padStart(2, '0')
+	switch (rotation) {
+		case 'daily':
+			return `${folder}/${year}-${month}-${day}.md`
+		case 'monthly':
+			return `${folder}/${year}-${month}.md`
+		case 'yearly':
+			return `${folder}/${year}.md`
+		case 'none':
+			return `${folder}/pomodoro-log.md`
+	}
+}
+
+/** H1 written when a log file is created */
+export function fileHeaderLine(rotation: Rotation, dateMs: number): string {
+	const d = new Date(dateMs)
+	const year = d.getFullYear()
+	const month = String(d.getMonth() + 1).padStart(2, '0')
+	const day = String(d.getDate()).padStart(2, '0')
+	switch (rotation) {
+		case 'daily':
+			return `# Apple Timer Log ${year}-${month}-${day}`
+		case 'monthly':
+			return `# Apple Timer Log ${year}-${month}`
+		case 'yearly':
+			return `# Apple Timer Log ${year}`
+		case 'none':
+			return '# Apple Timer Log'
+	}
+}
+
+/** `Projects/X.md` → `Projects/X`; with block id → `Projects/X#^pomo-xxx` */
+export function taskLink(path: string, blockId: string | null): string {
+	const withoutExt = path.endsWith('.md') ? path.slice(0, -'.md'.length) : path
+	return blockId ? `${withoutExt}#^${blockId}` : withoutExt
+}
+
+/** `::` would be misread by dataview as a field marker — defuse it, then trim */
+export function sanitizeTitle(title: string): string {
+	return title.replace(/::/g, ': ').trim()
+}
+
+const DATE_TIME = '\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}'
+const RECORD_LINE = new RegExp(
+	'^- 🍎(?<title>.*?) ?'
+	+ `\\(start:: (?<start>${DATE_TIME})\\)`
+	+ `\\(end:: (?<end>${DATE_TIME})\\)`
+	+ '\\(dur:: (?<dur>\\d+)\\)'
+	+ '\\(status:: (?<status>done|abandoned)\\)'
+	+ '(?<rest>.*)$'
+)
+
+function parseTaskLink(link: string): { path: string; blockId: string | null } {
+	const hash = link.indexOf('#^')
+	if (hash >= 0) {
+		return { path: `${link.slice(0, hash)}.md`, blockId: link.slice(hash + 2) }
+	}
+	return { path: `${link}.md`, blockId: null }
+}
+
+/** extract every `- 🍎 …` record line from file content; non-matching lines are skipped */
+export function parseRecordLines(content: string): SessionRecord[] {
+	const records: SessionRecord[] = []
+	for (const line of content.split('\n')) {
+		const m = RECORD_LINE.exec(line.trimEnd())
+		if (!m?.groups) continue
+		const { title, start, end, dur, status, rest } = m.groups
+		const startMs = parseDateTime(start)
+		const endMs = parseDateTime(end)
+		if (startMs === null || endMs === null) continue
+
+		const interruptions = /\(interruptions:: (\d+)\)/.exec(rest)?.[1]
+		const taskMatch = /\(task:: \[\[([^\]]*)\]\]\)/.exec(rest)?.[1]
+		const author = /\(author:: (.*)\)$/.exec(rest)?.[1]
+		const task = taskMatch !== undefined ? parseTaskLink(taskMatch) : null
+
+		records.push({
+			title: (title ?? '').trim(),
+			startMs,
+			endMs,
+			durationMinutes: Number(dur),
+			status: status as 'done' | 'abandoned',
+			interruptions: interruptions !== undefined ? Number(interruptions) : 0,
+			taskPath: task?.path ?? null,
+			taskBlockId: task?.blockId ?? null,
+			author: author ?? '',
+		})
+	}
+	return records
+}
+
+/** the record line written into the log file (field order fixed, optional fields omitted) */
+export function formatRecordLine(r: SessionRecord): string {
+	const title = sanitizeTitle(r.title)
+	let line = `- 🍎${title ? ` ${title}` : ''}`
+	line += ` (start:: ${formatDateTime(r.startMs)})`
+	line += `(end:: ${formatDateTime(r.endMs)})`
+	line += `(dur:: ${r.durationMinutes})`
+	line += `(status:: ${r.status})`
+	if (r.interruptions > 0) line += `(interruptions:: ${r.interruptions})`
+	if (r.taskPath) line += `(task:: [[${taskLink(r.taskPath, r.taskBlockId)}]])`
+	if (r.author) line += `(author:: ${r.author})`
+	return line
+}
+
+/** the child line inserted under an anchored task (tab-indented per markdown convention) */
+export function formatTaskChildLine(r: SessionRecord): string {
+	return `\t- [🍎:: ${r.durationMinutes}m] (from:: ${formatDateTime(r.startMs)}) - (to:: ${formatDateTime(r.endMs)})`
+}

@@ -1,0 +1,46 @@
+import { describe, expect, test } from 'vitest'
+import { todayStats } from '../src/records/stats'
+import type { SessionRecord } from '../src/types'
+
+function rec(over: Partial<SessionRecord> = {}): SessionRecord {
+	return {
+		title: '',
+		startMs: new Date(2026, 11, 1, 10, 0).getTime(),
+		endMs: new Date(2026, 11, 1, 10, 25).getTime(),
+		durationMinutes: 25,
+		status: 'done',
+		interruptions: 0,
+		taskPath: null,
+		taskBlockId: null,
+		author: '',
+		...over,
+	}
+}
+
+describe('todayStats', () => {
+	test('empty list → zeros', () => {
+		expect(todayStats([], new Date(2026, 11, 1, 18, 0).getTime())).toEqual({ count: 0, minutes: 0 })
+	})
+
+	test('counts only done records started today and sums their minutes', () => {
+		const now = new Date(2026, 11, 1, 18, 0).getTime()
+		const records = [
+			rec({ durationMinutes: 25 }),
+			rec({ startMs: new Date(2026, 11, 1, 14, 0).getTime(), durationMinutes: 15 }),
+			rec({ status: 'abandoned', durationMinutes: 10 }), // excluded: abandoned
+			rec({ startMs: new Date(2026, 10, 30, 23, 0).getTime(), durationMinutes: 50 }), // excluded: yesterday
+		]
+		expect(todayStats(records, now)).toEqual({ count: 2, minutes: 40 })
+	})
+
+	test('a record ending after midnight still counts on its start day', () => {
+		const records = [
+			rec({
+				startMs: new Date(2026, 11, 1, 23, 50).getTime(),
+				endMs: new Date(2026, 11, 2, 0, 15).getTime(),
+			}),
+		]
+		expect(todayStats(records, new Date(2026, 11, 1, 23, 59).getTime())).toEqual({ count: 1, minutes: 25 })
+		expect(todayStats(records, new Date(2026, 11, 2, 0, 30).getTime())).toEqual({ count: 0, minutes: 0 })
+	})
+})
