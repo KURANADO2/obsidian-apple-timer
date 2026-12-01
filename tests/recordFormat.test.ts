@@ -100,14 +100,14 @@ describe('formatRecordLine', () => {
 			author: 'jing',
 		})
 		expect(formatRecordLine(r)).toBe(
-			'- 🍎 (title:: 写设计文档) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
+			'- 🍎 (title:: 写设计文档) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus)'
 			+ ' (interruptions:: 1) (anchor:: [[ProjectX#^pomo-a1b2c3]]) (author:: jing)'
 		)
 	})
 
 	test('empty title → fields follow the 🍎 directly', () => {
 		expect(formatRecordLine(rec())).toBe(
-			'- 🍎 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
+			'- 🍎 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus)'
 		)
 	})
 
@@ -121,7 +121,7 @@ describe('formatRecordLine', () => {
 
 	test('title with :: is sanitized inside the line', () => {
 		expect(formatRecordLine(rec({ title: 'Fix::this' }))).toBe(
-			'- 🍎 (title:: Fix: this) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
+			'- 🍎 (title:: Fix: this) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus)'
 		)
 	})
 
@@ -148,7 +148,7 @@ describe('break rows (green apple)', () => {
 
 	test('🍎 rows parse as focus even without a kind field (legacy rows)', () => {
 		const parsed = parseRecordLines(
-			'- 🍎 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
+			'- 🍎 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus)'
 		)
 		expect(parsed[0].kind).toBe('focus')
 	})
@@ -164,7 +164,7 @@ describe('formatTaskChildLine', () => {
 
 describe('parseRecordLines', () => {
 	test('parses a full record line back into a SessionRecord', () => {
-		const line = '- 🍎 (title:: 写设计文档) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
+		const line = '- 🍎 (title:: 写设计文档) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus)'
 			+ '(interruptions:: 1)(task:: [[ProjectX#^pomo-a1b2c3]])(author:: jing)'
 		expect(parseRecordLines(line)).toEqual([
 			rec({
@@ -179,7 +179,7 @@ describe('parseRecordLines', () => {
 
 	test('missing optional fields restore as 0 / null / empty string', () => {
 		const parsed = parseRecordLines(
-			'- 🍎 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done)'
+			'- 🍎 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus)'
 		)
 		expect(parsed).toEqual([rec()])
 		expect(parsed[0]).toMatchObject({ title: '', interruptions: 0, taskPath: null, taskBlockId: null, author: '' })

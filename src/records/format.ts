@@ -132,10 +132,10 @@ export function formatRecordLine(r: SessionRecord): string {
 	line += ` (end:: ${formatDateTime(r.endMs)})`
 	line += ` (dur:: ${r.durationMinutes})`
 	line += ` (status:: ${r.status})`
+	// kind is always written so every row shares the same column prefix;
+	// dataview cannot see the emoji marker, so queries filter on this field
+	line += ` (kind:: ${r.kind})`
 	if (r.interruptions > 0) line += ` (interruptions:: ${r.interruptions})`
-	// dataview cannot see the emoji marker — breaks carry an explicit field so
-	// queries can separate rest rows from focus rows
-	if (r.kind === 'break') line += ` (kind:: break)`
 	if (r.taskPath) line += ` (anchor:: [[${taskLink(r.taskPath, r.taskBlockId)}]])`
 	if (r.author) line += ` (author:: ${r.author})`
 	return line

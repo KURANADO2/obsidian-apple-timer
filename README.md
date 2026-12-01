@@ -49,12 +49,12 @@ Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https:/
 **Record line** (one per session; optional fields omitted when empty; fields space-separated):
 
 ```markdown
-- 🍎 (title:: Write the design doc) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (interruptions:: 1) (anchor:: [[ProjectX#^apple-a1b2c3]]) (author:: jing)
+- 🍎 (title:: Write the design doc) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus) (interruptions:: 1) (anchor:: [[ProjectX#^apple-a1b2c3]]) (author:: jing)
 ```
 
-Every value is a dataview inline field, so the reading view renders the row as uniform chips: `🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done …`. Untitled rows skip the title chip and start with the time chip — the spacing after 🍎 stays identical either way.
+Every value is a dataview inline field, so the reading view renders the row as uniform chips: `🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done focus …`. Untitled rows skip the title chip and start with the time chip — the spacing after 🍎 stays identical either way.
 
-Break rows look the same but start with 🍏 and carry `(kind:: break)` (dataview cannot see the emoji marker, so rest rows need an explicit field); focus rows omit `kind`. The panel's today summary and the snippet below count **focus rows only**.
+Break rows start with 🍏 and carry `(kind:: break)`; every row writes `kind`, so all rows share the same column prefix and queries can filter on it directly. Legacy rows without `kind` (written by older builds) parse as focus via the 🍎 marker, and the snippet below keeps counting them via `i.kind !== "break"`. The panel's today summary counts **focus rows only**.
 
 ```markdown
 - 🍏 (start:: 2026-12-01 10:25) (end:: 2026-12-01 10:30) (dur:: 5) (status:: done) (kind:: break)
@@ -63,6 +63,7 @@ Break rows look the same but start with 🍏 and carry `(kind:: break)` (datavie
 | Field | Meaning |
 |---|---|
 | `title` | inline field, omitted when untitled; sanitized: `::` → `: ` and half-width parens → full-width, so the field value can neither be misread nor terminate early |
+| `kind` | `focus` or `break`, always written on new rows — dataview cannot see the 🍎/🍏 marker, so this is the queryable session type |
 | `start` / `end` | local time `YYYY-MM-DD HH:mm`, kept human-readable on purpose: dataview indexes these as strings, which sort chronologically as-is; for date math use `date(substr(start, 0, 10))`. Fields are space-separated because live testing showed adjacent parens make dataview drop every second field |
 | `dur` | whole minutes (number, SUM-friendly); abandoned sessions carry actual elapsed minutes |
 | `status` | `done` or `abandoned` |
