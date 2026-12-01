@@ -235,6 +235,15 @@ body.theme-dark .at-root {
 	}
 }
 
+/* ---- expired-session modal ---- */
+
+.at-modal-buttons {
+	display: flex;
+	gap: 8px;
+	justify-content: flex-end;
+	margin-top: 16px;
+}
+
 /* ---- status bar mini timer ---- */
 
 .at-statusbar {

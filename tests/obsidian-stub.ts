@@ -121,3 +121,76 @@ export class Vault {
 export class Notice {
 	constructor(_message: string, _duration?: number) { /* noop */ }
 }
+
+function makeStubEl(): any {
+	const el: any = {
+		style: {},
+		children: [],
+		setText: () => el,
+		setAttribute: () => el,
+		addClass: () => el,
+		removeClass: () => el,
+		toggleClass: () => el,
+		empty: () => undefined,
+		addEventListener: () => undefined,
+		createEl: () => makeStubEl(),
+		createDiv: () => makeStubEl(),
+		createSpan: () => makeStubEl(),
+	}
+	return el
+}
+
+export class Component {
+	registerInterval(id: number): number { return id }
+	registerEvent(_ref: any): void { /* noop */ }
+	addChild<T>(child: T): T { return child }
+	removeChild<T>(child: T): T { return child }
+	detach(): void { /* noop */ }
+}
+
+export class ItemView extends Component {
+	leaf: any
+	app: any = new App()
+	contentEl: any = makeStubEl()
+	constructor(leaf?: any) {
+		super()
+		this.leaf = leaf
+	}
+	getViewType(): string { return '' }
+	getDisplayText(): string { return '' }
+	getIcon(): string { return '' }
+	requestRender(): void { /* noop */ }
+	onOpen(): void { /* noop */ }
+	onClose(): void { /* noop */ }
+}
+
+export class WorkspaceLeaf {}
+
+export class MarkdownView extends ItemView {
+	editor: any = {}
+	file: any = null
+}
+
+export class Modal {
+	app: any
+	titleEl: any = makeStubEl()
+	contentEl: any = makeStubEl()
+	modalEl: any = makeStubEl()
+	constructor(app?: any) {
+		this.app = app
+	}
+	open(): void { /* noop */ }
+	close(): void { /* noop */ }
+	onOpen(): void { /* noop */ }
+	onClose(): void { /* noop */ }
+}
+
+export class SuggestModal extends Modal {
+	setPlaceholder(_placeholder: string): void { /* noop */ }
+}
+
+export class FuzzySuggestModal<T> extends SuggestModal {
+	getItems(): T[] { return [] }
+	getItemText(_item: T): string { return '' }
+	onChooseItem(_item: T, _evt: MouseEvent | KeyboardEvent): void { /* noop */ }
+}
