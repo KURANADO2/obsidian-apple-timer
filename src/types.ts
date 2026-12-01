@@ -3,7 +3,7 @@ export type Phase = 'idle' | 'focus' | 'shortBreak' | 'longBreak'
 export interface Anchor {
   kind: 'task' | 'note'
   path: string          // vault 相对路径，含 .md，如 'Projects/ProjectX.md'
-  blockId?: string      // 仅 kind==='task'，不含 ^ 前缀，如 'pomo-a1b2c3'
+  blockId?: string      // 仅 kind==='task'，不含 ^ 前缀，如 'apple-a1b2c3'
   display: string       // 任务文本或笔记名，面板展示用
 }
 

@@ -38,7 +38,7 @@ export function fileHeaderLine(rotation: Rotation, dateMs: number): string {
 	}
 }
 
-/** `Projects/X.md` → `Projects/X`; with block id → `Projects/X#^pomo-xxx` */
+/** `Projects/X.md` → `Projects/X`; with block id → `Projects/X#^apple-xxx` */
 export function taskLink(path: string, blockId: string | null): string {
 	const withoutExt = path.endsWith('.md') ? path.slice(0, -'.md'.length) : path
 	return blockId ? `${withoutExt}#^${blockId}` : withoutExt

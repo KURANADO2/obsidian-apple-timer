@@ -12,7 +12,7 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 - **Status bar mini timer** — `🍎 12:34` while focusing, `🍏 04:32` on breaks; click to open the panel; can be turned off
 - **Optional title** — start a pomodoro with or without a name (the title is never mandatory)
 - **Full pomodoro discipline** — pause/resume, abandon (recorded with actual elapsed minutes), skip break, `Interrupted +1` counter (the running count shows on the button and lands in the record's `interruptions` field), long break every N pomodoros
-- **Task anchors** — right-click any `- [ ]` task line to start an anchored pomodoro; a `^pomo-xxxxxx` block reference is appended (reused on later sessions) and a summary child line is written under the task when the pomodoro completes. Your task text itself is never modified
+- **Task anchors** — right-click any `- [ ]` task line to start an anchored pomodoro; a `^apple-xxxxxx` block reference is appended (reused on later sessions; older `^pomo-…` references keep working) and a summary child line is written under the task when the pomodoro completes. Your task text itself is never modified
 - **Markdown log** — every session is appended as a dataview-friendly list item in `Apple/YYYY-MM.md` (rotation: none/daily/monthly/yearly); append-only writes, safe for iCloud/git-synced vaults
 - **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; preview button; optional desktop notification
 - **Survives restarts** — timer state persists in `data.json`; if a focus session fully elapsed while Obsidian was closed, a dialog asks whether you completed it (nothing is silently dropped or double-recorded)
@@ -49,7 +49,7 @@ Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https:/
 **Record line** (one per session; optional fields omitted when empty; fields space-separated):
 
 ```markdown
-- 🍎 Write the design doc (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (interruptions:: 1) (anchor:: [[ProjectX#^pomo-a1b2c3]]) (author:: jing)
+- 🍎 Write the design doc (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (interruptions:: 1) (anchor:: [[ProjectX#^apple-a1b2c3]]) (author:: jing)
 ```
 
 In Obsidian's reading view the line renders as its bare values (`🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done …`) — no locale mangling, keys hidden by the paren syntax.
@@ -61,7 +61,7 @@ In Obsidian's reading view the line renders as its bare values (`🍎 Write the 
 | `dur` | whole minutes (number, SUM-friendly); abandoned sessions carry actual elapsed minutes |
 | `status` | `done` or `abandoned` |
 | `interruptions` | only when > 0 |
-| `anchor` | wikilink to the anchored note, `#^pomo-…` block for task-level anchors (named `anchor` because dataview reserves `task` on list items) |
+| `anchor` | wikilink to the anchored note, `#^apple-…` block for task-level anchors (named `anchor` because dataview reserves `task` on list items) |
 | `author` | only when set in Settings (multi-vault reserve for v2) |
 
 Rows written by earlier experimental builds (ISO-T times or the old `task::` key) still parse for stats and queries.
@@ -69,7 +69,7 @@ Rows written by earlier experimental builds (ISO-T times or the old `task::` key
 **Task child line** (written under the anchored task on completion, tab-indented, never on abandoned sessions; can be disabled):
 
 ```markdown
-- [ ] Finish the feature ^pomo-a1b2c3
+- [ ] Finish the feature ^apple-a1b2c3
 	- [🍎:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)
 ```
 

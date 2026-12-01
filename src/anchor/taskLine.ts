@@ -62,13 +62,13 @@ export function collectTaskLines(lines: string[]): CollectedTaskLine[] {
 	return out
 }
 
-/** 'pomo-' + 6 chars of [a-z0-9]; rng injectable for deterministic tests */
+/** 'apple-' + 6 chars of [a-z0-9]; rng injectable for deterministic tests */
 export function newBlockId(rng: () => number = Math.random): string {
 	let id = ''
 	for (let i = 0; i < 6; i++) {
 		id += BLOCK_ID_CHARSET[Math.floor(rng() * BLOCK_ID_CHARSET.length)]
 	}
-	return `pomo-${id}`
+	return `apple-${id}`
 }
 
 /**

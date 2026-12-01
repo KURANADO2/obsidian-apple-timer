@@ -86,12 +86,12 @@ describe('isInsideCodeFence', () => {
 
 describe('newBlockId', () => {
 	test('fixed rng produces a deterministic id', () => {
-		expect(newBlockId(() => 0)).toBe('pomo-aaaaaa')
+		expect(newBlockId(() => 0)).toBe('apple-aaaaaa')
 	})
 
-	test('default rng produces pomo- + 6 lowercase alphanumeric chars', () => {
+	test('default rng produces apple- + 6 lowercase alphanumeric chars', () => {
 		for (let i = 0; i < 20; i++) {
-			expect(newBlockId()).toMatch(/^pomo-[a-z0-9]{6}$/)
+			expect(newBlockId()).toMatch(/^apple-[a-z0-9]{6}$/)
 		}
 	})
 })

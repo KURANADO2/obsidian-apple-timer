@@ -231,7 +231,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Auto-append block reference')
-			.setDesc('Add a ^pomo-xxxxxx block reference to the task line when anchoring, if it has none')
+			.setDesc('Add a ^apple-xxxxxx block reference to the task line when anchoring, if it has none')
 			.addToggle((toggle) =>
 				toggle.setValue(this.s.autoBlockId).onChange(async (value) => {
 					this.s.autoBlockId = value

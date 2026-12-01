@@ -101,7 +101,7 @@ describe('startTaskPomodoro availability guard', () => {
 		const lines = ['- [ ] Task']
 		callStartTaskPomodoro(plugin, fakeEditor(lines))
 
-		expect(lines[0]).toMatch(/^- \[ \] Task \^pomo-[a-z0-9]{6}$/)
+		expect(lines[0]).toMatch(/^- \[ \] Task \^apple-[a-z0-9]{6}$/)
 		const snapshot = engine.getSnapshot()
 		expect(snapshot.phase).toBe('focus')
 		expect(snapshot.anchor).toMatchObject({ kind: 'task', path: 'Notes/N.md', display: 'Task' })
