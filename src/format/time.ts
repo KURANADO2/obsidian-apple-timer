@@ -2,22 +2,13 @@ function pad(n: number): string {
 	return n < 10 ? `0${n}` : String(n)
 }
 
-/** local-timezone `YYYY-MM-DD HH:mm` — human-facing text (dialogs, docs) */
+/** local-timezone `YYYY-MM-DD HH:mm` — record lines and human-facing text */
 export function formatDateTime(ms: number): string {
 	const d = new Date(ms)
 	return (
 		`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} `
 		+ `${pad(d.getHours())}:${pad(d.getMinutes())}`
 	)
-}
-
-/**
- * local-timezone `YYYY-MM-DDTHH:mm` — record-line variant. Live dataview
- * testing (spec §8.4 rule 6) showed the space-separated form parses as a
- * plain string; the ISO-T form parses as a datetime.
- */
-export function formatRecordDateTime(ms: number): string {
-	return formatDateTime(ms).replace(' ', 'T')
 }
 
 /** `MM:SS`; minutes are not truncated past 60 (e.g. 75 minutes → `75:00`) */

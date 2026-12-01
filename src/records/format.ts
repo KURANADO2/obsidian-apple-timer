@@ -1,4 +1,4 @@
-import { formatDateTime, formatRecordDateTime, parseDateTime } from '../format/time'
+import { formatDateTime, parseDateTime } from '../format/time'
 import type { Rotation } from '../settings'
 import type { SessionRecord } from '../types'
 
@@ -102,15 +102,17 @@ export function parseRecordLines(content: string): SessionRecord[] {
 
 /**
  * the record line written into the log file (field order fixed, optional
- * fields omitted). Fields are space-separated and times use the ISO-T form:
- * live dataview testing showed adjacent parens drop every second field and
- * space-separated `YYYY-MM-DD HH:mm` values parse as plain strings.
+ * fields omitted). Fields are space-separated: live dataview testing showed
+ * adjacent parens drop every second field. Times stay in human-readable
+ * `YYYY-MM-DD HH:mm` — dataview indexes them as raw strings (lexicographic
+ * order = chronological) and the reading view shows them verbatim, while the
+ * ISO-T variant gets locale-mangled by dataview's pretty renderer.
  */
 export function formatRecordLine(r: SessionRecord): string {
 	const title = sanitizeTitle(r.title)
 	let line = `- 🍎${title ? ` ${title}` : ''}`
-	line += ` (start:: ${formatRecordDateTime(r.startMs)})`
-	line += ` (end:: ${formatRecordDateTime(r.endMs)})`
+	line += ` (start:: ${formatDateTime(r.startMs)})`
+	line += ` (end:: ${formatDateTime(r.endMs)})`
 	line += ` (dur:: ${r.durationMinutes})`
 	line += ` (status:: ${r.status})`
 	if (r.interruptions > 0) line += ` (interruptions:: ${r.interruptions})`

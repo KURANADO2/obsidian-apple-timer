@@ -49,18 +49,22 @@ Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https:/
 **Record line** (one per session; optional fields omitted when empty; fields space-separated):
 
 ```markdown
-- 🍎 Write the design doc (start:: 2026-12-01T10:00) (end:: 2026-12-01T10:25) (dur:: 25) (status:: done) (interruptions:: 1) (anchor:: [[ProjectX#^pomo-a1b2c3]]) (author:: jing)
+- 🍎 Write the design doc (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (interruptions:: 1) (anchor:: [[ProjectX#^pomo-a1b2c3]]) (author:: jing)
 ```
+
+In Obsidian's reading view the line renders as its bare values (`🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done …`) — no locale mangling, keys hidden by the paren syntax.
 
 | Field | Meaning |
 |---|---|
 | title | text after 🍎; empty when untitled; `::` in titles is sanitized to `: ` so dataview never misreads it |
-| `start` / `end` | local time `YYYY-MM-DDTHH:mm`; live dataview testing shaped this format — the `T` makes dataview parse datetimes, and the spaces between fields keep every field indexed (adjacent parens drop alternating fields). Rows written by earlier builds (space-separated times, adjacent parens, `task::` key) still parse for stats |
+| `start` / `end` | local time `YYYY-MM-DD HH:mm`, kept human-readable on purpose: dataview indexes these as strings, which sort chronologically as-is; for date math use `date(substr(start, 0, 10))`. Fields are space-separated because live testing showed adjacent parens make dataview drop every second field |
 | `dur` | whole minutes (number, SUM-friendly); abandoned sessions carry actual elapsed minutes |
 | `status` | `done` or `abandoned` |
 | `interruptions` | only when > 0 |
 | `anchor` | wikilink to the anchored note, `#^pomo-…` block for task-level anchors (named `anchor` because dataview reserves `task` on list items) |
 | `author` | only when set in Settings (multi-vault reserve for v2) |
+
+Rows written by earlier experimental builds (ISO-T times or the old `task::` key) still parse for stats and queries.
 
 **Task child line** (written under the anchored task on completion, tab-indented, never on abandoned sessions; can be disabled):
 
