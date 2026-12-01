@@ -235,6 +235,17 @@ body.theme-dark .at-root {
 	}
 }
 
+/* ---- status bar mini timer ---- */
+
+.at-statusbar {
+	cursor: pointer;
+	font-variant-numeric: tabular-nums;
+}
+
+.at-statusbar.at-dimmed {
+	opacity: 0.5;
+}
+
 /* ---- 7. today summary ---- */
 
 .at-today {

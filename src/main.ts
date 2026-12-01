@@ -5,6 +5,7 @@ import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from '
 import { SoundPlayer } from './sound/sound'
 import { TimerEngine } from './timer/engine'
 import { pickTaskAnchorViaModal } from './ui/taskPicker'
+import { StatusBarDisplay } from './ui/statusBar'
 import { activateTimerView, TimerView, VIEW_TYPE } from './ui/timerView'
 import type { TimerConfig } from './types'
 
@@ -25,6 +26,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	settings: Settings = DEFAULT_SETTINGS
 	engine!: TimerEngine
 	sound!: SoundPlayer
+	statusBar!: StatusBarDisplay
 	/** in-memory today counters — event increments + startup baseline land in Task 11 */
 	todayStats = { count: 0, minutes: 0 }
 
@@ -47,6 +49,20 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.addRibbonIcon('timer', 'Apple Timer', () => {
 			void activateTimerView(this.app)
 		})
+
+		this.statusBar = new StatusBarDisplay(this.addStatusBarItem(), this.engine, () => {
+			void activateTimerView(this.app)
+		})
+		this.statusBar.setVisible(this.settings.showStatusBar)
+
+		// one heartbeat drives the state machine and the status bar; the panel
+		// subscribes to engine events and keeps its own per-second render
+		this.registerInterval(
+			window.setInterval(() => {
+				this.engine.tick()
+				this.statusBar.update()
+			}, 1000)
+		)
 
 		this.addSettingTab(new AppleTimerSettingTab(this.app, this))
 
@@ -129,6 +145,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		await this.saveData(data)
 		// duration/automation changes apply to subsequent phases immediately
 		this.engine?.setConfig(settingsToTimerConfig(this.settings))
+		this.statusBar?.setVisible(this.settings.showStatusBar)
 	}
 
 	/** settings-page Preview button */
