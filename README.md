@@ -46,20 +46,20 @@ Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https:/
 
 **Log file**: `<Log folder>/<rotation file>.md` — monthly rotation (default) writes `Apple/2026-12.md`; daily `Apple/2026-12-01.md`; yearly `Apple/2026.md`; none `Apple/pomodoro-log.md`. New files start with `# Apple Timer Log 2026-12`. Records are appended, never rewritten; the session is filed under the day it **started**.
 
-**Record line** (one per session; optional fields omitted when empty):
+**Record line** (one per session; optional fields omitted when empty; fields space-separated):
 
 ```markdown
-- 🍎 Write the design doc (start:: 2026-12-01 10:00)(end:: 2026-12-01 10:25)(dur:: 25)(status:: done)(interruptions:: 1)(task:: [[ProjectX#^pomo-a1b2c3]])(author:: jing)
+- 🍎 Write the design doc (start:: 2026-12-01T10:00) (end:: 2026-12-01T10:25) (dur:: 25) (status:: done) (interruptions:: 1) (anchor:: [[ProjectX#^pomo-a1b2c3]]) (author:: jing)
 ```
 
 | Field | Meaning |
 |---|---|
 | title | text after 🍎; empty when untitled; `::` in titles is sanitized to `: ` so dataview never misreads it |
-| `start` / `end` | local time `YYYY-MM-DD HH:mm` |
+| `start` / `end` | local time `YYYY-MM-DDTHH:mm`; live dataview testing shaped this format — the `T` makes dataview parse datetimes, and the spaces between fields keep every field indexed (adjacent parens drop alternating fields). Rows written by earlier builds (space-separated times, adjacent parens, `task::` key) still parse for stats |
 | `dur` | whole minutes (number, SUM-friendly); abandoned sessions carry actual elapsed minutes |
 | `status` | `done` or `abandoned` |
 | `interruptions` | only when > 0 |
-| `task` | wikilink to the anchored note, `#^pomo-…` block for task-level anchors |
+| `anchor` | wikilink to the anchored note, `#^pomo-…` block for task-level anchors (named `anchor` because dataview reserves `task` on list items) |
 | `author` | only when set in Settings (multi-vault reserve for v2) |
 
 **Task child line** (written under the anchored task on completion, tab-indented, never on abandoned sessions; can be disabled):
@@ -75,12 +75,13 @@ Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https:/
 const rows = dv.pages('"Apple"').file.lists.where(i => i.start && i.status === "done");
 const byTask = {};
 for (const r of rows) {
-  const key = r.task ? r.task.toString() : "(no task)";
+  const link = r.anchor || r.task; // r.task covers rows written before the anchor rename
+  const key = link ? link.toString() : "(no anchor)";
   (byTask[key] ??= { count: 0, minutes: 0 });
   byTask[key].count += 1;
   byTask[key].minutes += Number(r.dur) || 0;
 }
-dv.table(["Task", "🍎", "Minutes"],
+dv.table(["Anchor", "🍎", "Minutes"],
   Object.entries(byTask).sort((a, b) => b[1].minutes - a[1].minutes)
     .map(([t, v]) => [t, v.count, v.minutes]));
 ```

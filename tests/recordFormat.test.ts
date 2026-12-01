@@ -95,33 +95,33 @@ describe('formatRecordLine', () => {
 			author: 'jing',
 		})
 		expect(formatRecordLine(r)).toBe(
-			'- 🍎 写设计文档 (start:: 2026-12-01 10:00)(end:: 2026-12-01 10:25)(dur:: 25)(status:: done)'
-			+ '(interruptions:: 1)(task:: [[ProjectX#^pomo-a1b2c3]])(author:: jing)'
+			'- 🍎 写设计文档 (start:: 2026-12-01T10:00) (end:: 2026-12-01T10:25) (dur:: 25) (status:: done)'
+			+ ' (interruptions:: 1) (anchor:: [[ProjectX#^pomo-a1b2c3]]) (author:: jing)'
 		)
 	})
 
 	test('empty title → fields follow the 🍎 directly', () => {
 		expect(formatRecordLine(rec())).toBe(
-			'- 🍎 (start:: 2026-12-01 10:00)(end:: 2026-12-01 10:25)(dur:: 25)(status:: done)'
+			'- 🍎 (start:: 2026-12-01T10:00) (end:: 2026-12-01T10:25) (dur:: 25) (status:: done)'
 		)
 	})
 
 	test('omits optional fields when interruptions=0 / no task / no author', () => {
 		const line = formatRecordLine(rec({ title: 'Plain' }))
 		expect(line).not.toContain('interruptions')
-		expect(line).not.toContain('task::')
+		expect(line).not.toContain('anchor::')
 		expect(line).not.toContain('author')
 	})
 
 	test('title with :: is sanitized inside the line', () => {
 		expect(formatRecordLine(rec({ title: 'Fix::this' }))).toBe(
-			'- 🍎 Fix: this (start:: 2026-12-01 10:00)(end:: 2026-12-01 10:25)(dur:: 25)(status:: done)'
+			'- 🍎 Fix: this (start:: 2026-12-01T10:00) (end:: 2026-12-01T10:25) (dur:: 25) (status:: done)'
 		)
 	})
 
-	test('note-level anchor writes task field without block reference', () => {
+	test('note-level anchor writes anchor field without block reference', () => {
 		const line = formatRecordLine(rec({ taskPath: 'Notes/Deep Note.md', taskBlockId: null }))
-		expect(line).toContain('(task:: [[Notes/Deep Note]])')
+		expect(line).toContain('(anchor:: [[Notes/Deep Note]])')
 	})
 })
 
@@ -135,7 +135,7 @@ describe('formatTaskChildLine', () => {
 
 describe('parseRecordLines', () => {
 	test('parses a full record line back into a SessionRecord', () => {
-		const line = '- 🍎 写设计文档 (start:: 2026-12-01 10:00)(end:: 2026-12-01 10:25)(dur:: 25)(status:: done)'
+		const line = '- 🍎 写设计文档 (start:: 2026-12-01T10:00) (end:: 2026-12-01T10:25) (dur:: 25) (status:: done)'
 			+ '(interruptions:: 1)(task:: [[ProjectX#^pomo-a1b2c3]])(author:: jing)'
 		expect(parseRecordLines(line)).toEqual([
 			rec({
@@ -150,10 +150,35 @@ describe('parseRecordLines', () => {
 
 	test('missing optional fields restore as 0 / null / empty string', () => {
 		const parsed = parseRecordLines(
-			'- 🍎 (start:: 2026-12-01 10:00)(end:: 2026-12-01 10:25)(dur:: 25)(status:: done)'
+			'- 🍎 (start:: 2026-12-01T10:00) (end:: 2026-12-01T10:25) (dur:: 25) (status:: done)'
 		)
 		expect(parsed).toEqual([rec()])
 		expect(parsed[0]).toMatchObject({ title: '', interruptions: 0, taskPath: null, taskBlockId: null, author: '' })
+	})
+
+	test('legacy space-separated rows (written before the dataview datetime fix) still parse', () => {
+		const parsed = parseRecordLines(
+			'- 🍎 old row (start:: 2026-12-01 09:00)(end:: 2026-12-01 09:25)(dur:: 25)(status:: done)'
+		)
+		expect(parsed).toHaveLength(1)
+		expect(parsed[0]).toMatchObject({
+			title: 'old row',
+			startMs: new Date(2026, 11, 1, 9, 0).getTime(),
+			endMs: new Date(2026, 11, 1, 9, 25).getTime(),
+			durationMinutes: 25,
+			status: 'done',
+		})
+	})
+
+	test('legacy adjacent-paren rows with the old task:: key still parse', () => {
+		const parsed = parseRecordLines(
+			'- 🍎 (start:: 2026-12-01 09:00)(end:: 2026-12-01 09:25)(dur:: 25)(status:: done)(task:: [[Projects/X#^pomo-abc123]])'
+		)
+		expect(parsed).toHaveLength(1)
+		expect(parsed[0]).toMatchObject({
+			taskPath: 'Projects/X.md',
+			taskBlockId: 'pomo-abc123',
+		})
 	})
 
 	test('non-record lines are skipped', () => {

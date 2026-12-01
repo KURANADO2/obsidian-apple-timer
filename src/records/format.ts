@@ -1,4 +1,4 @@
-import { formatDateTime, parseDateTime } from '../format/time'
+import { formatDateTime, formatRecordDateTime, parseDateTime } from '../format/time'
 import type { Rotation } from '../settings'
 import type { SessionRecord } from '../types'
 
@@ -49,13 +49,13 @@ export function sanitizeTitle(title: string): string {
 	return title.replace(/::/g, ': ').trim()
 }
 
-const DATE_TIME = '\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}'
+const DATE_TIME = '\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}'
 const RECORD_LINE = new RegExp(
 	'^- 🍎(?<title>.*?) ?'
 	+ `\\(start:: (?<start>${DATE_TIME})\\)`
-	+ `\\(end:: (?<end>${DATE_TIME})\\)`
-	+ '\\(dur:: (?<dur>\\d+)\\)'
-	+ '\\(status:: (?<status>done|abandoned)\\)'
+	+ `\\s*\\(end:: (?<end>${DATE_TIME})\\)`
+	+ '\\s*\\(dur:: (?<dur>\\d+)\\)'
+	+ '\\s*\\(status:: (?<status>done|abandoned)\\)'
 	+ '(?<rest>.*)$'
 )
 
@@ -79,7 +79,9 @@ export function parseRecordLines(content: string): SessionRecord[] {
 		if (startMs === null || endMs === null) continue
 
 		const interruptions = /\(interruptions:: (\d+)\)/.exec(rest)?.[1]
-		const taskMatch = /\(task:: \[\[([^\]]*)\]\]\)/.exec(rest)?.[1]
+		// `anchor::` is the current key; `task::` rows predate the rename and
+		// still parse (dataview reserves `task` on list items, hence the rename)
+		const taskMatch = (/\(anchor:: \[\[([^\]]*)\]\]\)/.exec(rest) ?? /\(task:: \[\[([^\]]*)\]\]\)/.exec(rest))?.[1]
 		const author = /\(author:: (.*)\)$/.exec(rest)?.[1]
 		const task = taskMatch !== undefined ? parseTaskLink(taskMatch) : null
 
@@ -98,17 +100,22 @@ export function parseRecordLines(content: string): SessionRecord[] {
 	return records
 }
 
-/** the record line written into the log file (field order fixed, optional fields omitted) */
+/**
+ * the record line written into the log file (field order fixed, optional
+ * fields omitted). Fields are space-separated and times use the ISO-T form:
+ * live dataview testing showed adjacent parens drop every second field and
+ * space-separated `YYYY-MM-DD HH:mm` values parse as plain strings.
+ */
 export function formatRecordLine(r: SessionRecord): string {
 	const title = sanitizeTitle(r.title)
 	let line = `- 🍎${title ? ` ${title}` : ''}`
-	line += ` (start:: ${formatDateTime(r.startMs)})`
-	line += `(end:: ${formatDateTime(r.endMs)})`
-	line += `(dur:: ${r.durationMinutes})`
-	line += `(status:: ${r.status})`
-	if (r.interruptions > 0) line += `(interruptions:: ${r.interruptions})`
-	if (r.taskPath) line += `(task:: [[${taskLink(r.taskPath, r.taskBlockId)}]])`
-	if (r.author) line += `(author:: ${r.author})`
+	line += ` (start:: ${formatRecordDateTime(r.startMs)})`
+	line += ` (end:: ${formatRecordDateTime(r.endMs)})`
+	line += ` (dur:: ${r.durationMinutes})`
+	line += ` (status:: ${r.status})`
+	if (r.interruptions > 0) line += ` (interruptions:: ${r.interruptions})`
+	if (r.taskPath) line += ` (anchor:: [[${taskLink(r.taskPath, r.taskBlockId)}]])`
+	if (r.author) line += ` (author:: ${r.author})`
 	return line
 }
 
