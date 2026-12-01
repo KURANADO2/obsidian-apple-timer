@@ -15,14 +15,14 @@
 **品牌命名（2026-12-01 用户改定）**：「番茄钟」名称在市场里烂大街（同类插件已占 16 个 id），品牌改叫「苹果钟 / Apple Timer」——番茄换苹果的水果文字游戏，天然差异化。三个配套决定：
 
 1. 市场描述文案必须包含 Pomodoro technique 关键词，保证搜 pomodoro 的用户仍能发现本插件
-2. 写入用户笔记的数据格式沿用 🍅 符号（社区 dataview 惯例的键名，见 8.4），不随品牌改成 🍎，否则断开兼容
-3. 🍎 只用于 UI 品牌层：状态栏图标、右键菜单、面板视觉
+2. UI 与写入笔记的数据格式全面使用 🍎（用户 2026-12-01 在了解 dataview 社区惯例后拍板，取代此前「数据层保留 🍅 键名兼容」的提案）：品牌完全一致；代价是放弃与 eatgrass 社区统计代码的键名兼容，缓解措施为 README 附带可直接复制的 🍎 键名 dataview 统计代码（见第 11 节）
+3. 数据格式细节见 8.4
 
 差异化定位（相对现有生态）：
 
 1. 精致的侧边栏面板 UI（环形进度、番茄串、今日统计）+ 状态栏迷你计时器双形态
 2. dataview 友好的结构化记录 + 可配置的文件轮换策略
-3. 任务锚点关联：右键任务行直接开始番茄，子行格式兼容社区既有惯例
+3. 任务锚点关联：右键任务行直接开始番茄，子行结构沿用社区既有惯例（键名符号改 🍎，见 8.4）
 4. 标题可选不强制（直击用户原始痛点）
 5. 多人实时互看（v2 里程碑，全生态空白）
 
@@ -56,7 +56,7 @@
 
 1. 技术栈：TypeScript + 官方 sample-plugin 模板 + esbuild 打包为单文件 main.js；运行时零第三方依赖（只用 Obsidian API + Web 平台 API）；不使用 Node 专属模块，保证移动端可用性（isDesktopOnly: false）
 2. 用户 vault 是 iCloud + git 同步（顶层有每日自动提交脚本）：记录写入必须是追加式小写入，禁止全文件重写，避免同步冲突
-3. 用户已装 dataview、templater、obsidian-linter、Minimal 主题配置、obsidian-local-rest-api：记录格式必须 dataview 可解析；子行格式兼容 eatgrass 社区惯例（见 8.4）；避免与 linter 冲突（子行用 tab 缩进，符合 markdown 惯例）
+3. 用户已装 dataview、templater、obsidian-linter、Minimal 主题配置、obsidian-local-rest-api：记录格式必须 dataview 可解析；子行结构沿用 eatgrass 社区惯例但键名用 🍎（见 8.4）；避免与 linter 冲突（子行用 tab 缩进，符合 markdown 惯例）
 4. 市场提交合规：描述 ≤250 字符、句号结尾、无 emoji；遵守开发者政策；用 Obsidian 官方 ESLint 插件自查
 5. 提示音内置部分用 WebAudio 合成（无版权风险、无资源文件）；自定义音频仅支持用户 vault 内文件（不随插件分发音频）
 
@@ -93,6 +93,7 @@ TypeScript + esbuild + 原生 DOM 手写面板 UI，SVG 环形进度，WebAudio 
 7. 插件 id/名称：Pomodoro Clock / `pomodoro-clock`（用户从已验证可用的候选中选定）
 8. 目录改名在设计定稿提交后由用户手动执行，本会话继续在当前目录完成设计与计划（用户选定）
 9. 插件改名「苹果钟 / Apple Timer」、id `apple-timer`、目录 `obsidian-apple-timer`（用户 2026-12-01 决定，替代此前的 Pomodoro Clock 命名）；🍅/🍎 分工、描述关键词策略为 AI 配套提案（见第 1 节品牌命名段）
+10. 数据格式键名全面用 🍎（用户 2026-12-01 在听取 dataview 社区惯例详解后拍板）：覆盖第 5 条中「子行格式兼容 eatgrass 社区惯例」的键名部分——子行结构不变（时长/from/to 三个内联字段），仅键名符号 🍅→🍎；明确接受放弃与 eatgrass gist 统计代码的键名兼容，缓解为 README 自带 🍎 版统计代码
 
 ### 7.1 reviewer 把关后的补充决策（AI 提案，非用户拍板，批准时请重点检查）
 
@@ -152,24 +153,24 @@ TypeScript + esbuild + 原生 DOM 手写面板 UI，SVG 环形进度，WebAudio 
 **记录行格式**（dataview inline field，仅记录 focus 阶段）：
 
 ```markdown
-- 🍅 写设计文档 (start:: 2026-12-01 10:00)(end:: 2026-12-01 10:25)(dur:: 25)(status:: done)(interruptions:: 1)(task:: [[ProjectX#^pomo-a1b2c3]])(author:: jing)
+- 🍎 写设计文档 (start:: 2026-12-01 10:00)(end:: 2026-12-01 10:25)(dur:: 25)(status:: done)(interruptions:: 1)(task:: [[ProjectX#^pomo-a1b2c3]])(author:: jing)
 ```
 
 字段规则：
 
-1. 🍅 后跟标题纯文本（无标题则为空，直接接字段）
+1. 🍎 后跟标题纯文本（无标题则为空，直接接字段）
 2. `start`/`end`：本地时间 `YYYY-MM-DD HH:mm`；`dur`：分钟数（纯数字，方便 dataview SUM）
 3. `status`：`done` | `abandoned`（作废与重启补记）
 4. `interruptions`：仅 >0 时写入；`task`：仅有任务锚点时写入；`author`：仅设置中填了名字时写入
 5. 仅有笔记级锚点时不写 task 字段，笔记关联通过记录行尾的 `([[笔记名]] 中)` 或 task 字段指向笔记本身——定为：笔记级锚点也写 `task` 字段，值为 `[[笔记名]]`（不带块引用），语义统一为「这个番茄花在哪」
 6. `(start:: 2026-12-01 10:00)` 这类值含冒号的内联字段，reviewer 判断 dataview 可解析为 datetime，但实现时必须在样例 vault 实测一条并跑通查询，不能只靠推断；若解析失败，备选格式为 `(start:: [[2026-12-01]] 10:00)` 或 ISO 引号包裹，实测后在实施计划中锁定
-7. 记录行与任务子行的 🍅 符号不随品牌改为 🍎：🍅 是社区 dataview 脚本识别番茄记录的通用键名（eatgrass gist 惯例用它做统计），改符号即断开兼容；品牌区隔只体现在 UI 层
+7. 键名符号全部统一为 🍎（记录行的起始标记、任务子行的字段名），与品牌一致。已确认放弃 eatgrass 社区 🍅 键名的统计代码兼容——该惯例只是单一插件作者生态的约定（非 dataview 官方、非 Tasks 插件标准，Tasks 官方 emoji 表中无 🍅），受影响人群为「已复制 eatgrass gist 代码且改用本插件」的小众交集，补救仅需改其代码一行；我方缓解：README 附等价 🍎 键名统计代码
 
-**任务侧子行**（任务级锚点完成时写入，格式与 eatgrass 官方 gist 惯例完全兼容，社区 dataview 统计脚本可直接消费）：
+**任务侧子行**（任务级锚点完成时写入；结构与 eatgrass 社区惯例一致——时长/from/to 三个内联字段，仅键名符号为 🍎）：
 
 ```markdown
 - [ ] 完成 xx 功能开发 ^pomo-a1b2c3
-	- [🍅:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)
+	- [🍎:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)
 ```
 
 子行开关可在设置中关闭（关闭后只写记录文件，不动用户笔记）
@@ -242,7 +243,7 @@ v2 候选传输（届时单独设计评审）：
 1. 仓库：GitHub 公开仓库 `obsidian-apple-timer`，MIT license
 2. 构建产物走 GitHub Releases：`main.js`（esbuild 压缩）、`manifest.json`、`styles.css`；tag 与 manifest version 一致；配 GitHub Action 自动构建 release
 3. `versions.json` 维护 minAppVersion 映射
-4. README 以英文为主（市场面向国际用户），可附中文说明；描述文案 ≤250 字符、句号结尾、无 emoji
+4. README 以英文为主（市场面向国际用户），可附中文说明；描述文案 ≤250 字符、句号结尾、无 emoji；README 必须附数据格式说明和可直接复制的 dataview 统计代码示例（🍎 键名版，功能对标 eatgrass gist：按任务汇总番茄数与时长）
 5. 用 Obsidian 官方 ESLint 插件 + 提交要求清单自查后，向 `obsidianmd/obsidian-releases` 提 PR（community-plugins.json 增加条目）
 6. 审核周期约 1–4 周，期间保持仓库 issue 响应
 7. 命名合规风险（已知，用户知情后仍选此名则照做）：「Apple」是 Apple Inc. 驰名商标，且注册表现有 15 个含 apple 的插件中 12 个是 Apple Inc. 服务集成（Reminders/Books/Notes/TTS），审核方或用户可能误认本插件与 Apple Inc. 有关。缓解：README 与描述首句明示这是番茄工作法的水果玩梗独立品牌、与 Apple Inc. 无关；若审核被拒，备选名 Apple Pomodoro（id `apple-pomodoro`，已验证可用），发布前改名成本仅为 manifest id 与仓库名
