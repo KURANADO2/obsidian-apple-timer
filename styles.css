@@ -95,7 +95,10 @@ body.theme-dark .at-root {
 /* ---- 3. anchor row ---- */
 
 .at-anchor-row {
-	display: flex;
+	display: grid;
+	/* side columns keep the label optically centered under the ring while the
+	   pick button occupies the right column */
+	grid-template-columns: 1fr minmax(0, auto) 1fr;
 	align-items: center;
 	gap: 6px;
 	width: 100%;
@@ -103,7 +106,7 @@ body.theme-dark .at-root {
 }
 
 .at-anchor-text {
-	flex: 1 1 auto;
+	grid-column: 2;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -123,6 +126,8 @@ body.theme-dark .at-root {
 }
 
 .at-anchor-pick {
+	grid-column: 3;
+	justify-self: end;
 	flex: 0 0 auto;
 	font-size: 0.72rem;
 	padding: 2px 8px;

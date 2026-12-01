@@ -177,6 +177,19 @@ export class TimerView extends ItemView {
 		return totalMs // idle: full ring
 	}
 
+	/**
+	 * the anchor shown in the summary row — and the jump target when it is
+	 * clicked. Display and click MUST resolve identically, otherwise the row
+	 * shows one note and jumping goes elsewhere (or nowhere).
+	 */
+	private displayAnchor(): Anchor | null {
+		return (
+			this.pendingAnchor ??
+			this.ctx.engine.getSnapshot().anchor ??
+			this.ctx.getActiveFileAnchor()
+		)
+	}
+
 	private render(): void {
 		if (!this.rootEl) return
 		const snap = this.ctx.engine.getSnapshot()
@@ -202,9 +215,11 @@ export class TimerView extends ItemView {
 		this.centerEl.toggleClass('at-dimmed', dimmed)
 
 		// anchor row — a freshly picked anchor wins over the finished session's
-		// (during focus picking is disabled, so pendingAnchor is null then)
-		const anchor = this.pendingAnchor ?? snap.anchor
-		this.anchorTextEl.setText(anchor?.display ?? this.ctx.getActiveFileAnchor()?.display ?? 'No anchor')
+		// (during focus picking is disabled, so pendingAnchor is null then);
+		// idle falls back to the active note, and clicking always jumps to
+		// exactly what is displayed
+		const anchor = this.displayAnchor()
+		this.anchorTextEl.setText(anchor?.display ?? 'No anchor')
 		this.anchorTextEl.toggleClass('at-clickable', anchor !== null)
 		// a pomodoro in progress is never re-anchored (spec §8.5.4)
 		this.pickBtnEl.disabled = snap.phase === 'focus'
@@ -292,7 +307,7 @@ export class TimerView extends ItemView {
 	// ---- interactions ----
 
 	private jumpToAnchor(): void {
-		const anchor = this.pendingAnchor ?? this.ctx.engine.getSnapshot().anchor
+		const anchor = this.displayAnchor()
 		if (!anchor) return
 		if (anchor.kind === 'task' && anchor.blockId) {
 			const link = `${anchor.path.replace(/\.md$/, '')}#^${anchor.blockId}`
