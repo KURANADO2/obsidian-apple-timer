@@ -1,17 +1,59 @@
-import { Plugin } from 'obsidian'
+import { Editor, Notice, Plugin } from 'obsidian'
+import { anchorFromTask, getTaskContextAtCursor } from './anchor/editor'
+import { ensureBlockId, newBlockId } from './anchor/taskLine'
 import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from './settings'
+import { TimerEngine } from './timer/engine'
+import type { TimerConfig } from './types'
+
+/** pure mapping — engine config derives from user settings */
+export function settingsToTimerConfig(s: Settings): TimerConfig {
+	return {
+		focusMinutes: s.focusMinutes,
+		shortBreakMinutes: s.shortBreakMinutes,
+		longBreakMinutes: s.longBreakMinutes,
+		longBreakInterval: s.longBreakInterval,
+		autoStartBreak: s.autoStartBreak,
+		autoStartFocus: s.autoStartFocus,
+		author: s.author,
+	}
+}
 
 export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	settings: Settings = DEFAULT_SETTINGS
+	engine!: TimerEngine
 
 	async onload(): Promise<void> {
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, (await this.loadData())?.settings ?? {})
+		this.engine = new TimerEngine(settingsToTimerConfig(this.settings))
 
 		this.addRibbonIcon('timer', 'Apple Timer', () => {
-			// placeholder — panel activation lands in Task 9
+			// Task 9: activateTimerView(this.app)
 		})
 
 		this.addSettingTab(new AppleTimerSettingTab(this.app, this))
+
+		this.registerEvent(
+			this.app.workspace.on('editor-menu', (menu, editor) => {
+				const ctx = getTaskContextAtCursor(editor)
+				// fake task lines inside code fences get no menu entry (Review Focus 2)
+				if (!ctx || ctx.inCodeFence) return
+				menu.addItem((item) => {
+					item
+						.setTitle('🍎 Start a pomodoro for this task')
+						.onClick(() => {
+							this.startTaskPomodoro(editor)
+						})
+				})
+			})
+		)
+
+		this.addCommand({
+			id: 'apple-timer-start-task',
+			name: 'Start a pomodoro for the current task',
+			editorCallback: (editor) => {
+				this.startTaskPomodoro(editor)
+			},
+		})
 	}
 
 	getSettings(): Settings {
@@ -22,5 +64,30 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		const data = (await this.loadData()) ?? {}
 		data.settings = this.settings
 		await this.saveData(data)
+		// duration/automation changes apply to subsequent phases immediately
+		this.engine?.setConfig(settingsToTimerConfig(this.settings))
+	}
+
+	/** shared logic of context-menu click and apple-timer-start-task command */
+	private startTaskPomodoro(editor: Editor): void {
+		const ctx = getTaskContextAtCursor(editor)
+		const file = this.app.workspace.getActiveFile()
+		if (!ctx || !file || ctx.inCodeFence) {
+			new Notice('Apple Timer: put the cursor on a task line first')
+			return
+		}
+		// Task 8: this.sound.unlock() — release the AudioContext inside the user gesture
+
+		let blockId = ctx.parsed.blockId
+		if (blockId === null && this.settings.autoBlockId) {
+			const ensured = ensureBlockId(editor.getLine(ctx.lineNo), () => newBlockId())
+			blockId = ensured.blockId
+			if (ensured.changed) {
+				editor.setLine(ctx.lineNo, ensured.line)
+			}
+		}
+
+		this.engine.startFocus({ anchor: anchorFromTask(file.path, ctx.parsed, blockId) })
+		// Task 9: void activateTimerView(this.app)
 	}
 }
