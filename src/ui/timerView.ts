@@ -201,8 +201,9 @@ export class TimerView extends ItemView {
 		const dimmed = !snap.running && snap.phase !== 'idle'
 		this.centerEl.toggleClass('at-dimmed', dimmed)
 
-		// anchor row
-		const anchor = snap.anchor ?? this.pendingAnchor
+		// anchor row — a freshly picked anchor wins over the finished session's
+		// (during focus picking is disabled, so pendingAnchor is null then)
+		const anchor = this.pendingAnchor ?? snap.anchor
 		this.anchorTextEl.setText(anchor?.display ?? this.ctx.getActiveFileAnchor()?.display ?? 'No anchor')
 		this.anchorTextEl.toggleClass('at-clickable', anchor !== null)
 		// a pomodoro in progress is never re-anchored (spec §8.5.4)
@@ -291,7 +292,7 @@ export class TimerView extends ItemView {
 	// ---- interactions ----
 
 	private jumpToAnchor(): void {
-		const anchor = this.ctx.engine.getSnapshot().anchor ?? this.pendingAnchor
+		const anchor = this.pendingAnchor ?? this.ctx.engine.getSnapshot().anchor
 		if (!anchor) return
 		if (anchor.kind === 'task' && anchor.blockId) {
 			const link = `${anchor.path.replace(/\.md$/, '')}#^${anchor.blockId}`
