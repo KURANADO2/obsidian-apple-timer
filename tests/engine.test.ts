@@ -1,0 +1,613 @@
+import { beforeEach, describe, expect, test } from 'vitest'
+import { TimerEngine } from '../src/timer/engine'
+import type { Anchor, RestartResolution, SessionRecord, TimerConfig, TimerEvent, TimerSnapshot } from '../src/types'
+
+const MIN = 60_000
+
+let t: number
+const now = (): number => t
+
+function config(over: Partial<TimerConfig> = {}): TimerConfig {
+	return {
+		focusMinutes: 25,
+		shortBreakMinutes: 5,
+		longBreakMinutes: 15,
+		longBreakInterval: 4,
+		autoStartBreak: false,
+		autoStartFocus: false,
+		author: '',
+		...over,
+	}
+}
+
+function engineWith(over: Partial<TimerConfig> = {}): { engine: TimerEngine; events: TimerEvent[] } {
+	const engine = new TimerEngine(config(over), now)
+	const events: TimerEvent[] = []
+	engine.on((e) => events.push(e))
+	return { engine, events }
+}
+
+const taskAnchor: Anchor = { kind: 'task', path: 'Projects/X.md', blockId: 'pomo-abc123', display: 'write docs' }
+
+function idleSnapshot(): TimerSnapshot {
+	return {
+		phase: 'idle',
+		running: false,
+		endsAtMs: null,
+		remainingMs: null,
+		startedAtMs: null,
+		cycleIndex: 0,
+		title: '',
+		anchor: null,
+		interruptions: 0,
+	}
+}
+
+function types(events: TimerEvent[]): string[] {
+	return events.map((e) => e.type)
+}
+
+beforeEach(() => {
+	t = 1_700_000_000_000
+})
+
+describe('behavior 1: startFocus', () => {
+	test('from idle sets absolute end time, running, and emits focus-started', () => {
+		const { engine, events } = engineWith()
+		const start = t
+		engine.startFocus({ title: 'Deep work', anchor: taskAnchor })
+		expect(engine.getSnapshot()).toEqual({
+			phase: 'focus',
+			running: true,
+			endsAtMs: start + 25 * MIN,
+			remainingMs: null,
+			startedAtMs: start,
+			cycleIndex: 0,
+			title: 'Deep work',
+			anchor: taskAnchor,
+			interruptions: 0,
+		})
+		expect(types(events)).toEqual(['focus-started'])
+	})
+
+	test('clears interruptions from a previous session', () => {
+		const { engine } = engineWith()
+		engine.startFocus({})
+		engine.registerInterruption()
+		engine.registerInterruption()
+		engine.abandon()
+		engine.startFocus({})
+		expect(engine.getSnapshot().interruptions).toBe(0)
+	})
+
+	test('while focusing is ignored', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({ title: 'A' })
+		t += 5 * MIN
+		engine.startFocus({ title: 'B' })
+		expect(engine.getSnapshot().title).toBe('A')
+		expect(engine.getSnapshot().endsAtMs).toBe(t - 5 * MIN + 25 * MIN)
+		expect(types(events)).toEqual(['focus-started'])
+	})
+
+	test('during break is ignored', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick()
+		expect(engine.getSnapshot().phase).toBe('shortBreak')
+		engine.startFocus({ title: 'nope' })
+		expect(engine.getSnapshot().phase).toBe('shortBreak')
+		expect(engine.getSnapshot().title).not.toBe('nope')
+		expect(types(events)).toEqual(['focus-started', 'focus-completed'])
+	})
+})
+
+describe('behavior 2: pause / start', () => {
+	test('pause stores remaining time and emits paused', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		t += 5 * MIN
+		engine.pause()
+		const snap = engine.getSnapshot()
+		expect(snap.running).toBe(false)
+		expect(snap.remainingMs).toBe(20 * MIN)
+		expect(snap.endsAtMs).toBeNull()
+		expect(types(events)).toEqual(['focus-started', 'paused'])
+	})
+
+	test('start after pause resumes with recalculated end time and emits resumed', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		t += 5 * MIN
+		engine.pause()
+		t += 7 * MIN // paused time does not count
+		engine.start()
+		const snap = engine.getSnapshot()
+		expect(snap.running).toBe(true)
+		expect(snap.endsAtMs).toBe(t + 20 * MIN)
+		expect(snap.remainingMs).toBeNull()
+		expect(types(events)).toEqual(['focus-started', 'paused', 'resumed'])
+	})
+
+	test('pause and resume work during a running break', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick()
+		engine.start() // begin the pending break
+		t += 2 * MIN
+		engine.pause()
+		expect(engine.getSnapshot().remainingMs).toBe(3 * MIN)
+		t += 10 * MIN
+		engine.start()
+		expect(engine.getSnapshot().endsAtMs).toBe(t + 3 * MIN)
+		expect(engine.getSnapshot().running).toBe(true)
+		expect(types(events)).toEqual([
+			'focus-started', 'focus-completed', 'break-started', 'paused', 'resumed',
+		])
+	})
+
+	test('pause when idle or pending is ignored', () => {
+		const { engine, events } = engineWith()
+		engine.pause() // idle
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick() // break pending
+		engine.pause() // pending, not running
+		expect(engine.getSnapshot().remainingMs).toBe(5 * MIN)
+		expect(types(events)).toEqual(['focus-started', 'focus-completed'])
+	})
+
+	test('start when idle or already running is ignored', () => {
+		const { engine, events } = engineWith()
+		engine.start() // idle
+		engine.startFocus({})
+		engine.start() // already running
+		expect(engine.getSnapshot().running).toBe(true)
+		expect(types(events)).toEqual(['focus-started'])
+	})
+})
+
+describe('behavior 3: tick expiry', () => {
+	test('focus expiry emits focus-completed with full record and queues short break', () => {
+		const { engine, events } = engineWith({ author: 'jing' })
+		const start = t
+		engine.startFocus({ title: 'Deep work', anchor: taskAnchor })
+		engine.registerInterruption()
+		engine.registerInterruption()
+		t += 25 * MIN
+		engine.tick()
+
+		const completed = events.find((e) => e.type === 'focus-completed')
+		expect(completed).toBeDefined()
+		expect(completed!.record).toEqual({
+			title: 'Deep work',
+			startMs: start,
+			endMs: start + 25 * MIN,
+			durationMinutes: 25,
+			status: 'done',
+			interruptions: 2,
+			taskPath: 'Projects/X.md',
+			taskBlockId: 'pomo-abc123',
+			author: 'jing',
+		} satisfies SessionRecord)
+
+		const snap = engine.getSnapshot()
+		expect(snap.phase).toBe('shortBreak')
+		expect(snap.running).toBe(false)
+		expect(snap.remainingMs).toBe(5 * MIN)
+		expect(snap.cycleIndex).toBe(1)
+		expect(types(events)).toEqual(['focus-started', 'interruption', 'interruption', 'focus-completed'])
+	})
+
+	test('every Nth completed focus queues a long break', () => {
+		const { engine } = engineWith({ longBreakInterval: 2 })
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick()
+		expect(engine.getSnapshot().phase).toBe('shortBreak')
+		expect(engine.getSnapshot().cycleIndex).toBe(1)
+		engine.skipBreak()
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick()
+		expect(engine.getSnapshot().phase).toBe('longBreak')
+		expect(engine.getSnapshot().cycleIndex).toBe(2)
+		expect(engine.getSnapshot().remainingMs).toBe(15 * MIN)
+	})
+
+	test('autoStartBreak starts the break countdown immediately after focus-completed', () => {
+		const { engine, events } = engineWith({ autoStartBreak: true })
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick()
+		const snap = engine.getSnapshot()
+		expect(snap.phase).toBe('shortBreak')
+		expect(snap.running).toBe(true)
+		expect(snap.endsAtMs).toBe(t + 5 * MIN)
+		expect(types(events)).toEqual(['focus-started', 'focus-completed', 'break-started'])
+	})
+
+	test('break expiry emits break-completed and returns to idle keeping cycleIndex', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick()
+		engine.start()
+		t += 5 * MIN
+		engine.tick()
+		expect(engine.getSnapshot().phase).toBe('idle')
+		expect(engine.getSnapshot().cycleIndex).toBe(1)
+		expect(types(events)).toEqual(['focus-started', 'focus-completed', 'break-started', 'break-completed'])
+	})
+
+	test('long break completion resets cycleIndex to zero', () => {
+		const { engine } = engineWith({ longBreakInterval: 2 })
+		for (let i = 0; i < 2; i++) {
+			engine.startFocus({})
+			t += 25 * MIN
+			engine.tick()
+			engine.start()
+			const breakMs = engine.getSnapshot().phase === 'longBreak' ? 15 * MIN : 5 * MIN
+			t += breakMs
+			engine.tick()
+		}
+		expect(engine.getSnapshot().phase).toBe('idle')
+		expect(engine.getSnapshot().cycleIndex).toBe(0)
+	})
+
+	test('autoStartFocus inherits title and anchor from the last completed focus', () => {
+		const { engine, events } = engineWith({ autoStartBreak: true, autoStartFocus: true })
+		engine.startFocus({ title: 'Deep work', anchor: taskAnchor })
+		t += 25 * MIN
+		engine.tick() // focus-completed + break-started
+		t += 5 * MIN
+		engine.tick() // break-completed + auto focus-started
+
+		const snap = engine.getSnapshot()
+		expect(snap.phase).toBe('focus')
+		expect(snap.running).toBe(true)
+		expect(snap.title).toBe('Deep work')
+		expect(snap.anchor).toEqual(taskAnchor)
+		expect(snap.endsAtMs).toBe(t + 25 * MIN)
+		expect(snap.interruptions).toBe(0)
+		expect(types(events)).toEqual([
+			'focus-started', 'focus-completed', 'break-started', 'break-completed', 'focus-started',
+		])
+	})
+
+	test('tick before expiry does nothing', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		t += 24 * MIN
+		engine.tick()
+		expect(engine.getSnapshot().phase).toBe('focus')
+		expect(engine.getSnapshot().running).toBe(true)
+		expect(types(events)).toEqual(['focus-started'])
+	})
+
+	test('tick does not expire a pending (not running) break', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick()
+		t += 60 * MIN
+		engine.tick()
+		expect(engine.getSnapshot().phase).toBe('shortBreak')
+		expect(engine.getSnapshot().running).toBe(false)
+		expect(engine.getSnapshot().remainingMs).toBe(5 * MIN)
+		expect(types(events)).toEqual(['focus-started', 'focus-completed'])
+	})
+})
+
+describe('behavior 4: abandon', () => {
+	test('during running focus records abandoned with elapsed whole minutes', () => {
+		const { engine, events } = engineWith({ author: 'jing' })
+		const start = t
+		engine.startFocus({ title: 'Distracted', anchor: taskAnchor })
+		t += 10 * MIN + 30_000 // 10.5 minutes
+		engine.abandon()
+
+		const abandoned = events.find((e) => e.type === 'focus-abandoned')
+		expect(abandoned).toBeDefined()
+		expect(abandoned!.record).toEqual({
+			title: 'Distracted',
+			startMs: start,
+			endMs: start + 10 * MIN + 30_000,
+			durationMinutes: 10,
+			status: 'abandoned',
+			interruptions: 0,
+			taskPath: 'Projects/X.md',
+			taskBlockId: 'pomo-abc123',
+			author: 'jing',
+		} satisfies SessionRecord)
+
+		const snap = engine.getSnapshot()
+		expect(snap.phase).toBe('idle')
+		expect(snap.running).toBe(false)
+		expect(snap.cycleIndex).toBe(0)
+	})
+
+	test('while paused counts active minutes only (paused time excluded)', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		t += 5 * MIN
+		engine.pause()
+		t += 20 * MIN
+		engine.abandon()
+		expect(events.find((e) => e.type === 'focus-abandoned')!.record!.durationMinutes).toBe(5)
+		expect(engine.getSnapshot().phase).toBe('idle')
+	})
+
+	test('keeps cycleIndex unchanged', () => {
+		const { engine } = engineWith()
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick()
+		engine.skipBreak()
+		expect(engine.getSnapshot().cycleIndex).toBe(1)
+		engine.startFocus({})
+		t += 3 * MIN
+		engine.abandon()
+		expect(engine.getSnapshot().cycleIndex).toBe(1)
+	})
+
+	test('during break or idle is ignored', () => {
+		const { engine, events } = engineWith()
+		engine.abandon() // idle
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick() // break pending
+		engine.abandon() // break
+		expect(engine.getSnapshot().phase).toBe('shortBreak')
+		expect(types(events)).toEqual(['focus-started', 'focus-completed'])
+	})
+})
+
+describe('behavior 5: skipBreak', () => {
+	test('on pending break returns to idle with break-skipped', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick()
+		engine.skipBreak()
+		expect(engine.getSnapshot().phase).toBe('idle')
+		expect(engine.getSnapshot().cycleIndex).toBe(1)
+		expect(types(events)).toEqual(['focus-started', 'focus-completed', 'break-skipped'])
+	})
+
+	test('on running long break resets cycleIndex', () => {
+		const { engine } = engineWith({ longBreakInterval: 2 })
+		for (let i = 0; i < 2; i++) {
+			engine.startFocus({})
+			t += 25 * MIN
+			engine.tick()
+			if (i === 0) {
+				engine.skipBreak()
+			}
+		}
+		expect(engine.getSnapshot().phase).toBe('longBreak')
+		engine.start()
+		engine.skipBreak()
+		expect(engine.getSnapshot().phase).toBe('idle')
+		expect(engine.getSnapshot().cycleIndex).toBe(0)
+	})
+
+	test('with autoStartFocus starts an inherited focus', () => {
+		const { engine, events } = engineWith({ autoStartFocus: true })
+		engine.startFocus({ title: 'Chained', anchor: taskAnchor })
+		t += 25 * MIN
+		engine.tick() // break pending
+		engine.skipBreak()
+		const snap = engine.getSnapshot()
+		expect(snap.phase).toBe('focus')
+		expect(snap.running).toBe(true)
+		expect(snap.title).toBe('Chained')
+		expect(snap.anchor).toEqual(taskAnchor)
+		expect(types(events)).toEqual([
+			'focus-started', 'focus-completed', 'break-skipped', 'focus-started',
+		])
+	})
+
+	test('during focus or idle is ignored', () => {
+		const { engine, events } = engineWith()
+		engine.skipBreak() // idle
+		engine.startFocus({})
+		engine.skipBreak() // focus
+		expect(engine.getSnapshot().phase).toBe('focus')
+		expect(engine.getSnapshot().running).toBe(true)
+		expect(types(events)).toEqual(['focus-started'])
+	})
+})
+
+describe('behavior 6: registerInterruption', () => {
+	test('increments and emits during running and paused focus', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		engine.registerInterruption()
+		engine.pause()
+		engine.registerInterruption()
+		expect(engine.getSnapshot().interruptions).toBe(2)
+		expect(types(events)).toEqual(['focus-started', 'interruption', 'paused', 'interruption'])
+	})
+
+	test('ignored outside focus', () => {
+		const { engine, events } = engineWith()
+		engine.registerInterruption() // idle
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick()
+		engine.registerInterruption() // break
+		expect(types(events)).toEqual(['focus-started', 'focus-completed'])
+	})
+})
+
+describe('behavior 7: restore', () => {
+	test('null snapshot resolves none with idle engine', () => {
+		const { engine, resolution } = TimerEngine.restore(null, config(), t)
+		expect(resolution).toEqual({ action: 'none' } satisfies RestartResolution)
+		expect(engine.getSnapshot()).toEqual(idleSnapshot())
+	})
+
+	test('idle snapshot resolves none', () => {
+		const { resolution } = TimerEngine.restore(idleSnapshot(), config(), t)
+		expect(resolution).toEqual({ action: 'none' })
+	})
+
+	test('paused focus resolves restored, snapshot loaded as-is', () => {
+		const snap: TimerSnapshot = {
+			phase: 'focus',
+			running: false,
+			endsAtMs: null,
+			remainingMs: 12 * MIN,
+			startedAtMs: t - 13 * MIN,
+			cycleIndex: 2,
+			title: 'Resumed work',
+			anchor: taskAnchor,
+			interruptions: 1,
+		}
+		const { engine, resolution } = TimerEngine.restore(snap, config(), t)
+		expect(resolution).toEqual({ action: 'restored' })
+		expect(engine.getSnapshot()).toEqual(snap)
+	})
+
+	test('pending break resolves restored and starts on demand with break-started', () => {
+		const snap: TimerSnapshot = {
+			phase: 'shortBreak',
+			running: false,
+			endsAtMs: null,
+			remainingMs: 5 * MIN,
+			startedAtMs: null,
+			cycleIndex: 1,
+			title: 'Done work',
+			anchor: null,
+			interruptions: 0,
+		}
+		const { engine, resolution } = TimerEngine.restore(snap, config(), t)
+		expect(resolution).toEqual({ action: 'restored' })
+		expect(engine.getSnapshot()).toEqual(snap)
+		const events: TimerEvent[] = []
+		engine.on((e) => events.push(e))
+		engine.start()
+		expect(engine.getSnapshot().running).toBe(true)
+		expect(types(events)).toEqual(['break-started'])
+	})
+
+	test('unexpired running focus resolves restored and keeps its end time', () => {
+		const snap: TimerSnapshot = {
+			phase: 'focus',
+			running: true,
+			endsAtMs: t + 10 * MIN,
+			remainingMs: null,
+			startedAtMs: t - 15 * MIN,
+			cycleIndex: 0,
+			title: 'Still going',
+			anchor: null,
+			interruptions: 0,
+		}
+		const { engine, resolution } = TimerEngine.restore(snap, config(), t)
+		expect(resolution).toEqual({ action: 'restored' })
+		expect(engine.getSnapshot()).toEqual(snap)
+	})
+
+	test('expired running focus resolves prompt-expired-focus with a done record', () => {
+		const snap: TimerSnapshot = {
+			phase: 'focus',
+			running: true,
+			endsAtMs: t - MIN,
+			remainingMs: null,
+			startedAtMs: t - 26 * MIN,
+			cycleIndex: 1,
+			title: 'Overnight focus',
+			anchor: taskAnchor,
+			interruptions: 3,
+		}
+		const { engine, resolution } = TimerEngine.restore(snap, config({ author: 'jing' }), t)
+		expect(resolution.action).toBe('prompt-expired-focus')
+		expect(resolution).toEqual({
+			action: 'prompt-expired-focus',
+			record: {
+				title: 'Overnight focus',
+				startMs: t - 26 * MIN,
+				endMs: t - MIN,
+				durationMinutes: 25,
+				status: 'done',
+				interruptions: 3,
+				taskPath: 'Projects/X.md',
+				taskBlockId: 'pomo-abc123',
+				author: 'jing',
+			} satisfies SessionRecord,
+		} satisfies RestartResolution)
+		expect(engine.getSnapshot().phase).toBe('idle')
+	})
+
+	test('expired running break resolves silent-idle', () => {
+		const snap: TimerSnapshot = {
+			phase: 'longBreak',
+			running: true,
+			endsAtMs: t - 5 * MIN,
+			remainingMs: null,
+			startedAtMs: null,
+			cycleIndex: 4,
+			title: '',
+			anchor: null,
+			interruptions: 0,
+		}
+		const { engine, resolution } = TimerEngine.restore(snap, config(), t)
+		expect(resolution).toEqual({ action: 'silent-idle' })
+		expect(engine.getSnapshot().phase).toBe('idle')
+	})
+})
+
+describe('title and config', () => {
+	test('setTitle updates the snapshot title and lands in the completed record', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		engine.setTitle('Renamed mid-flight')
+		expect(engine.getSnapshot().title).toBe('Renamed mid-flight')
+		t += 25 * MIN
+		engine.tick()
+		expect(events.find((e) => e.type === 'focus-completed')!.record!.title).toBe('Renamed mid-flight')
+	})
+
+	test('setConfig affects only subsequent phases', () => {
+		const { engine, events } = engineWith()
+		const start = t
+		engine.startFocus({})
+		engine.setConfig(config({ focusMinutes: 30 }))
+		t += 25 * MIN
+		engine.tick() // original 25-minute schedule still governs
+		expect(events.find((e) => e.type === 'focus-completed')!.record!.durationMinutes).toBe(25)
+		expect(events.find((e) => e.type === 'focus-completed')!.record!.endMs).toBe(start + 25 * MIN)
+		engine.skipBreak()
+		engine.startFocus({})
+		expect(engine.getSnapshot().endsAtMs).toBe(t + 30 * MIN)
+	})
+})
+
+describe('event hygiene', () => {
+	test('snapshots handed out are copies — mutating them does not touch engine state', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({ title: 'Original', anchor: taskAnchor })
+		const snap = engine.getSnapshot()
+		snap.title = 'Mutated'
+		snap.anchor!.display = 'Mutated'
+		expect(engine.getSnapshot().title).toBe('Original')
+		expect(engine.getSnapshot().anchor!.display).toBe('write docs')
+
+		const emitted = events[0].snapshot
+		emitted.title = 'Also mutated'
+		expect(engine.getSnapshot().title).toBe('Original')
+	})
+
+	test('on() returns a working unsubscribe', () => {
+		const engine = new TimerEngine(config(), now)
+		const seen: TimerEvent[] = []
+		const off = engine.on((e) => seen.push(e))
+		engine.startFocus({})
+		off()
+		engine.pause()
+		expect(types(seen)).toEqual(['focus-started'])
+	})
+})

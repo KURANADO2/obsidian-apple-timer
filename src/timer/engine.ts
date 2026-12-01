@@ -1,0 +1,281 @@
+import type {
+	Anchor,
+	Phase,
+	RestartResolution,
+	SessionRecord,
+	TimerConfig,
+	TimerEvent,
+	TimerEventType,
+	TimerSnapshot,
+} from '../types'
+
+type Listener = (event: TimerEvent) => void
+
+const MINUTE_MS = 60_000
+
+/**
+ * Pure pomodoro state machine. Zero obsidian imports — all time comes from an
+ * injectable `now()` so tests drive a fake clock.
+ *
+ * Invariants:
+ * - running === true  → endsAtMs is the absolute end moment, remainingMs is null
+ * - running === false, phase !== 'idle' → remainingMs holds the remaining (or full,
+ *   for a not-yet-started break) milliseconds, endsAtMs is null
+ * - illegal calls are silent no-ops (never throw)
+ */
+export class TimerEngine {
+	private config: TimerConfig
+	private now: () => number
+	private listeners = new Set<Listener>()
+
+	private phase: Phase = 'idle'
+	private running = false
+	private endsAtMs: number | null = null
+	private remainingMs: number | null = null
+	private startedAtMs: number | null = null
+	private cycleIndex = 0
+	private title = ''
+	private anchor: Anchor | null = null
+	private interruptions = 0
+
+	/** title/anchor of the last COMPLETED focus — inherited by auto-started focuses */
+	private lastCompleted: { title: string; anchor: Anchor | null } | null = null
+	/** planned length of the current focus session as configured when it started
+	 *  (immune to later setConfig, which only affects subsequent phases) */
+	private sessionTotalMs = 0
+	/** false while a break sits un-started; decides 'break-started' vs 'resumed' */
+	private hasStartedCurrentPhase = false
+
+	constructor(config: TimerConfig, now: () => number = Date.now) {
+		this.config = config
+		this.now = now
+	}
+
+	on(cb: Listener): () => void {
+		this.listeners.add(cb)
+		return () => {
+			this.listeners.delete(cb)
+		}
+	}
+
+	startFocus(opts: { title?: string; anchor?: Anchor | null }): void {
+		if (this.phase !== 'idle') return
+		const now = this.now()
+		this.phase = 'focus'
+		this.running = true
+		this.startedAtMs = now
+		this.sessionTotalMs = this.config.focusMinutes * MINUTE_MS
+		this.endsAtMs = now + this.sessionTotalMs
+		this.remainingMs = null
+		this.title = opts.title ?? ''
+		this.anchor = opts.anchor ?? null
+		this.interruptions = 0
+		this.hasStartedCurrentPhase = true
+		this.emit('focus-started')
+	}
+
+	/** resume a paused phase, or begin a break that is waiting to start */
+	start(): void {
+		if (this.running || this.phase === 'idle' || this.remainingMs === null) return
+		this.endsAtMs = this.now() + this.remainingMs
+		this.remainingMs = null
+		this.running = true
+		const resuming = this.hasStartedCurrentPhase
+		this.hasStartedCurrentPhase = true
+		this.emit(resuming ? 'resumed' : 'break-started')
+	}
+
+	pause(): void {
+		if (!this.running || this.endsAtMs === null) return
+		this.remainingMs = Math.max(0, this.endsAtMs - this.now())
+		this.endsAtMs = null
+		this.running = false
+		this.emit('paused')
+	}
+
+	abandon(): void {
+		if (this.phase !== 'focus') return
+		const now = this.now()
+		const remaining = this.running && this.endsAtMs !== null
+			? Math.max(0, this.endsAtMs - now)
+			: this.remainingMs ?? this.sessionTotalMs
+		const activeMs = Math.max(0, this.sessionTotalMs - remaining)
+		const record = this.buildRecord('abandoned', now, Math.floor(activeMs / MINUTE_MS))
+		this.resetToIdle()
+		this.emit('focus-abandoned', record)
+	}
+
+	skipBreak(): void {
+		if (this.phase !== 'shortBreak' && this.phase !== 'longBreak') return
+		const wasLong = this.phase === 'longBreak'
+		this.resetToIdle()
+		if (wasLong) this.cycleIndex = 0
+		this.emit('break-skipped')
+		this.autoStartFocusIfEnabled()
+	}
+
+	registerInterruption(): void {
+		if (this.phase !== 'focus') return
+		this.interruptions++
+		this.emit('interruption')
+	}
+
+	setTitle(title: string): void {
+		this.title = title
+	}
+
+	/** affects subsequent phases only — the running one keeps its schedule */
+	setConfig(config: TimerConfig): void {
+		this.config = config
+	}
+
+	/** called every second by main; completes the phase when due (running only) */
+	tick(): void {
+		if (!this.running || this.endsAtMs === null) return
+		if (this.now() < this.endsAtMs) return
+		if (this.phase === 'focus') {
+			this.completeFocus()
+		} else {
+			this.completeBreak()
+		}
+	}
+
+	getSnapshot(): TimerSnapshot {
+		return {
+			phase: this.phase,
+			running: this.running,
+			endsAtMs: this.endsAtMs,
+			remainingMs: this.remainingMs,
+			startedAtMs: this.startedAtMs,
+			cycleIndex: this.cycleIndex,
+			title: this.title,
+			anchor: this.anchor ? { ...this.anchor } : null,
+			interruptions: this.interruptions,
+		}
+	}
+
+	static restore(
+		snap: TimerSnapshot | null,
+		config: TimerConfig,
+		nowMs: number
+	): { engine: TimerEngine; resolution: RestartResolution } {
+		const engine = new TimerEngine(config)
+		if (!snap || snap.phase === 'idle') {
+			return { engine, resolution: { action: 'none' } }
+		}
+
+		const unexpired = snap.running && snap.endsAtMs !== null && snap.endsAtMs > nowMs
+		if (!snap.running || unexpired) {
+			engine.loadSnapshot(snap)
+			return { engine, resolution: { action: 'restored' } }
+		}
+
+		// Expired while Obsidian was closed.
+		if (snap.phase === 'focus') {
+			const endMs = snap.endsAtMs ?? nowMs
+			const record: SessionRecord = {
+				title: snap.title,
+				startMs: snap.startedAtMs ?? endMs - config.focusMinutes * MINUTE_MS,
+				endMs,
+				durationMinutes: config.focusMinutes,
+				status: 'done', // provisional — the user rules done/abandoned in the modal
+				interruptions: snap.interruptions,
+				taskPath: snap.anchor?.path ?? null,
+				taskBlockId: snap.anchor?.blockId ?? null,
+				author: config.author,
+			}
+			return { engine, resolution: { action: 'prompt-expired-focus', record } }
+		}
+		return { engine, resolution: { action: 'silent-idle' } }
+	}
+
+	// ---- internals ----
+
+	private loadSnapshot(snap: TimerSnapshot): void {
+		this.phase = snap.phase
+		this.running = snap.running
+		this.endsAtMs = snap.endsAtMs
+		this.remainingMs = snap.remainingMs
+		this.startedAtMs = snap.startedAtMs
+		this.cycleIndex = snap.cycleIndex
+		this.title = snap.title
+		this.anchor = snap.anchor ? { ...snap.anchor } : null
+		this.interruptions = snap.interruptions
+
+		if (snap.phase === 'focus') {
+			// best-effort after restart: the original config value is not persisted
+			this.sessionTotalMs = this.config.focusMinutes * MINUTE_MS
+			this.hasStartedCurrentPhase = true
+		} else {
+			const full = (snap.phase === 'longBreak'
+				? this.config.longBreakMinutes
+				: this.config.shortBreakMinutes) * MINUTE_MS
+			this.sessionTotalMs = full
+			// A never-started break waits at its full duration; one paused at exactly
+			// 0s is indistinguishable in the snapshot — this only decides whether the
+			// next start() emits 'break-started' or 'resumed'.
+			this.hasStartedCurrentPhase = snap.running || (snap.remainingMs ?? full) < full
+		}
+	}
+
+	private completeFocus(): void {
+		const record = this.buildRecord('done', this.endsAtMs ?? this.now(), Math.round(this.sessionTotalMs / MINUTE_MS))
+		this.lastCompleted = { title: this.title, anchor: this.anchor }
+		this.cycleIndex++
+		const longDue = this.cycleIndex % this.config.longBreakInterval === 0
+		this.phase = longDue ? 'longBreak' : 'shortBreak'
+		this.running = false
+		this.endsAtMs = null
+		this.remainingMs = (longDue ? this.config.longBreakMinutes : this.config.shortBreakMinutes) * MINUTE_MS
+		this.startedAtMs = null
+		this.hasStartedCurrentPhase = false
+		this.emit('focus-completed', record)
+		if (this.config.autoStartBreak) this.start()
+	}
+
+	private completeBreak(): void {
+		const wasLong = this.phase === 'longBreak'
+		this.resetToIdle()
+		if (wasLong) this.cycleIndex = 0
+		this.emit('break-completed')
+		this.autoStartFocusIfEnabled()
+	}
+
+	private autoStartFocusIfEnabled(): void {
+		if (!this.config.autoStartFocus) return
+		this.startFocus({
+			title: this.lastCompleted?.title ?? '',
+			anchor: this.lastCompleted?.anchor ?? null,
+		})
+	}
+
+	private resetToIdle(): void {
+		this.phase = 'idle'
+		this.running = false
+		this.endsAtMs = null
+		this.remainingMs = null
+		this.startedAtMs = null
+		this.hasStartedCurrentPhase = false
+	}
+
+	private buildRecord(status: 'done' | 'abandoned', endMs: number, durationMinutes: number): SessionRecord {
+		return {
+			title: this.title,
+			startMs: this.startedAtMs ?? endMs,
+			endMs,
+			durationMinutes,
+			status,
+			interruptions: this.interruptions,
+			taskPath: this.anchor?.path ?? null,
+			taskBlockId: this.anchor?.blockId ?? null,
+			author: this.config.author,
+		}
+	}
+
+	private emit(type: TimerEventType, record?: SessionRecord): void {
+		const event: TimerEvent = record
+			? { type, snapshot: this.getSnapshot(), record }
+			: { type, snapshot: this.getSnapshot() }
+		for (const cb of [...this.listeners]) cb(event)
+	}
+}
