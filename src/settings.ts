@@ -45,7 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	autoStartBreak: false,
 	autoStartFocus: false,
 	enableLogging: true,
-	recordFolder: 'Pomodoro',
+	recordFolder: 'Apple',
 	rotation: 'monthly',
 	writeTaskChildLine: true,
 	autoBlockId: true,
@@ -98,7 +98,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			.setDesc('Length of a focus session, in minutes')
 			.addSlider((slider) =>
 				slider
-					.setLimits(5, 60, 5)
+					.setLimits(1, 60, 1)
 					.setValue(this.s.focusMinutes)
 					.setDynamicTooltip()
 					.onChange(async (value) => {
@@ -190,7 +190,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			.setDesc('Vault folder for log files')
 			.addText((text) =>
 				text
-					.setPlaceholder('Pomodoro')
+					.setPlaceholder('Apple')
 					.setValue(this.s.recordFolder)
 					.onChange(async (value) => {
 						this.s.recordFolder = value

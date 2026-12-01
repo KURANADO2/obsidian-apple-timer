@@ -27,3 +27,11 @@ export function appleRow(interval: number, cycleIndex: number, focusRunning: boo
 		pulsingIndex: focusRunning ? Math.min(cycleIndex, interval - 1) : null,
 	}
 }
+
+/**
+ * Label of the interruption button — carries the running count so every click
+ * gives visible feedback (the number also lands in the record's interruptions field).
+ */
+export function interruptButtonLabel(interruptions: number): string {
+	return interruptions > 0 ? `Interrupted +1 (${interruptions})` : 'Interrupted +1'
+}

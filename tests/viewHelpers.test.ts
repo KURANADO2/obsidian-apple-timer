@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { appleRow, RING_CIRCUMFERENCE, ringDashOffset } from '../src/ui/viewHelpers'
+import { appleRow, interruptButtonLabel, RING_CIRCUMFERENCE, ringDashOffset } from '../src/ui/viewHelpers'
 
 describe('ringDashOffset', () => {
 	test('full remaining → offset 0 (complete ring)', () => {
@@ -36,5 +36,16 @@ describe('appleRow', () => {
 	test('row length follows the configured interval', () => {
 		expect(appleRow(2, 0, false)).toEqual({ filled: 0, pulsingIndex: null })
 		expect(appleRow(8, 7, true)).toEqual({ filled: 7, pulsingIndex: 7 })
+	})
+})
+
+describe('interruptButtonLabel', () => {
+	test('zero interruptions → plain label', () => {
+		expect(interruptButtonLabel(0)).toBe('Interrupted +1')
+	})
+
+	test('shows the running count once interrupted (visible feedback for the click)', () => {
+		expect(interruptButtonLabel(1)).toBe('Interrupted +1 (1)')
+		expect(interruptButtonLabel(3)).toBe('Interrupted +1 (3)')
 	})
 })

@@ -11,9 +11,9 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 - **Ring-progress panel** — SVG countdown ring, phase label, apple row for the current cycle, today's summary (`N done · M min today`)
 - **Status bar mini timer** — `🍎 12:34` while focusing, `🍏 04:32` on breaks; click to open the panel; can be turned off
 - **Optional title** — start a pomodoro with or without a name (the title is never mandatory)
-- **Full pomodoro discipline** — pause/resume, abandon (recorded with actual elapsed minutes), skip break, `Interrupted +1` counter, long break every N pomodoros
+- **Full pomodoro discipline** — pause/resume, abandon (recorded with actual elapsed minutes), skip break, `Interrupted +1` counter (the running count shows on the button and lands in the record's `interruptions` field), long break every N pomodoros
 - **Task anchors** — right-click any `- [ ]` task line to start an anchored pomodoro; a `^pomo-xxxxxx` block reference is appended (reused on later sessions) and a summary child line is written under the task when the pomodoro completes. Your task text itself is never modified
-- **Markdown log** — every session is appended as a dataview-friendly list item in `Pomodoro/YYYY-MM.md` (rotation: none/daily/monthly/yearly); append-only writes, safe for iCloud/git-synced vaults
+- **Markdown log** — every session is appended as a dataview-friendly list item in `Apple/YYYY-MM.md` (rotation: none/daily/monthly/yearly); append-only writes, safe for iCloud/git-synced vaults
 - **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; preview button; optional desktop notification
 - **Survives restarts** — timer state persists in `data.json`; if a focus session fully elapsed while Obsidian was closed, a dialog asks whether you completed it (nothing is silently dropped or double-recorded)
 - **Mobile-friendly** — no Node-only APIs, `isDesktopOnly: false`; missing APIs (Notification, AudioContext) degrade silently
@@ -44,7 +44,7 @@ Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https:/
 
 ## Data format
 
-**Log file**: `<Log folder>/<rotation file>.md` — monthly rotation (default) writes `Pomodoro/2026-12.md`; daily `Pomodoro/2026-12-01.md`; yearly `Pomodoro/2026.md`; none `Pomodoro/pomodoro-log.md`. New files start with `# Apple Timer Log 2026-12`. Records are appended, never rewritten; the session is filed under the day it **started**.
+**Log file**: `<Log folder>/<rotation file>.md` — monthly rotation (default) writes `Apple/2026-12.md`; daily `Apple/2026-12-01.md`; yearly `Apple/2026.md`; none `Apple/pomodoro-log.md`. New files start with `# Apple Timer Log 2026-12`. Records are appended, never rewritten; the session is filed under the day it **started**.
 
 **Record line** (one per session; optional fields omitted when empty):
 
@@ -72,7 +72,7 @@ Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https:/
 **Per-task pomodoro summary** — paste into any note as a `dataviewjs` block (adjust the folder to your Log folder setting):
 
 ```dataviewjs
-const rows = dv.pages('"Pomodoro"').file.lists.where(i => i.start && i.status === "done");
+const rows = dv.pages('"Apple"').file.lists.where(i => i.start && i.status === "done");
 const byTask = {};
 for (const r of rows) {
   const key = r.task ? r.task.toString() : "(no task)";
@@ -91,12 +91,12 @@ dv.table(["Task", "🍎", "Minutes"],
 
 | Group | Setting | Default |
 |---|---|---|
-| Timers | Focus duration | 25 min (slider 5–60, step 5) |
+| Timers | Focus duration | 25 min (slider 1–60) |
 | Timers | Short break / Long break | 5 / 15 min (1–30) |
 | Timers | Long break interval | every 4 pomodoros (2–8) |
 | Automation | Auto-start breaks / Auto-start next pomodoro | off / off (auto-started focus inherits the previous title & anchor) |
 | Logging | Enable logging | on |
-| Logging | Log folder | `Pomodoro` |
+| Logging | Log folder | `Apple` |
 | Logging | Log file rotation | Monthly |
 | Task linking | Write child line under task | on |
 | Task linking | Auto-append block reference | on |

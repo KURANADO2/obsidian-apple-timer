@@ -4,7 +4,7 @@ import type { Settings } from '../settings'
 import type { SoundPlayer } from '../sound/sound'
 import type { TimerEngine } from '../timer/engine'
 import type { Anchor, Phase, TimerSnapshot } from '../types'
-import { appleRow, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset } from './viewHelpers'
+import { appleRow, interruptButtonLabel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset } from './viewHelpers'
 
 export const VIEW_TYPE = 'apple-timer-view'
 
@@ -250,7 +250,7 @@ export class TimerView extends ItemView {
 				})
 			}
 			add('Abandon', 'at-danger', () => this.ctx.engine.abandon())
-			add('Interrupted +1', '', () => this.ctx.engine.registerInterruption())
+			add(interruptButtonLabel(snap.interruptions), '', () => this.ctx.engine.registerInterruption())
 			return
 		}
 

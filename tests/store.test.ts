@@ -78,23 +78,23 @@ describe('write: record file', () => {
 	test('new folder + new file: mkdir, then header, then record line — in that order', async () => {
 		await storeWith().write(rec())
 		expect(io.calls).toEqual([
-			'exists:Pomodoro',
-			'mkdir:Pomodoro',
-			'exists:Pomodoro/2026-12.md',
-			'append:Pomodoro/2026-12.md',
-			'append:Pomodoro/2026-12.md',
+			'exists:Apple',
+			'mkdir:Apple',
+			'exists:Apple/2026-12.md',
+			'append:Apple/2026-12.md',
+			'append:Apple/2026-12.md',
 		])
-		expect(io.files.get('Pomodoro/2026-12.md')).toBe(
+		expect(io.files.get('Apple/2026-12.md')).toBe(
 			`# Apple Timer Log 2026-12\n\n${formatRecordLine(rec())}\n`
 		)
 	})
 
 	test('existing file in existing folder: pure append, no mkdir, no second header', async () => {
-		io.dirs.add('Pomodoro')
-		io.files.set('Pomodoro/2026-12.md', '# Apple Timer Log 2026-12\n\n- 🍎 old (start:: 2026-12-01 09:00)(end:: 2026-12-01 09:25)(dur:: 25)(status:: done)\n')
+		io.dirs.add('Apple')
+		io.files.set('Apple/2026-12.md', '# Apple Timer Log 2026-12\n\n- 🍎 old (start:: 2026-12-01 09:00)(end:: 2026-12-01 09:25)(dur:: 25)(status:: done)\n')
 		await storeWith().write(rec())
-		expect(io.calls).not.toContain('mkdir:Pomodoro')
-		const content = io.files.get('Pomodoro/2026-12.md')!
+		expect(io.calls).not.toContain('mkdir:Apple')
+		const content = io.files.get('Apple/2026-12.md')!
 		expect(content.match(/# Apple Timer Log/g)).toHaveLength(1)
 		expect(content.endsWith(`${formatRecordLine(rec())}\n`)).toBe(true)
 	})
@@ -109,8 +109,8 @@ describe('write: record file', () => {
 		const lateStart = new Date(2026, 11, 1, 23, 50).getTime()
 		const lateEnd = new Date(2026, 11, 2, 0, 15).getTime()
 		await storeWith({ rotation: 'daily' }).write(rec({ startMs: lateStart, endMs: lateEnd }))
-		expect(io.files.has('Pomodoro/2026-12-01.md')).toBe(true)
-		expect(io.files.has('Pomodoro/2026-12-02.md')).toBe(false)
+		expect(io.files.has('Apple/2026-12-01.md')).toBe(true)
+		expect(io.files.has('Apple/2026-12-02.md')).toBe(false)
 	})
 
 	test('append errors propagate to the caller (never swallowed)', async () => {
@@ -121,7 +121,7 @@ describe('write: record file', () => {
 
 describe('write: task child line', () => {
 	test('done record with task anchor inserts the child line under the block reference', async () => {
-		io.dirs.add('Pomodoro')
+		io.dirs.add('Apple')
 		io.files.set(TASK_FILE, TASK_CONTENT)
 		await storeWith().write(rec({ taskPath: TASK_FILE, taskBlockId: 'pomo-abc123' }))
 		expect(io.files.get(TASK_FILE)).toBe(
@@ -130,24 +130,24 @@ describe('write: task child line', () => {
 	})
 
 	test('abandoned record writes no child line', async () => {
-		io.dirs.add('Pomodoro')
+		io.dirs.add('Apple')
 		io.files.set(TASK_FILE, TASK_CONTENT)
 		await storeWith().write(rec({ status: 'abandoned', taskPath: TASK_FILE, taskBlockId: 'pomo-abc123' }))
 		expect(io.files.get(TASK_FILE)).toBe(TASK_CONTENT)
 	})
 
 	test('writeTaskChildLine=false writes only the record file', async () => {
-		io.dirs.add('Pomodoro')
+		io.dirs.add('Apple')
 		io.files.set(TASK_FILE, TASK_CONTENT)
 		await storeWith({ writeTaskChildLine: false }).write(
 			rec({ taskPath: TASK_FILE, taskBlockId: 'pomo-abc123' })
 		)
 		expect(io.files.get(TASK_FILE)).toBe(TASK_CONTENT)
-		expect(io.files.has('Pomodoro/2026-12.md')).toBe(true)
+		expect(io.files.has('Apple/2026-12.md')).toBe(true)
 	})
 
 	test('note-level anchor (no blockId) writes no child line', async () => {
-		io.dirs.add('Pomodoro')
+		io.dirs.add('Apple')
 		io.files.set(TASK_FILE, TASK_CONTENT)
 		await storeWith().write(rec({ taskPath: TASK_FILE, taskBlockId: null }))
 		expect(io.files.get(TASK_FILE)).toBe(TASK_CONTENT)
@@ -158,7 +158,7 @@ describe('write: task child line', () => {
 		await storeWith({ enableLogging: false }).write(
 			rec({ taskPath: TASK_FILE, taskBlockId: 'pomo-abc123' })
 		)
-		expect(io.files.has('Pomodoro/2026-12.md')).toBe(false)
+		expect(io.files.has('Apple/2026-12.md')).toBe(false)
 		expect(io.files.get(TASK_FILE)).toContain(CHILD_LINE)
 	})
 })
@@ -188,7 +188,7 @@ describe('insertTaskChildLine', () => {
 
 describe('readToday', () => {
 	test('returns the current rotation file content', async () => {
-		io.files.set('Pomodoro/2026-12.md', '# Apple Timer Log 2026-12\n\n- 🍎 x\n')
+		io.files.set('Apple/2026-12.md', '# Apple Timer Log 2026-12\n\n- 🍎 x\n')
 		const content = await storeWith().readToday(new Date(2026, 11, 15, 8, 0).getTime())
 		expect(content).toBe('# Apple Timer Log 2026-12\n\n- 🍎 x\n')
 	})
