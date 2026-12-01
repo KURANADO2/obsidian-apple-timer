@@ -41,7 +41,7 @@ spec 暗示但没有被各任务单测天然覆盖、最可能咬到真实用户
 
 ---
 
-### 任务 1：脚手架与工具链
+### Task 1：脚手架与工具链
 
 **Files:**
 - Create: `package.json`、`tsconfig.json`、`esbuild.config.mjs`、`vitest.config.ts`、`.gitignore`、`LICENSE`、`manifest.json`、`versions.json`、`src/main.ts`、`src/types.ts`、`tests/smoke.test.ts`、`dev-vault/`（gitignored）
@@ -161,7 +161,7 @@ git add -A && git commit -m "chore: scaffold apple-timer plugin toolchain"
 
 ---
 
-### 任务 2：设置模块
+### Task 2：设置模块
 
 **Files:**
 - Create: `src/settings.ts`、`tests/settings.test.ts`
@@ -226,7 +226,7 @@ dev-vault 中打开设置页确认 6 组设置渲染、修改后 data.json 落�
 
 ---
 
-### 任务 3：计时状态机（纯逻辑，TDD）
+### Task 3：计时状态机（纯逻辑，TDD）
 
 **Files:**
 - Create: `src/timer/engine.ts`、`tests/engine.test.ts`
@@ -271,7 +271,7 @@ git add src/timer tests/engine.test.ts && git commit -m "feat: pure timer state 
 
 ---
 
-### 任务 4：时间与记录格式化（纯逻辑，TDD）
+### Task 4：时间与记录格式化（纯逻辑，TDD）
 
 **Files:**
 - Create: `src/format/time.ts`、`src/records/format.ts`、`src/records/stats.ts`、`tests/time.test.ts`、`tests/recordFormat.test.ts`、`tests/stats.test.ts`
@@ -319,7 +319,7 @@ git add src/format src/records tests/time.test.ts tests/recordFormat.test.ts tes
 
 ---
 
-### 任务 5：记录写入 RecordStore（Obsidian API 层）
+### Task 5：记录写入 RecordStore（Obsidian API 层）
 
 **Files:**
 - Create: `src/records/store.ts`、`tests/store.test.ts`
@@ -376,7 +376,7 @@ git add src/records tests/store.test.ts && git commit -m "feat: record store wit
 
 ---
 
-### 任务 6：任务行解析（纯逻辑，TDD）
+### Task 6：任务行解析（纯逻辑，TDD）
 
 **Files:**
 - Create: `src/anchor/taskLine.ts`、`tests/taskLine.test.ts`
@@ -416,7 +416,7 @@ git add src/anchor tests/taskLine.test.ts && git commit -m "feat: task line pars
 
 ---
 
-### 任务 7：锚点编辑操作 + 右键菜单 + 任务级命令
+### Task 7：锚点编辑操作 + 右键菜单 + 任务级命令
 
 **Files:**
 - Create: `src/anchor/editor.ts`
@@ -460,7 +460,7 @@ git add src/anchor src/main.ts && git commit -m "feat: editor context menu and c
 
 ---
 
-### 任务 8：声音引擎
+### Task 8：声音引擎
 
 **Files:**
 - Create: `src/sound/sound.ts`
@@ -503,7 +503,7 @@ git add src/sound src/main.ts src/settings.ts && git commit -m "feat: webaudio s
 
 ---
 
-### 任务 9：侧边栏面板 UI
+### Task 9：侧边栏面板 UI
 
 **Files:**
 - Create: `src/ui/timerView.ts`、`src/ui/taskPicker.ts`、`styles.css`
@@ -553,7 +553,7 @@ git add src/ui styles.css src/main.ts tests/viewHelpers.test.ts && git commit -m
 
 ---
 
-### 任务 10：状态栏
+### Task 10：状态栏
 
 **Files:**
 - Create: `src/ui/statusBar.ts`
@@ -579,7 +579,7 @@ git add src/ui/statusBar.ts src/main.ts && git commit -m "feat: status bar mini 
 
 ---
 
-### 任务 11：持久化与重启恢复
+### Task 11：持久化与重启恢复
 
 **Files:**
 - Create: `src/ui/restartModal.ts`、`tests/restore.test.ts`
@@ -623,7 +623,7 @@ git add src/ui/restartModal.ts src/main.ts tests/restore.test.ts && git commit -
 
 ---
 
-### 任务 12：端到端集成验证
+### Task 12：端到端集成验证
 
 **Files:**
 - Modify: 无新功能；发现的 bug 就地修复（修复须补对应单测再改代码）
@@ -660,7 +660,7 @@ git add -A && git commit -m "test: end-to-end manual verification pass, fixes in
 
 ---
 
-### 任务 13：发布准备
+### Task 13：发布准备
 
 **Files:**
 - Create: `README.md`、`.github/workflows/release.yml`、`.eslintrc`（或 eslint.config.js）

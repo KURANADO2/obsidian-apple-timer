@@ -1,0 +1,9 @@
+{
+	"id": "apple-timer",
+	"name": "Apple Timer",
+	"version": "1.0.0",
+	"minAppVersion": "1.5.0",
+	"description": "A beautiful Pomodoro Technique timer with sound alerts, optional session titles, markdown logs, and task anchors.",
+	"author": "Xinling Jing",
+	"isDesktopOnly": false
+}

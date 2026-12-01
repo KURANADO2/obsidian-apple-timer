@@ -1,0 +1,59 @@
+export type Phase = 'idle' | 'focus' | 'shortBreak' | 'longBreak'
+
+export interface Anchor {
+  kind: 'task' | 'note'
+  path: string          // vault 相对路径，含 .md，如 'Projects/ProjectX.md'
+  blockId?: string      // 仅 kind==='task'，不含 ^ 前缀，如 'pomo-a1b2c3'
+  display: string       // 任务文本或笔记名，面板展示用
+}
+
+export interface TimerSnapshot {
+  phase: Phase
+  running: boolean           // true=倒计时中；false 且 phase!=='idle' 表示暂停或休息待开始
+  endsAtMs: number | null    // running 时的绝对结束时刻
+  remainingMs: number | null // 非 running 时的剩余毫秒（休息待开始 = 完整休息时长）
+  startedAtMs: number | null // 当前 focus 的开始时刻
+  cycleIndex: number         // 当前周期内已完成 focus 数，0..longBreakInterval-1，长休完成后归 0
+  title: string
+  anchor: Anchor | null
+  interruptions: number
+}
+
+export interface TimerConfig {
+  focusMinutes: number
+  shortBreakMinutes: number
+  longBreakMinutes: number
+  longBreakInterval: number
+  autoStartBreak: boolean
+  autoStartFocus: boolean
+  author: string
+}
+
+export interface SessionRecord {
+  title: string              // 可空串
+  startMs: number
+  endMs: number
+  durationMinutes: number    // 整数分钟
+  status: 'done' | 'abandoned'
+  interruptions: number
+  taskPath: string | null    // 任意锚点的 path；无锚点为 null
+  taskBlockId: string | null // 仅任务级锚点；笔记级为 null
+  author: string             // 可空串（空则不写字段）
+}
+
+export type TimerEventType =
+  | 'focus-started' | 'focus-completed' | 'focus-abandoned'
+  | 'break-started' | 'break-completed' | 'break-skipped'
+  | 'paused' | 'resumed' | 'interruption' | 'tick'
+
+export interface TimerEvent {
+  type: TimerEventType
+  snapshot: TimerSnapshot
+  record?: SessionRecord     // 仅 focus-completed / focus-abandoned 携带
+}
+
+export type RestartResolution =
+  | { action: 'none' }                                       // 无快照或 idle
+  | { action: 'restored' }                                   // 暂停态原样恢复，或未过期 running 继续走
+  | { action: 'prompt-expired-focus'; record: SessionRecord } // focus 已完整到期，待用户裁定
+  | { action: 'silent-idle' }                                // 休息已过期，静默回 idle
