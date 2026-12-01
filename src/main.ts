@@ -2,6 +2,7 @@ import { Editor, Notice, Plugin } from 'obsidian'
 import { anchorFromTask, getTaskContextAtCursor } from './anchor/editor'
 import { ensureBlockId, newBlockId } from './anchor/taskLine'
 import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from './settings'
+import { SoundPlayer } from './sound/sound'
 import { TimerEngine } from './timer/engine'
 import type { TimerConfig } from './types'
 
@@ -21,10 +22,12 @@ export function settingsToTimerConfig(s: Settings): TimerConfig {
 export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	settings: Settings = DEFAULT_SETTINGS
 	engine!: TimerEngine
+	sound!: SoundPlayer
 
 	async onload(): Promise<void> {
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, (await this.loadData())?.settings ?? {})
 		this.engine = new TimerEngine(settingsToTimerConfig(this.settings))
+		this.sound = new SoundPlayer(this.app)
 
 		this.addRibbonIcon('timer', 'Apple Timer', () => {
 			// Task 9: activateTimerView(this.app)
@@ -68,6 +71,11 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.engine?.setConfig(settingsToTimerConfig(this.settings))
 	}
 
+	/** settings-page Preview button */
+	async previewSound(): Promise<void> {
+		await this.sound.preview(this.settings)
+	}
+
 	/** shared logic of context-menu click and apple-timer-start-task command */
 	private startTaskPomodoro(editor: Editor): void {
 		const ctx = getTaskContextAtCursor(editor)
@@ -76,7 +84,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			new Notice('Apple Timer: put the cursor on a task line first')
 			return
 		}
-		// Task 8: this.sound.unlock() — release the AudioContext inside the user gesture
+		// release the AudioContext inside the user gesture
+		this.sound.unlock()
 
 		let blockId = ctx.parsed.blockId
 		if (blockId === null && this.settings.autoBlockId) {

@@ -1,4 +1,12 @@
-import { App, Plugin, PluginSettingTab, Setting, TFile, Vault } from 'obsidian'
+import { App, Plugin, PluginSettingTab, Setting } from 'obsidian'
+import {
+	AUDIO_EXTENSIONS,
+	BUILTIN_SOUNDS,
+	listAudioFiles,
+	requestSystemNotificationPermission,
+} from './sound/sound'
+
+export { AUDIO_EXTENSIONS, listAudioFiles }
 
 export type Rotation = 'none' | 'daily' | 'monthly' | 'yearly'
 
@@ -50,21 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	author: '',
 }
 
-// Temporary home until Task 8 (sound.ts owns it, this file re-exports).
-export const AUDIO_EXTENSIONS = ['mp3', 'wav', 'ogg', 'm4a', 'webm']
-
-// Temporary builtin list until Task 8 provides BUILTIN_SOUNDS from sound.ts.
-const BUILTIN_SOUND_CHOICES: { id: string; label: string }[] = [
-	{ id: 'chime', label: 'Chime' },
-	{ id: 'bell', label: 'Bell' },
-	{ id: 'marimba', label: 'Marimba' },
-	{ id: 'digital', label: 'Digital' },
-	{ id: 'soft', label: 'Soft' },
-]
-
-export function listAudioFiles(vault: Vault): TFile[] {
-	return vault.getFiles().filter((f) => AUDIO_EXTENSIONS.includes(f.extension.toLowerCase()))
-}
+// AUDIO_EXTENSIONS / listAudioFiles now live in sound.ts and are re-exported above.
 
 /**
  * Structural host contract so settings.ts never imports main.ts (no cycle).
@@ -262,11 +256,11 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			.setName('Alert sound')
 			.setDesc('Built-in synthesized sounds, or any audio file in your vault')
 		soundSetting.addDropdown((dropdown) => {
-			for (const choice of BUILTIN_SOUND_CHOICES) {
+			for (const choice of BUILTIN_SOUNDS) {
 				dropdown.addOption(choice.id, choice.label)
 			}
 			const files = listAudioFiles(this.app.vault)
-			const known = new Set([...BUILTIN_SOUND_CHOICES.map((c) => c.id), ...files.map((f) => f.path)])
+			const known = new Set([...BUILTIN_SOUNDS.map((c) => c.id), ...files.map((f) => f.path)])
 			for (const file of files) {
 				dropdown.addOption(file.path, file.basename)
 			}
@@ -316,7 +310,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			.addToggle((toggle) =>
 				toggle.setValue(this.s.systemNotification).onChange(async (value) => {
 					this.s.systemNotification = value
-					// Task 8 adds Notification.requestPermission() here (with typeof guard).
+					if (value) requestSystemNotificationPermission()
 					await this.save()
 				})
 			)
