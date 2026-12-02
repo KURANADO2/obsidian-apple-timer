@@ -1,5 +1,6 @@
 import { App, ItemView, TFile, WorkspaceLeaf } from 'obsidian'
 import { formatClock } from '../format/time'
+import type { PresencePanelState } from '../presence/peerStore'
 import type { Settings } from '../settings'
 import type { SoundPlayer } from '../sound/sound'
 import type { TimerEngine } from '../timer/engine'
@@ -24,6 +25,8 @@ export interface TimerViewCtx {
 	getTodayStats: () => { count: number; minutes: number }
 	pickTaskAnchor(): Promise<Anchor | null>
 	getActiveFileAnchor(): Anchor | null
+	/** null = presence off (or watch off) → the peers section is not rendered */
+	getPresence?: () => PresencePanelState | null
 }
 
 /** open (or focus) the timer panel in the right sidebar */

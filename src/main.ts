@@ -1,7 +1,21 @@
-import { Editor, Notice, Plugin } from 'obsidian'
+import { App, Editor, Modal, Notice, Platform, Plugin, requestUrl } from 'obsidian'
 import { anchorFromActiveFile, anchorFromTask, getTaskContextAtCursor } from './anchor/editor'
 import { ensureBlockId, newBlockId } from './anchor/taskLine'
 import { dayKey } from './format/time'
+import { PresenceClient, type HttpResult, type PresenceHttp } from './presence/client'
+import { mergeByPerson, upsertSlots, type PresencePanelState, type SlotEntry } from './presence/peerStore'
+import {
+	DEVICE_SUFFIX_KEY,
+	REQUEST_TIMEOUT_MS,
+	ensureDeviceSuffix,
+	formatPairingString,
+	mergeMemberRoster,
+	parsePairingString,
+	parseRoomState,
+	type ConnectionState,
+	type DeviceKind,
+	type KeyValueStore,
+} from './presence/protocol'
 import { parseRecordLines } from './records/format'
 import { todayStats as computeTodayStats } from './records/stats'
 import { obsidianVaultIO, RecordStore } from './records/store'
@@ -29,6 +43,8 @@ function errMsg(e: unknown): string {
 interface PluginData {
 	settings?: Partial<Settings>
 	snapshot?: TimerSnapshot | null
+	/** person-level presence identity (design §9.2) — generated once, syncs with the vault */
+	presenceId?: string
 }
 
 /** pure mapping — engine config derives from user settings */
@@ -142,9 +158,38 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	private data: PluginData = {}
 	private snapshots!: SnapshotPersistence
 
+	// ---- presence state (design §9.4 wiring row; all gated by enablePresence) ----
+	private presence: PresenceClient | null = null
+	private presenceSlots: SlotEntry[] = []
+	private presenceConnection: ConnectionState = 'retrying'
+	/** personId → latest display name, accumulated from room responses (settings roster source) */
+	private presenceDiscovered = new Map<string, string>()
+	private personId = ''
+	private deviceSuffix = ''
+	private deviceKind: DeviceKind = 'desktop'
+
 	async onload(): Promise<void> {
 		this.data = ((await this.loadData()) ?? {}) as PluginData
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, this.data.settings ?? {})
+		// Object.assign shares record references with DEFAULT_SETTINGS — re-copy so
+		// roster/opt-in writes never pollute the defaults (tests/presenceSettings.test.ts)
+		this.settings.shareTitleWith = { ...this.settings.shareTitleWith }
+		this.settings.knownContacts = { ...this.settings.knownContacts }
+
+		// two-level presence identity (design §9.2): the person lives in data.json
+		// (syncs with the vault to the same person's other devices), the device
+		// suffix lives in localStorage (outside the vault, never synced)
+		if (typeof this.data.presenceId !== 'string' || this.data.presenceId === '') {
+			this.data.presenceId = newRandomId()
+			try {
+				await this.saveData(this.data)
+			} catch (e) {
+				console.warn('Apple Timer: could not persist presence identity', e)
+			}
+		}
+		this.personId = this.data.presenceId
+		this.deviceSuffix = ensureDeviceSuffix(localStorageStore(), DEVICE_SUFFIX_KEY, () => randomHex(8))
+		this.deviceKind = Platform.isIosApp ? 'ios' : Platform.isAndroidApp ? 'android' : 'desktop'
 
 		this.sound = new SoundPlayer(this.app)
 		this.store = new RecordStore(obsidianVaultIO(this.app.vault), () => this.settings)
@@ -158,6 +203,11 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.engine = restored.engine
 		this.engine.on((event) => {
 			void this.handleEngineEvent(event)
+		})
+		// presence is a pure subscriber (design §8.8): engine stays untouched;
+		// with the master switch off `presence` is null and this is a no-op
+		this.engine.on(() => {
+			this.presence?.notifyEngineEvent()
 		})
 
 		this.snapshots = new SnapshotPersistence(
@@ -186,6 +236,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				getTodayStats: () => this.getTodayStats(),
 				pickTaskAnchor: () => pickTaskAnchorViaModal(this.app, this.settings),
 				getActiveFileAnchor: () => anchorFromActiveFile(this.app),
+				getPresence: () => this.getPresencePanelState(),
 			})
 		)
 
@@ -207,6 +258,10 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				void this.snapshots.save()
 			}, 1000)
 		)
+
+		// presence client exists ONLY while the master switch is on (design §8.6:
+		// off = zero packets, zero timers — there is nothing to stop, it was never built)
+		this.startPresence()
 
 		this.addSettingTab(new AppleTimerSettingTab(this.app, this))
 
@@ -285,6 +340,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	}
 
 	onunload(): void {
+		this.stopPresence()
 		this.snapshots?.dispose()
 	}
 
@@ -298,11 +354,159 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		// duration/automation changes apply to subsequent phases immediately
 		this.engine?.setConfig(settingsToTimerConfig(this.settings))
 		this.statusBar?.setVisible(this.settings.showStatusBar)
+		// presence hot restart (design §9.4): stop → start picks up every settings
+		// change; startPresence() no-ops while the master switch is off
+		this.stopPresence()
+		this.startPresence()
 	}
 
 	/** settings-page Preview button */
 	async previewSound(): Promise<void> {
 		await this.sound.preview(this.settings)
+	}
+
+	// ---- presence wiring (design §9.4) ----
+
+	private startPresence(): void {
+		if (!this.settings.enablePresence) return
+		this.presence = new PresenceClient({
+			http: obsidianPresenceHttp(),
+			clock: {
+				now: () => Date.now(),
+				setTimer: (fn, ms) => window.setTimeout(fn, ms),
+				clearTimer: (id) => window.clearTimeout(id),
+			},
+			getSnapshot: () => this.engine.getSnapshot(),
+			getToday: () => this.getTodayStats(),
+			getConfig: () => ({
+				relayUrl: this.settings.relayUrl,
+				roomToken: this.settings.roomToken,
+				name: this.effectivePresenceName(),
+				broadcastMyPresence: this.settings.broadcastMyPresence,
+				watchPeers: this.settings.watchPeers,
+				pollIntervalMs: this.settings.pollIntervalSec * 1000,
+				shareTitleWith: this.settings.shareTitleWith,
+			}),
+			personId: this.personId,
+			deviceSuffix: this.deviceSuffix,
+			device: this.deviceKind,
+			onRoom: (room) => {
+				this.presenceSlots = upsertSlots(this.presenceSlots, room, Date.now())
+				for (const member of room.members) {
+					if (member.personId === this.personId) continue
+					this.presenceDiscovered.set(member.personId, member.presence.name)
+				}
+				this.refreshUI()
+			},
+			onConnection: (state) => {
+				this.presenceConnection = state
+				this.refreshUI()
+			},
+		})
+		this.presence.start()
+	}
+
+	private stopPresence(): void {
+		this.presence?.stop()
+		this.presence = null
+	}
+
+	/** display name resolution chain (design §10): presenceName → author → Anonymous */
+	private effectivePresenceName(): string {
+		return this.settings.presenceName.trim() || this.settings.author.trim() || 'Anonymous'
+	}
+
+	/** null = the section is not rendered at all (zero UI trace, design §9.5.1) */
+	private getPresencePanelState(): PresencePanelState | null {
+		if (!this.settings.enablePresence || !this.settings.watchPeers) return null
+		return {
+			connection: this.presenceConnection,
+			persons: mergeByPerson(this.presenceSlots, Date.now(), {
+				myPersonId: this.personId,
+				pollIntervalMs: this.settings.pollIntervalSec * 1000,
+			}),
+		}
+	}
+
+	// ---- SettingsHost presence actions (settings.ts renders, main.ts acts) ----
+
+	getPresenceMembers(): Array<{ personId: string; name: string }> {
+		const discovered = [...this.presenceDiscovered.entries()].map(([personId, name]) => ({ personId, name }))
+		return mergeMemberRoster(this.settings.knownContacts, discovered)
+	}
+
+	async copyPairingString(): Promise<string | null> {
+		if (this.settings.relayUrl.trim() === '' || this.settings.roomToken.trim() === '') return null
+		const pairing = formatPairingString({
+			url: this.settings.relayUrl,
+			token: this.settings.roomToken,
+			personId: this.personId,
+			name: this.effectivePresenceName(),
+		})
+		try {
+			await navigator.clipboard.writeText(pairing)
+		} catch {
+			// clipboard unavailable (some mobile contexts): fall back to a
+			// long-press-to-copy modal; the settings Notice behind it is
+			// corrected by the modal's own instruction
+			new TextDisplayModal(this.app, 'Your pairing string', pairing).open()
+		}
+		return pairing
+	}
+
+	async pastePairingString(): Promise<void> {
+		let text: string | null
+		try {
+			text = await navigator.clipboard.readText()
+		} catch {
+			text = await promptTextModal(this.app, 'Paste pairing string')
+		}
+		if (text === null) return
+		const payload = parsePairingString(text.trim())
+		if (payload === null) {
+			new Notice('Invalid pairing string')
+			return
+		}
+		const currentDiffers =
+			(this.settings.relayUrl !== '' || this.settings.roomToken !== '')
+			&& (this.settings.relayUrl !== payload.url || this.settings.roomToken !== payload.token)
+		const apply = async (replaceRelay: boolean): Promise<void> => {
+			if (replaceRelay) {
+				this.settings.relayUrl = payload.url
+				this.settings.roomToken = payload.token
+			}
+			// register the contact — but NEVER touch our own display name (design §8.3)
+			this.settings.knownContacts[payload.personId] = payload.name
+			await this.saveSettings() // triggers the presence hot restart
+			const label = payload.name !== '' ? payload.name : `member ${payload.personId.slice(-4)}`
+			new Notice(`Pairing imported — ${label} added to your contacts`)
+		}
+		if (currentDiffers) {
+			new ConfirmModal(
+				this.app,
+				"Replace the current relay URL and room token with this pairing string's?",
+				() => { void apply(true) },
+				() => { void apply(false) }
+			).open()
+		} else {
+			// either unconfigured (fill from the pairing string) or identical (no-op)
+			await apply(true)
+		}
+	}
+
+	async testPresenceConnection(): Promise<'ok' | 'unreachable' | 'unconfigured'> {
+		const url = this.settings.relayUrl.trim()
+		const token = this.settings.roomToken.trim()
+		if (url === '' || token === '') return 'unconfigured'
+		const getUrl = `${url.replace(/\/+$/, '')}/apple-presence/v1/room?me=${encodeURIComponent(this.personId)}`
+		// one-shot GET with the same 5s bound as the polling loop
+		const result = await Promise.race([
+			obsidianPresenceHttp().get(getUrl, token),
+			new Promise<HttpResult>((resolve) => {
+				window.setTimeout(() => resolve({ status: 0, body: '' }), REQUEST_TIMEOUT_MS)
+			}),
+		])
+		return result.status === 200 && parseRoomState(result.body) !== null ? 'ok' : 'unreachable'
 	}
 
 	// ---- startup restore ----
@@ -449,4 +653,186 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.engine.startFocus({ anchor: anchorFromTask(file.path, ctx.parsed, blockId) })
 		void activateTimerView(this.app)
 	}
+}
+
+// ---- presence glue (module-level; obsidian-facing adapters and modals) ----
+
+/**
+ * Wrap Obsidian's requestUrl into the client's injected HTTP seam (design §8.7).
+ * requestUrl bypasses the webview network stack: no CORS preflight (the relay's
+ * 404 silence stays intact) and native handling of plain-http LAN addresses on
+ * mobile. Every failure mode (thrown error, non-2xx, unreachable) normalizes to
+ * a single backoff signal for the client: status !== 200.
+ */
+function obsidianPresenceHttp(): PresenceHttp {
+	const headers = (token: string) => ({ Authorization: `Bearer ${token}` })
+	return {
+		async post(url, token, bodyText): Promise<HttpResult> {
+			try {
+				const r = await requestUrl({
+					url,
+					method: 'POST',
+					headers: headers(token),
+					contentType: 'application/json',
+					body: bodyText,
+				})
+				return { status: r.status, body: r.text }
+			} catch {
+				return { status: 0, body: '' }
+			}
+		},
+		async get(url, token): Promise<HttpResult> {
+			try {
+				const r = await requestUrl({ url, headers: headers(token) })
+				return { status: r.status, body: r.text }
+			} catch {
+				return { status: 0, body: '' }
+			}
+		},
+	}
+}
+
+/** 8 random hex chars for the device suffix (identity only, not a secret) */
+function randomHex(length: number): string {
+	const bytes = new Uint8Array(Math.ceil(length / 2))
+	crypto.getRandomValues(bytes)
+	return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, length)
+}
+
+/** person-level id: crypto.randomUUID with a timestamp+random fallback (design §8.7) */
+function newRandomId(): string {
+	if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+	return `${Date.now().toString(36)}-${randomHex(8)}`
+}
+
+/** localStorage behind the KeyValueStore seam; blocked storage degrades to memory */
+function localStorageStore(): KeyValueStore {
+	try {
+		const ls = window.localStorage
+		// touch once — access itself can throw in locked-down contexts
+		ls.getItem(DEVICE_SUFFIX_KEY)
+		return {
+			getItem: (key) => ls.getItem(key),
+			setItem: (key, value) => ls.setItem(key, value),
+		}
+	} catch {
+		const memory = new Map<string, string>()
+		return {
+			getItem: (key) => memory.get(key) ?? null,
+			setItem: (key, value) => {
+				memory.set(key, value)
+			},
+		}
+	}
+}
+
+/** yes/no confirmation — pairing-string import asks before overwriting relay config */
+class ConfirmModal extends Modal {
+	constructor(
+		app: App,
+		private text: string,
+		private onYes: () => void,
+		private onNo: () => void
+	) {
+		super(app)
+	}
+
+	onOpen(): void {
+		this.titleEl.setText('Apple Timer')
+		this.contentEl.createEl('p', { text: this.text })
+		const row = this.contentEl.createDiv({ cls: 'at-modal-buttons' })
+		const yes = row.createEl('button', { text: 'Replace' })
+		yes.addClass('mod-cta')
+		yes.addEventListener('click', () => {
+			this.close()
+			this.onYes()
+		})
+		const no = row.createEl('button', { text: 'Keep mine' })
+		no.addEventListener('click', () => {
+			this.close()
+			this.onNo()
+		})
+	}
+
+	onClose(): void {
+		this.contentEl.empty()
+	}
+}
+
+/** clipboard fallback: show text for manual copy (mobile contexts without clipboard API) */
+class TextDisplayModal extends Modal {
+	constructor(
+		app: App,
+		private heading: string,
+		private text: string
+	) {
+		super(app)
+	}
+
+	onOpen(): void {
+		this.titleEl.setText(this.heading)
+		this.contentEl.createEl('p', { text: 'Long-press to select and copy:' })
+		const area = this.contentEl.createEl('textarea')
+		area.value = this.text
+		area.rows = 4
+		area.style.width = '100%'
+		area.readOnly = true
+		const row = this.contentEl.createDiv({ cls: 'at-modal-buttons' })
+		const close = row.createEl('button', { text: 'Close' })
+		close.addEventListener('click', () => this.close())
+	}
+
+	onClose(): void {
+		this.contentEl.empty()
+	}
+}
+
+/** clipboard fallback: let the user paste the pairing string by hand */
+class PromptTextModal extends Modal {
+	private resolved = false
+
+	constructor(
+		app: App,
+		private heading: string,
+		private resolve: (value: string | null) => void
+	) {
+		super(app)
+	}
+
+	onOpen(): void {
+		this.titleEl.setText(this.heading)
+		const area = this.contentEl.createEl('textarea')
+		area.rows = 4
+		area.style.width = '100%'
+		area.placeholder = 'apple-presence:v1:…'
+		const row = this.contentEl.createDiv({ cls: 'at-modal-buttons' })
+		const ok = row.createEl('button', { text: 'OK' })
+		ok.addClass('mod-cta')
+		ok.addEventListener('click', () => {
+			this.resolved = true
+			this.close()
+			this.resolve(area.value)
+		})
+		const cancel = row.createEl('button', { text: 'Cancel' })
+		cancel.addEventListener('click', () => {
+			this.resolved = true
+			this.close()
+			this.resolve(null)
+		})
+	}
+
+	onClose(): void {
+		this.contentEl.empty()
+		// dismissed without a choice → cancelled
+		if (!this.resolved) {
+			this.resolved = true
+			this.resolve(null)
+		}
+	}
+}
+
+function promptTextModal(app: App, heading: string): Promise<string | null> {
+	return new Promise((resolve) => {
+		new PromptTextModal(app, heading, resolve).open()
+	})
 }
