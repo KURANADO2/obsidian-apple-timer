@@ -36,7 +36,10 @@ export default defineConfig(
 		},
 	},
 	{
-		// test doubles mirror the Obsidian API structurally — deliberate `any`
+		// test doubles mirror the Obsidian API structurally — deliberate `any`.
+		// tests run in Node (vitest), not the Obsidian runtime: node builtins,
+		// fetch, process and the fixed-path dynamic import of relay-core.mjs are
+		// legitimate here — the obsidianmd/no-unsanitized rules target plugin code.
 		files: ['tests/**/*.ts'],
 		rules: {
 			'@typescript-eslint/no-explicit-any': 'off',
@@ -45,6 +48,11 @@ export default defineConfig(
 			'@typescript-eslint/no-unsafe-member-access': 'off',
 			'@typescript-eslint/no-unsafe-argument': 'off',
 			'@typescript-eslint/no-unsafe-call': 'off',
+			'obsidianmd/no-nodejs-modules': 'off',
+			'obsidianmd/prefer-window-timers': 'off',
+			'no-restricted-globals': 'off',
+			'no-undef': 'off',
+			'no-unsanitized/method': 'off',
 		},
 	},
 );
