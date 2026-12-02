@@ -1,4 +1,4 @@
-import { App, Plugin, PluginSettingTab, Setting } from 'obsidian'
+import { App, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian'
 import {
 	AUDIO_EXTENSIONS,
 	BUILTIN_SOUNDS,
@@ -61,6 +61,18 @@ export interface Settings {
 	// Appearance / multi-user reserve
 	showStatusBar: boolean
 	author: string
+	// Presence (design §10) — all network activity is gated by enablePresence
+	enablePresence: boolean
+	relayUrl: string
+	roomToken: string
+	presenceName: string
+	broadcastMyPresence: boolean
+	watchPeers: boolean
+	pollIntervalSec: number
+	/** {personId: true} — per-pair opt-in for sharing title/task */
+	shareTitleWith: Record<string, boolean>
+	/** {personId: name} — registered via pairing-string paste */
+	knownContacts: Record<string, string>
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -83,6 +95,15 @@ export const DEFAULT_SETTINGS: Settings = {
 	systemNotification: false,
 	showStatusBar: true,
 	author: '',
+	enablePresence: false,
+	relayUrl: '',
+	roomToken: '',
+	presenceName: '',
+	broadcastMyPresence: true,
+	watchPeers: true,
+	pollIntervalSec: 3,
+	shareTitleWith: {},
+	knownContacts: {},
 }
 
 // AUDIO_EXTENSIONS / listAudioFiles now live in sound.ts and are re-exported above.
@@ -95,6 +116,12 @@ export interface SettingsHost extends Plugin {
 	settings: Settings
 	saveSettings(): Promise<void>
 	previewSound?(): Promise<void>
+	/** person-level roster for the Presence member list: contacts ∪ discovered */
+	getPresenceMembers?(): Array<{ personId: string; name: string }>
+	/** returns the copied string, or null when relay URL/token are not configured */
+	copyPairingString?(): Promise<string | null>
+	pastePairingString?(): Promise<void>
+	testPresenceConnection?(): Promise<'ok' | 'unreachable' | 'unconfigured'>
 }
 
 export class AppleTimerSettingTab extends PluginSettingTab {
@@ -380,5 +407,145 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 					await this.save()
 				})
 			)
+
+		// ---- Group 7: Presence ----
+		new Setting(containerEl).setName('Presence').setHeading()
+
+		new Setting(containerEl)
+			.setName('Enable presence')
+			.setDesc(
+				'Show live focus status between people who connect to the same self-hosted relay. '
+				+ 'OFF = zero network requests — no packets, no timers'
+			)
+			.addToggle((toggle) =>
+				toggle.setValue(this.s.enablePresence).onChange(async (value) => {
+					this.s.enablePresence = value
+					await this.save()
+					this.display()
+				})
+			)
+
+		new Setting(containerEl)
+			.setName('Relay URL')
+			.setDesc(
+				'Your self-hosted relay, e.g. https://relay.example.ts.net or http://100.x.y.z:8787 — '
+				+ 'run relay/apple-presence-relay.mjs on any always-on machine (see relay/README.md)'
+			)
+			.addText((text) =>
+				text.setPlaceholder('https://relay.example.ts.net').setValue(this.s.relayUrl).onChange(async (value) => {
+					this.s.relayUrl = value.trim()
+					await this.save()
+				})
+			)
+
+		new Setting(containerEl)
+			.setName('Room token')
+			.setDesc('Shared room token — anyone holding it can read and write the room')
+			.addText((text) => {
+				text.setPlaceholder('Paste token').setValue(this.s.roomToken).onChange(async (value) => {
+					this.s.roomToken = value.trim()
+					await this.save()
+				})
+				// masked like a password (design §10)
+				text.inputEl.type = 'password'
+			})
+
+		new Setting(containerEl)
+			.setName('Display name')
+			.setDesc('Shown to peers. Falls back to Author name, then "Anonymous". Importing a pairing string never changes this')
+			.addText((text) =>
+				text.setPlaceholder('Anonymous').setValue(this.s.presenceName).onChange(async (value) => {
+					this.s.presenceName = value
+					await this.save()
+				})
+			)
+
+		new Setting(containerEl)
+			.setName('Let peers see my status')
+			.setDesc('Turn off to watch without being seen — this device stops broadcasting entirely')
+			.addToggle((toggle) =>
+				toggle.setValue(this.s.broadcastMyPresence).onChange(async (value) => {
+					this.s.broadcastMyPresence = value
+					await this.save()
+				})
+			)
+
+		new Setting(containerEl)
+			.setName('Show peers in my panel')
+			.setDesc('Turn off to be seen without watching — hides the Peers section')
+			.addToggle((toggle) =>
+				toggle.setValue(this.s.watchPeers).onChange(async (value) => {
+					this.s.watchPeers = value
+					await this.save()
+					this.display()
+				})
+			)
+
+		new Setting(containerEl)
+			.setName('Poll interval')
+			.setDesc('How often presence is exchanged with the relay')
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOptions({ '2': '2 seconds', '3': '3 seconds', '5': '5 seconds', '10': '10 seconds' })
+					.setValue(String(this.s.pollIntervalSec))
+					.onChange(async (value) => {
+						this.s.pollIntervalSec = Number(value)
+						await this.save()
+					})
+			)
+
+		// Room members — person-level rows (design §9.6): known contacts ∪ discovered peers
+		new Setting(containerEl).setName('Room members').setHeading()
+		const members = this.host.getPresenceMembers?.() ?? []
+		if (members.length === 0) {
+			new Setting(containerEl).setDesc(
+				'Peers appear here after they connect, or paste a pairing string to add one'
+			)
+		}
+		for (const member of members) {
+			const label = member.name !== '' ? member.name : `member ${member.personId.slice(-4)}`
+			new Setting(containerEl)
+				.setName(label)
+				.setDesc(`personId …${member.personId.slice(-4)}`)
+				.addToggle((toggle) =>
+					toggle
+						.setTooltip('Share my title with them')
+						.setValue(this.s.shareTitleWith[member.personId] === true)
+						.onChange(async (value) => {
+							if (value) this.s.shareTitleWith[member.personId] = true
+							else delete this.s.shareTitleWith[member.personId]
+							await this.save()
+						})
+				)
+		}
+
+		const pairingRow = new Setting(containerEl)
+		pairingRow.addButton((button) =>
+			button.setButtonText('Copy pairing string').onClick(() => {
+				void (async () => {
+					const copied = await this.host.copyPairingString?.()
+					if (copied === null) new Notice('Presence: set relay URL and room token first')
+					else if (copied !== undefined) new Notice('Pairing string copied — send it to your peer privately')
+				})()
+			})
+		)
+		pairingRow.addButton((button) =>
+			button.setButtonText('Paste pairing string').onClick(() => {
+				void (async () => {
+					await this.host.pastePairingString?.()
+					this.display()
+				})()
+			})
+		)
+		pairingRow.addButton((button) =>
+			button.setButtonText('Test connection').onClick(() => {
+				void (async () => {
+					const result = await this.host.testPresenceConnection?.()
+					if (result === 'ok') new Notice('Presence: relay reachable')
+					else if (result === 'unreachable') new Notice('Presence: relay unreachable — check URL and token')
+					else new Notice('Presence: set relay URL and room token first')
+				})()
+			})
+		)
 	}
 }

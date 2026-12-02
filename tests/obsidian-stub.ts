@@ -120,6 +120,19 @@ export class Notice {
 	constructor(_message: string, _duration?: number) { /* noop */ }
 }
 
+/** presence glue reads Platform for the device tag; tests default to desktop */
+export const Platform = {
+	isDesktop: true,
+	isMobile: false,
+	isIosApp: false,
+	isAndroidApp: false,
+}
+
+/** presence HTTP adapter wraps this; tests that need behavior inject their own fake */
+export async function requestUrl(_req: any): Promise<any> {
+	return { status: 200, text: '', json: {} }
+}
+
 function makeStubEl(): any {
 	const el: any = {
 		style: {},
