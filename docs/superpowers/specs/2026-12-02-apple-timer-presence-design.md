@@ -1,6 +1,6 @@
 # Apple Timer 二期设计：多人在线互看（presence）
 
-> 状态：待用户批准（批准后进入 writing-plans）
+> 状态：**用户已批准**（2026-12-02 对话确认「先这么定」，无修改要求，含 §15.3 期望确认）；下一步 writing-plans——因用户更换模型 key，由之后的新会话开工，见 `docs/superpowers/handoffs/2026-12-02-apple-timer-phase2-impl.md`
 > 日期：2026-12-02；同日经独立 builder 评审后修订（客户端 HTTP 机制、两级身份模型、配对串语义、开工冒烟前置——修订清单见 §15.4）
 > 上游输入：`docs/superpowers/handoffs/2026-12-01-apple-timer-phase2.md`、v1 设计 spec §10、仓库根 `CLAUDE.md` 品牌规则
 > 已拍板：传输形态选方案 B（用户 2026-12-02 选定）
