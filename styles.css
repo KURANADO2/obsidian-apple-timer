@@ -267,3 +267,152 @@ body.theme-dark .at-root {
 	color: var(--text-muted);
 	text-align: center;
 }
+
+/* ---- 8. peers section (presence, design §9.5) ---- */
+
+.at-hidden {
+	display: none;
+}
+
+.at-peers {
+	width: 100%;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	border-top: 1px solid var(--background-modifier-border);
+	padding-top: 10px;
+}
+
+.at-peers-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+}
+
+.at-peers-title {
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: var(--text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+}
+
+/* relay connection dot: green = reachable, amber = retrying, red = failed */
+.at-conn-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	flex-shrink: 0;
+}
+
+.at-conn-ok {
+	background: #4caf7d;
+}
+
+.at-conn-retrying {
+	background: #d9a53c;
+}
+
+.at-conn-failed {
+	background: var(--text-error, #e35d6a);
+}
+
+.at-peers-empty {
+	font-size: 0.8rem;
+	color: var(--text-faint);
+	text-align: center;
+	padding: 6px 0;
+}
+
+.at-peer-card {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 6px;
+	width: 100%;
+	box-sizing: border-box;
+	padding: 6px 8px;
+	border-radius: 8px;
+	background: var(--background-secondary);
+}
+
+.at-peer-stale {
+	opacity: 0.55;
+}
+
+.at-peer-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	flex-shrink: 0;
+	align-self: center;
+}
+
+.at-dot-focus {
+	background: var(--at-focus);
+	animation: at-pulse 1.2s ease-in-out infinite;
+}
+
+.at-dot-break {
+	background: var(--at-break);
+}
+
+.at-dot-idle,
+.at-dot-stale {
+	background: var(--text-faint);
+}
+
+.at-peer-name {
+	font-weight: 600;
+	font-size: 0.85rem;
+}
+
+.at-peer-devices {
+	color: var(--text-muted);
+	font-weight: 400;
+	font-size: 0.9em;
+}
+
+.at-peer-phase {
+	color: var(--text-muted);
+	font-size: 0.8rem;
+}
+
+.at-peer-clock {
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+	font-size: 0.85rem;
+	margin-left: auto;
+}
+
+.at-peer-today,
+.at-peer-title,
+.at-peer-task,
+.at-peer-lastseen {
+	width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.at-peer-today {
+	font-size: 0.75rem;
+	color: var(--text-muted);
+}
+
+.at-peer-title {
+	font-size: 0.8rem;
+	color: var(--text-normal);
+}
+
+.at-peer-task {
+	font-size: 0.75rem;
+	color: var(--text-muted);
+}
+
+.at-peer-lastseen {
+	font-size: 0.75rem;
+	color: var(--text-faint);
+	font-style: italic;
+}

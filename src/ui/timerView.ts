@@ -5,7 +5,7 @@ import type { Settings } from '../settings'
 import type { SoundPlayer } from '../sound/sound'
 import type { TimerEngine } from '../timer/engine'
 import type { Anchor, Phase, TimerSnapshot } from '../types'
-import { appleRow, interruptButtonLabel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset } from './viewHelpers'
+import { appleRow, interruptButtonLabel, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset } from './viewHelpers'
 
 export const VIEW_TYPE = 'apple-timer-view'
 
@@ -16,6 +16,13 @@ const PHASE_LABEL: Record<Phase, string> = {
 	focus: 'Focus',
 	shortBreak: 'Short break',
 	longBreak: 'Long break',
+}
+
+/** connection dot tooltips (design §9.5.4) */
+const CONN_TOOLTIP: Record<'ok' | 'retrying' | 'failed', string> = {
+	ok: 'Relay reachable',
+	retrying: 'Retrying…',
+	failed: 'Relay unreachable — check settings',
 }
 
 export interface TimerViewCtx {
@@ -55,6 +62,7 @@ export class TimerView extends ItemView {
 	private buttonsEl!: HTMLElement
 	private applesEl!: HTMLElement
 	private todayEl!: HTMLElement
+	private peersEl!: HTMLElement
 	private rootEl!: HTMLElement
 
 	private unsubscribe: (() => void) | null = null
@@ -149,10 +157,11 @@ export class TimerView extends ItemView {
 			}
 		})
 
-		// 5. buttons, 6. apples, 7. today summary
+		// 5. buttons, 6. apples, 7. today summary, 8. peers (presence)
 		this.buttonsEl = this.rootEl.createDiv({ cls: 'at-buttons' })
 		this.applesEl = this.rootEl.createDiv({ cls: 'at-apples' })
 		this.todayEl = this.rootEl.createDiv({ cls: 'at-today' })
+		this.peersEl = this.rootEl.createDiv({ cls: 'at-peers' })
 	}
 
 	// ---- render ----
@@ -238,6 +247,64 @@ export class TimerView extends ItemView {
 
 		const stats = this.ctx.getTodayStats()
 		this.todayEl.setText(`${stats.count} done · ${stats.minutes} min today`)
+
+		this.renderPeers()
+	}
+
+	/**
+	 * Peers section (design §9.5): one card per person, rebuilt every render —
+	 * the 1s heartbeat re-calls this, so peer countdowns interpolate per second
+	 * without waiting for the next poll. Master switch (or watch) off → the
+	 * whole section disappears, zero UI trace.
+	 */
+	private renderPeers(): void {
+		const state = this.ctx.getPresence?.() ?? null
+		if (state === null) {
+			this.peersEl.empty()
+			this.peersEl.addClass('at-hidden')
+			return
+		}
+		this.peersEl.removeClass('at-hidden')
+		this.peersEl.empty()
+
+		const head = this.peersEl.createDiv({ cls: 'at-peers-head' })
+		head.createSpan({ cls: 'at-peers-title', text: 'Peers' })
+		const conn = head.createSpan({ cls: `at-conn-dot at-conn-${state.connection}` })
+		conn.setAttribute('aria-label', CONN_TOOLTIP[state.connection])
+		conn.setAttribute('title', CONN_TOOLTIP[state.connection])
+
+		if (state.persons.length === 0) {
+			this.peersEl.createDiv({
+				cls: 'at-peers-empty',
+				text: 'No peers yet — share your pairing string from Settings',
+			})
+			return
+		}
+
+		for (const person of state.persons) {
+			const model = peerCardModel(person)
+			const card = this.peersEl.createDiv({ cls: 'at-peer-card' })
+			if (person.stale) card.addClass('at-peer-stale')
+			card.createSpan({ cls: `at-peer-dot ${model.dotClass}` })
+			const nameEl = card.createSpan({ cls: 'at-peer-name', text: person.name })
+			if (model.deviceHint !== null) {
+				nameEl.createSpan({ cls: 'at-peer-devices', text: ` · ${model.deviceHint}` })
+			}
+			card.createSpan({ cls: 'at-peer-phase', text: model.phaseLabel })
+			if (model.clockText !== '') {
+				card.createSpan({ cls: 'at-peer-clock', text: model.clockText })
+			}
+			card.createDiv({ cls: 'at-peer-today', text: model.todayText })
+			if (model.title !== null) {
+				card.createDiv({ cls: 'at-peer-title', text: model.title })
+			}
+			if (model.task !== null) {
+				card.createDiv({ cls: 'at-peer-task', text: model.task })
+			}
+			if (model.lastSeenText !== null) {
+				card.createDiv({ cls: 'at-peer-lastseen', text: model.lastSeenText })
+			}
+		}
 	}
 
 	private renderButtons(snap: TimerSnapshot): void {

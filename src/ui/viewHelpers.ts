@@ -1,3 +1,6 @@
+import { formatClock } from '../format/time'
+import type { PersonView } from '../presence/peerStore'
+
 /** geometry of the progress ring — SVG circle, r=54 in a 120×120 viewBox */
 export const RING_RADIUS = 54
 export const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
@@ -34,4 +37,53 @@ export function appleRow(interval: number, cycleIndex: number, focusRunning: boo
  */
 export function interruptButtonLabel(interruptions: number): string {
 	return interruptions > 0 ? `Interrupted +1 (${interruptions})` : 'Interrupted +1'
+}
+
+// ---- peers section (presence) ----
+
+/** phase words for peer cards — same vocabulary as the panel's own phase label */
+const PEER_PHASE_LABEL: Record<PersonView['phase'], string> = {
+	idle: 'Ready',
+	focus: 'Focus',
+	shortBreak: 'Short break',
+	longBreak: 'Long break',
+}
+
+export interface PeerCardModel {
+	/** status dot color class: focusing red (pulsing), break green, idle/stale gray */
+	dotClass: string
+	/** phase word; paused sessions carry a ' (paused)' suffix */
+	phaseLabel: string
+	/** MM:SS from the interpolated countdown; '' hides the clock (idle) */
+	clockText: string
+	/** '🍎 N · M min today' */
+	todayText: string
+	/** '2 devices' when more than one active device merged into this card; else null */
+	deviceHint: string | null
+	/** 'last seen Xm ago' for stale cards; else null */
+	lastSeenText: string | null
+	title: string | null
+	task: string | null
+}
+
+/** pure view-model of one peer card — all display decisions in one testable place */
+export function peerCardModel(p: PersonView): PeerCardModel {
+	let dotClass = 'at-dot-idle'
+	if (p.stale) dotClass = 'at-dot-stale'
+	else if (p.phase === 'focus' && p.running) dotClass = 'at-dot-focus'
+	else if ((p.phase === 'shortBreak' || p.phase === 'longBreak') && p.running) dotClass = 'at-dot-break'
+
+	const paused = !p.running && p.phase !== 'idle'
+	return {
+		dotClass,
+		phaseLabel: paused ? `${PEER_PHASE_LABEL[p.phase]} (paused)` : PEER_PHASE_LABEL[p.phase],
+		clockText: p.phase === 'idle' ? '' : formatClock(p.remainingMs),
+		todayText: `🍎 ${p.today.count} · ${p.today.minutes} min today`,
+		deviceHint: p.activeDeviceCount > 1 ? `${p.activeDeviceCount} devices` : null,
+		lastSeenText: p.stale
+			? `last seen ${Math.max(1, Math.floor(p.lastSeenAgeMs / 60_000))}m ago`
+			: null,
+		title: p.title ?? null,
+		task: p.task ?? null,
+	}
 }
