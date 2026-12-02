@@ -17,6 +17,7 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 - **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; preview button; optional desktop notification
 - **Survives restarts** — timer state persists in `data.json`; if a focus session fully elapsed while Obsidian was closed, a dialog asks whether you completed it (nothing is silently dropped or double-recorded)
 - **Mobile-friendly** — no Node-only APIs, `isDesktopOnly: false`; missing APIs (Notification, AudioContext) degrade silently
+- **Presence (opt-in)** — live focus status between people on your own self-hosted relay; off by default, per-pair title sharing, no telemetry ([details below](#presence-opt-in))
 
 ## Installation
 
@@ -120,8 +121,32 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Sound | System notification | off (desktop only; asks for permission when enabled) |
 | Appearance | Show status bar timer | on |
 | Author | Author name | empty (field omitted when empty) |
+| Presence | Enable presence | **off** — master switch; OFF = zero network requests |
+| Presence | Relay URL / Room token | empty — your self-hosted relay ([relay/README.md](relay/README.md)) |
+| Presence | Display name | empty → falls back to Author name → "Anonymous" |
+| Presence | Let peers see my status / Show peers in my panel | on / on — independent switches |
+| Presence | Poll interval | 3 s (2/3/5/10) |
+| Presence | Room members | per-peer "Share my title with them" opt-ins; Copy/Paste pairing string; Test connection |
 
 Duration changes apply to subsequent phases — a running session keeps its schedule.
+
+## Presence (opt-in)
+
+See when the people you focus with are focusing — live phase, countdown and today's 🍎 count in your timer panel, across vaults and devices. Presence is **off by default** and needs a tiny self-hosted relay (zero dependencies, memory-only) that everyone in the room connects to; there is no official server.
+
+**What is sent** (only while enabled, only to *your* relay): display name, phase, running flag, remaining time, cycle position, today's count & minutes, device kind. Your session **title and task text** go only to people you explicitly checked under Settings → Presence → Room members — never to the room at large; note paths never leave your vault.
+
+**Set up a room in 3 steps:**
+
+1. On any always-on machine: `node relay/apple-presence-relay.mjs --gen-token`
+2. Start the relay: `RELAY_TOKEN=<token> node relay/apple-presence-relay.mjs` — systemd/Docker/tailscale recipes in [relay/README.md](relay/README.md)
+3. In Obsidian → Settings → Apple Timer → Presence: enable it, set the Relay URL (e.g. `http://100.x.y.z:8787`), paste the token
+
+**Invite someone:** *Copy pairing string* → send it over any private channel → they *Paste pairing string*. It fills in the relay settings and adds you to their member list (it never changes their display name). Each side then ticks *Share my title with them* for per-pair title sharing. *Test connection* checks the relay.
+
+**Security:** the relay operator can see all room traffic (self-hosting = self-trusting), and the room token is full authority — anyone holding it can read the room, including titles shared with other members. Rooms are for people who trust each other; use Tailscale or an HTTPS reverse proxy when the relay crosses networks you don't trust.
+
+**No telemetry, no official relay server, disabled by default — with the master switch off the plugin makes zero network requests.**
 
 ## Known limitations
 
@@ -130,7 +155,8 @@ Duration changes apply to subsequent phases — a running session keeps its sche
 - A break paused at exactly 0:00 is indistinguishable from a not-yet-started break in the snapshot — cosmetic only (button label)
 - After a restart mid-session, an abandoned session's active-minutes calculation uses the configured focus length (the original length is not persisted)
 - Today's panel counter is seeded from the log file at startup and day-change; records added by other machines mid-day appear after reload
-- v1 is single-user by design; multi-user presence (see the author field) is planned for v2
+- Presence on mobile: being seen works only while Obsidian is in the foreground — iOS/Android suspend background JS, so peers see you go stale ~15 s after you leave the app
+- Presence rooms have no per-person credentials: anyone holding the room token can read titles shared with any member — use rooms only with people you trust
 
 ## Development
 
@@ -143,11 +169,13 @@ src/
   records/format.ts  log line & child line formatting/parsing (pure)
   records/stats.ts   today-count aggregation (pure)
   records/store.ts   append-only vault writes behind a VaultIO seam
+  presence/          wire protocol, per-person peer merge, polling client (pure, injected seams)
   anchor/            task line parsing, block ids, editor helpers
   sound/sound.ts     WebAudio synth, file playback, notification guards
   settings.ts        settings tab & defaults
   ui/                sidebar panel, task picker, status bar, restart modal
 tests/               vitest unit tests (obsidian stubbed via alias)
+relay/               self-hosted presence relay (Node ≥18, zero deps — NOT part of the plugin bundle)
 ```
 
 - `npm install && npm run dev` — watch build to `main.js`
