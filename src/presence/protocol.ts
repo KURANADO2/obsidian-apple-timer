@@ -1,0 +1,335 @@
+import type { Phase, TimerSnapshot } from '../types'
+
+/**
+ * Presence wire protocol — pure logic, zero obsidian imports, zero Date.now().
+ * Every clock value arrives as a parameter so tests drive fake time.
+ *
+ * Shared constants mirror relay/relay-core.mjs (name ≤40 both ends; private
+ * text: client cuts at 80, relay defends at 200) — keep the two files in sync.
+ */
+
+export type DeviceKind = 'desktop' | 'ios' | 'android'
+export type ConnectionState = 'ok' | 'retrying' | 'failed'
+
+export interface TodayStatsWire {
+	count: number
+	minutes: number
+}
+
+export interface PresencePayload {
+	name: string
+	phase: Phase
+	running: boolean
+	remainingMs: number
+	cycleIndex: number
+	today: TodayStatsWire
+}
+
+export interface PrivateEntry {
+	title?: string
+	task?: string
+}
+
+export interface PresenceMessage extends PresencePayload {
+	v: 1
+	/** memberSlotId = `${personId}.${deviceSuffix}` — the relay's member key */
+	id: string
+	personId: string
+	device: DeviceKind
+	/** keyed by the RECIPIENT's personId — only opted-in peers appear */
+	private?: Record<string, PrivateEntry>
+}
+
+export interface RoomMember {
+	id: string
+	personId: string
+	device: DeviceKind
+	seenAt: number
+	presence: PresencePayload
+	/** already flattened by the relay: only what the sender shared with `?me=` */
+	private?: PrivateEntry
+}
+
+export interface RoomState {
+	v: number
+	relayNow: number
+	members: RoomMember[]
+}
+
+export interface PairingPayload {
+	url: string
+	token: string
+	personId: string
+	name: string
+}
+
+export const NAME_MAX = 40
+export const PRIVATE_TEXT_MAX = 80
+export const PAIRING_PREFIX = 'apple-presence:v1:'
+export const STALE_MIN_MS = 15_000
+export const REQUEST_TIMEOUT_MS = 5_000
+export const DEBOUNCE_MS = 250
+export const BACKOFF_CAP_MS = 30_000
+export const DEVICE_SUFFIX_KEY = 'apple-timer-device-suffix'
+
+const DEVICES: readonly string[] = ['desktop', 'ios', 'android']
+const PHASES: readonly string[] = ['idle', 'focus', 'shortBreak', 'longBreak']
+
+function isObj(v: unknown): v is Record<string, unknown> {
+	return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+/** code-point-safe truncation — never splits a surrogate pair (emoji names) */
+export function truncateText(s: string, max: number): string {
+	return [...s].slice(0, max).join('')
+}
+
+export function buildSlotId(personId: string, deviceSuffix: string): string {
+	return `${personId}.${deviceSuffix}`
+}
+
+/**
+ * The remaining-ms value to put on the wire (design §8.1): the sender's clock
+ * never crosses the network — running phases fold endsAtMs into "ms left right
+ * now", paused/waiting phases send their frozen value.
+ */
+export function remainingAtSend(snap: TimerSnapshot, nowMs: number): number {
+	if (snap.running && snap.endsAtMs !== null) {
+		return Math.max(0, snap.endsAtMs - nowMs)
+	}
+	if (!snap.running && snap.remainingMs !== null) {
+		return snap.remainingMs
+	}
+	return 0
+}
+
+export function buildPresenceMessage(input: {
+	personId: string
+	deviceSuffix: string
+	device: DeviceKind
+	name: string
+	snapshot: TimerSnapshot
+	nowMs: number
+	today: TodayStatsWire
+	shareTitleWith: Record<string, boolean>
+}): PresenceMessage {
+	const { personId, deviceSuffix, device, name, snapshot, nowMs, today, shareTitleWith } = input
+	const msg: PresenceMessage = {
+		v: 1,
+		id: buildSlotId(personId, deviceSuffix),
+		personId,
+		device,
+		name: truncateText(name, NAME_MAX),
+		phase: snapshot.phase,
+		running: snapshot.running,
+		remainingMs: remainingAtSend(snapshot, nowMs),
+		cycleIndex: snapshot.cycleIndex,
+		today: { count: today.count, minutes: today.minutes },
+	}
+
+	// per-pair opt-in (design §8.4): title/task reach the wire ONLY for peers
+	// explicitly checked in settings, keyed by their personId — and never for
+	// myself. `task` is the anchor's display text; path/blockId stay local.
+	const title = snapshot.title.trim()
+	const task = snapshot.anchor?.display.trim() ?? ''
+	if (title !== '' || task !== '') {
+		const priv: Record<string, PrivateEntry> = {}
+		for (const [peerId, optedIn] of Object.entries(shareTitleWith)) {
+			if (!optedIn || peerId === personId) continue
+			const entry: PrivateEntry = {}
+			if (title !== '') entry.title = truncateText(title, PRIVATE_TEXT_MAX)
+			if (task !== '') entry.task = truncateText(task, PRIVATE_TEXT_MAX)
+			priv[peerId] = entry
+		}
+		if (Object.keys(priv).length > 0) msg.private = priv
+	}
+	return msg
+}
+
+/** strict parse of a GET /room response — anything off-shape is null (→ backoff) */
+export function parseRoomState(text: string): RoomState | null {
+	let raw: unknown
+	try {
+		raw = JSON.parse(text)
+	} catch {
+		return null
+	}
+	if (!isObj(raw)) return null
+	if (raw.v !== 1) return null
+	if (typeof raw.relayNow !== 'number' || !Number.isFinite(raw.relayNow)) return null
+	if (!Array.isArray(raw.members)) return null
+
+	const members: RoomMember[] = []
+	for (const m of raw.members) {
+		if (!isObj(m)) return null
+		if (typeof m.id !== 'string' || typeof m.personId !== 'string') return null
+		if (!DEVICES.includes(String(m.device))) return null
+		if (typeof m.seenAt !== 'number' || !Number.isFinite(m.seenAt)) return null
+		const p = m.presence
+		if (!isObj(p)) return null
+		if (typeof p.name !== 'string') return null
+		if (!PHASES.includes(String(p.phase))) return null
+		if (typeof p.running !== 'boolean') return null
+		if (typeof p.remainingMs !== 'number' || !Number.isFinite(p.remainingMs)) return null
+		if (typeof p.cycleIndex !== 'number' || !Number.isFinite(p.cycleIndex)) return null
+		if (!isObj(p.today)) return null
+		if (typeof p.today.count !== 'number' || typeof p.today.minutes !== 'number') return null
+
+		const member: RoomMember = {
+			id: m.id,
+			personId: m.personId,
+			device: m.device as DeviceKind,
+			seenAt: m.seenAt,
+			presence: {
+				name: p.name,
+				phase: p.phase as Phase,
+				running: p.running,
+				remainingMs: p.remainingMs,
+				cycleIndex: p.cycleIndex,
+				today: { count: p.today.count, minutes: p.today.minutes },
+			},
+		}
+		if (isObj(m.private)) {
+			const entry: PrivateEntry = {}
+			if (typeof m.private.title === 'string') entry.title = m.private.title
+			if (typeof m.private.task === 'string') entry.task = m.private.task
+			member.private = entry
+		}
+		members.push(member)
+	}
+	return { v: 1, relayNow: raw.relayNow, members }
+}
+
+/**
+ * Receiver-side countdown interpolation (design §8.1): subtract the LOCAL
+ * elapsed time since arrival while running; frozen value while paused. The
+ * sender's clock never takes part — immune to clock skew between machines.
+ */
+export function interpolateRemaining(
+	presence: { running: boolean; remainingMs: number },
+	localArrivalMs: number,
+	localNowMs: number
+): number {
+	if (!presence.running) return presence.remainingMs
+	return Math.max(0, presence.remainingMs - (localNowMs - localArrivalMs))
+}
+
+/** design §8.2: stale = max(15s, 5 × poll interval) */
+export function staleThresholdMs(pollIntervalMs: number): number {
+	return Math.max(STALE_MIN_MS, 5 * pollIntervalMs)
+}
+
+/**
+ * How long a slot has been silent, measured on ONE clock per leg (design §8.2):
+ * the relay-side delta (relayNow − seenAt, same machine) plus the local elapsed
+ * time since the response arrived. Both legs clamped at 0 — impossible clock
+ * data can never produce a negative age.
+ */
+export function slotAgeMs(
+	seenAt: number,
+	relayNow: number,
+	localArrivalMs: number,
+	localNowMs: number
+): number {
+	return Math.max(0, relayNow - seenAt) + Math.max(0, localNowMs - localArrivalMs)
+}
+
+// ---- pairing string (design §8.3) ----
+
+function base64UrlEncode(text: string): string {
+	const bytes = new TextEncoder().encode(text)
+	let binary = ''
+	for (const byte of bytes) binary += String.fromCharCode(byte)
+	return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function base64UrlDecode(encoded: string): string | null {
+	try {
+		const b64 = encoded.replace(/-/g, '+').replace(/_/g, '/')
+		const binary = atob(b64)
+		const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0))
+		return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+	} catch {
+		return null
+	}
+}
+
+export function formatPairingString(p: PairingPayload): string {
+	return PAIRING_PREFIX + base64UrlEncode(JSON.stringify({ url: p.url, token: p.token, personId: p.personId, name: p.name }))
+}
+
+/**
+ * Strict pairing-string parse: unknown prefix, bad encoding, non-JSON, missing
+ * identity fields or a non-http(s) URL all yield null — pasted garbage must
+ * never reach settings (a `javascript:` URL in relayUrl would be stored and
+ * later handed to requestUrl).
+ */
+export function parsePairingString(s: string): PairingPayload | null {
+	if (!s.startsWith(PAIRING_PREFIX)) return null
+	const json = base64UrlDecode(s.slice(PAIRING_PREFIX.length))
+	if (json === null) return null
+	let raw: unknown
+	try {
+		raw = JSON.parse(json)
+	} catch {
+		return null
+	}
+	if (!isObj(raw)) return null
+	const { url, token, personId, name } = raw
+	if (typeof url !== 'string' || url === '') return null
+	if (typeof token !== 'string' || token === '') return null
+	if (typeof personId !== 'string' || personId === '') return null
+	const lower = url.toLowerCase()
+	if (!lower.startsWith('http://') && !lower.startsWith('https://')) return null
+	return { url, token, personId, name: typeof name === 'string' ? name : '' }
+}
+
+/**
+ * Settings member-list source (design §9.6): known contacts (pairing-string
+ * imports) win on names; discovered room members fill in the rest; sorted by
+ * name so the list is stable while people come and go.
+ */
+export function mergeMemberRoster(
+	knownContacts: Record<string, string>,
+	discovered: Array<{ personId: string; name: string }>
+): Array<{ personId: string; name: string }> {
+	const byId = new Map<string, string>()
+	for (const d of discovered) {
+		if (!byId.has(d.personId)) byId.set(d.personId, d.name)
+	}
+	for (const [personId, name] of Object.entries(knownContacts)) {
+		byId.set(personId, name)
+	}
+	return [...byId.entries()]
+		.map(([personId, name]) => ({ personId, name }))
+		.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+// ---- device suffix (design §9.2 / §14.7) ----
+
+export interface KeyValueStore {
+	getItem(key: string): string | null
+	setItem(key: string, value: string): void
+}
+
+/**
+ * Get-or-create the per-device suffix in the given key/value store (localStorage
+ * in production). Any storage failure degrades to a fresh in-memory suffix: the
+ * device simply occupies a new relay slot for this launch — person-level identity
+ * and title opt-ins are untouched.
+ */
+export function ensureDeviceSuffix(store: KeyValueStore, key: string, generate: () => string): string {
+	try {
+		const existing = store.getItem(key)
+		if (typeof existing === 'string' && existing !== '') return existing
+	} catch {
+		// storage blocked — fall through to in-memory suffix
+	}
+	const fresh = generate()
+	try {
+		store.setItem(key, fresh)
+	} catch {
+		// read-only storage: this launch runs on the in-memory suffix
+	}
+	return fresh
+}
