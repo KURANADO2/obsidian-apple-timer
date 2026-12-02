@@ -139,7 +139,7 @@ describe('upsertSlot', () => {
 describe('evictStaleSlots', () => {
 	test('evicts slots older than ttl and reports the count', () => {
 		const room = new Map()
-		const msg = (id, personId) =>
+		const msg = (id: string, personId: string) =>
 			core.validatePresenceMessage(validMessage({ id, personId })).message
 		core.upsertSlot(room, msg('p1.d1', 'p1'), 0)
 		core.upsertSlot(room, msg('p2.d2', 'p2'), 9000)
@@ -160,7 +160,7 @@ describe('evictStaleSlots', () => {
 describe('renderRoom', () => {
 	function twoSlotRoom() {
 		const room = new Map()
-		const withPrivate = (id, personId) =>
+		const withPrivate = (id: string, personId: string) =>
 			core.validatePresenceMessage(
 				validMessage({ id, personId, private: { A: { title: 't' }, B: { title: 's' } } })
 			).message
@@ -192,11 +192,11 @@ describe('renderRoom', () => {
 	})
 	test('members include every slot, including the requester’s own', () => {
 		const state = core.renderRoom(twoSlotRoom(), 5000, 'p1')
-		expect(state.members.map((m) => m.id).sort()).toEqual(['p1.d1', 'p2.d2'])
+		expect(state.members.map((m: { id: string }) => m.id).sort()).toEqual(['p1.d1', 'p2.d2'])
 	})
 	test('member shape carries id/personId/device/seenAt/presence', () => {
 		const state = core.renderRoom(twoSlotRoom(), 5000, null)
-		const m = state.members.find((x) => x.id === 'p1.d1')
+		const m = state.members.find((x: { id: string }) => x.id === 'p1.d1')
 		expect(m.personId).toBe('p1')
 		expect(m.device).toBe('desktop')
 		expect(m.seenAt).toBe(1000)
