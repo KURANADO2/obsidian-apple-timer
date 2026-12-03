@@ -138,35 +138,46 @@ export class PresenceClient {
 		const postUrl = `${base}/apple-presence/v1/presence`
 		const getUrl = `${base}/apple-presence/v1/room?me=${encodeURIComponent(this.deps.personId)}`
 
+		// the request phase is fully guarded: an exception from any injected
+		// callback (onRoom → UI render, getConfig, …) must degrade to a failed
+		// tick, never to a silently dead polling loop
 		let ok = true
-		if (cfg.broadcastMyPresence) {
-			const message = buildPresenceMessage({
-				personId: this.deps.personId,
-				deviceSuffix: this.deps.deviceSuffix,
-				device: this.deps.device,
-				name: cfg.name,
-				snapshot: this.deps.getSnapshot(),
-				nowMs: this.deps.clock.now(),
-				today: this.deps.getToday(),
-				shareTitleWith: cfg.shareTitleWith,
-			})
-			const result = await this.withTimeout(this.deps.http.post(postUrl, cfg.roomToken, JSON.stringify(message)))
-			if (result.status !== 200) ok = false
-		}
+		try {
+			if (cfg.broadcastMyPresence) {
+				const message = buildPresenceMessage({
+					personId: this.deps.personId,
+					deviceSuffix: this.deps.deviceSuffix,
+					device: this.deps.device,
+					name: cfg.name,
+					snapshot: this.deps.getSnapshot(),
+					nowMs: this.deps.clock.now(),
+					today: this.deps.getToday(),
+					shareTitleWith: cfg.shareTitleWith,
+				})
+				const result = await this.withTimeout(this.deps.http.post(postUrl, cfg.roomToken, JSON.stringify(message)))
+				if (result.status !== 200) ok = false
+			}
 
-		if (ok && cfg.watchPeers) {
-			const result = await this.withTimeout(this.deps.http.get(getUrl, cfg.roomToken))
-			if (result.status !== 200) {
-				ok = false
-			} else {
-				const room = parseRoomState(result.body)
-				if (room === null) {
-					// a 200 we cannot parse = relay misbehaving → treat as failure
+			// watch is independent of broadcast (design §8.4/§10): a failing POST
+			// must not suppress the GET, or asymmetric failures would blind the
+			// panel while the connection dot alone complains
+			if (cfg.watchPeers) {
+				const result = await this.withTimeout(this.deps.http.get(getUrl, cfg.roomToken))
+				if (result.status !== 200) {
 					ok = false
-				} else if (this.isCurrent(seqLocal)) {
-					this.deps.onRoom(room)
+				} else {
+					const room = parseRoomState(result.body)
+					if (room === null) {
+						// a 200 we cannot parse = relay misbehaving → treat as failure
+						ok = false
+					} else if (this.isCurrent(seqLocal)) {
+						this.deps.onRoom(room)
+					}
 				}
 			}
+		} catch (e) {
+			console.warn('Apple Timer: presence tick error', e)
+			ok = false
 		}
 
 		// superseded or stopped ticks leave bookkeeping and scheduling to their successor

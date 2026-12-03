@@ -178,16 +178,10 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 		// two-level presence identity (design §9.2): the person lives in data.json
 		// (syncs with the vault to the same person's other devices), the device
-		// suffix lives in localStorage (outside the vault, never synced)
-		if (typeof this.data.presenceId !== 'string' || this.data.presenceId === '') {
-			this.data.presenceId = newRandomId()
-			try {
-				await this.saveData(this.data)
-			} catch (e) {
-				console.warn('Apple Timer: could not persist presence identity', e)
-			}
-		}
-		this.personId = this.data.presenceId
+		// suffix lives in localStorage (outside the vault, never synced).
+		// personId itself is generated lazily on first enable (spec §10) — see
+		// ensurePersonId(); a vault that already has one reuses it forever.
+		this.personId = typeof this.data.presenceId === 'string' ? this.data.presenceId : ''
 		this.deviceSuffix = ensureDeviceSuffix(localStorageStore(), DEVICE_SUFFIX_KEY, () => randomHex(8))
 		this.deviceKind = Platform.isIosApp ? 'ios' : Platform.isAndroidApp ? 'android' : 'desktop'
 
@@ -369,6 +363,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 	private startPresence(): void {
 		if (!this.settings.enablePresence) return
+		this.ensurePersonId()
 		this.presence = new PresenceClient({
 			http: obsidianPresenceHttp(),
 			clock: {
@@ -416,6 +411,16 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		return this.settings.presenceName.trim() || this.settings.author.trim() || 'Anonymous'
 	}
 
+	/** spec §10: personId is generated on first enable, then permanent and vault-synced */
+	private ensurePersonId(): void {
+		if (this.personId !== '') return
+		this.personId = newRandomId()
+		this.data.presenceId = this.personId
+		this.saveData(this.data).catch((e) => {
+			console.warn('Apple Timer: could not persist presence identity', e)
+		})
+	}
+
 	/** null = the section is not rendered at all (zero UI trace, design §9.5.1) */
 	private getPresencePanelState(): PresencePanelState | null {
 		if (!this.settings.enablePresence || !this.settings.watchPeers) return null
@@ -437,6 +442,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 	async copyPairingString(): Promise<string | null> {
 		if (this.settings.relayUrl.trim() === '' || this.settings.roomToken.trim() === '') return null
+		this.ensurePersonId()
 		const pairing = formatPairingString({
 			url: this.settings.relayUrl,
 			token: this.settings.roomToken,

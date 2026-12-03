@@ -302,6 +302,51 @@ describe('sequence guard (Review Focus 2)', () => {
 		pending[0].resolve({ status: 200, body: JSON.stringify(ROOM_A) })
 		await flush() // tick 1 completes late: superseded → dropped entirely
 		expect(h.rooms).toEqual([ROOM_B])
+
+		// RF2 pin: the dropped late response must not touch backoff bookkeeping
+		// or schedule anything — the connection state and tick cadence are untouched
+		const connsAfterLate = [...h.conns]
+		const getsAfterLate = h.http.gets().length
+		h.clock.advance(1000)
+		await flush()
+		expect(h.conns).toEqual(connsAfterLate)
+		expect(h.http.gets()).toHaveLength(getsAfterLate)
+	})
+})
+
+describe('loop survival', () => {
+	test('an exception from an injected callback counts as a tick failure — the loop lives on', async () => {
+		let boom = true
+		const h = makeHarness({}, {
+			onRoom: (room) => {
+				if (boom) {
+					boom = false
+					throw new Error('render exploded')
+				}
+				h.rooms.push(room)
+			},
+		})
+		h.client.start()
+		h.clock.advance(0); await flush()
+		// the throwing tick is a failure (backoff), not a silent death
+		expect(h.conns[h.conns.length - 1]).toBe('retrying')
+		expect(h.rooms).toEqual([])
+
+		h.clock.advance(3000); await flush() // next tick ran → loop survived
+		expect(h.rooms).toEqual([ROOM_A])
+		expect(h.conns[h.conns.length - 1]).toBe('ok')
+	})
+})
+
+describe('switch independence', () => {
+	test('a failed POST must not suppress the GET (watch works while broadcast fails)', async () => {
+		const h = makeHarness()
+		h.http.postImpl = () => ({ status: 0, body: '' })
+		h.client.start()
+		h.clock.advance(0); await flush()
+		expect(h.http.gets()).toHaveLength(1) // GET attempted despite the POST failure
+		expect(h.rooms).toEqual([ROOM_A]) // and the room still reaches the store
+		expect(h.conns[h.conns.length - 1]).toBe('retrying') // tick as a whole still failed → backoff
 	})
 })
 

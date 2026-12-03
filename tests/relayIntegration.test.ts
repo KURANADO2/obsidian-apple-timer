@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { connect } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
@@ -146,6 +147,23 @@ describe('private filtering by ?me=', () => {
 })
 
 describe('request boundaries', () => {
+	test('a raw malformed request line (unauthenticated) must not kill the relay', async () => {
+		// absolute-form request target with an invalid IPv6 literal makes
+		// `new URL(req.url)` throw — the handler used to die with the process
+		const port = Number(new URL(base).port)
+		const raw = 'GET http://[invalid HTTP/1.1\r\nHost: x\r\n\r\n'
+		await new Promise<void>((resolve) => {
+			const sock = connect(port, '127.0.0.1', () => {
+				sock.write(raw)
+			})
+			sock.on('close', () => resolve())
+			sock.on('error', () => resolve())
+			setTimeout(resolve, 500)
+		})
+		// relay must still serve authenticated traffic afterwards
+		const res = await fetch(`${base}/apple-presence/v1/room`, { headers: authHeaders() })
+		expect(res.status).toBe(200)
+	})
 	test('body over 64KB → 413', async () => {
 		const huge = validMessage({ id: 'big.dev1', personId: 'big', name: 'n'.repeat(70000) })
 		const body = JSON.stringify(huge)

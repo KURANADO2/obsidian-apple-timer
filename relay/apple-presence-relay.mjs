@@ -82,7 +82,17 @@ function sendJson(res, status, obj) {
 }
 
 const server = http.createServer((req, res) => {
-	const url = new URL(req.url ?? '/', 'http://relay.local')
+	let url
+	try {
+		url = new URL(req.url ?? '/', 'http://relay.local')
+	} catch {
+		// a malformed request target (e.g. absolute-form with a broken IPv6
+		// literal) must not take the process down: same silence as everything
+		// else unauthorized, and the relay keeps serving the room
+		if (LOG) console.log(`${new Date().toISOString()} ${req.method} <unparseable-target> 404`)
+		deny(res)
+		return
+	}
 	const log = (status) => {
 		if (LOG) console.log(`${new Date().toISOString()} ${req.method} ${url.pathname} ${status}`)
 	}
