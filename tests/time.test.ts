@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { dayKey, formatClock, formatDateTime } from '../src/format/time'
+import { dayKey, formatClock, formatDateTime, formatDateTimeOffset, parseDateTime } from '../src/format/time'
 
 describe('formatDateTime', () => {
 	test('formats local YYYY-MM-DD HH:mm', () => {
@@ -40,5 +40,33 @@ describe('dayKey', () => {
 
 	test('late night stays on the same local day', () => {
 		expect(dayKey(new Date(2026, 11, 31, 23, 59).getTime())).toBe('2026-12-31')
+	})
+})
+
+describe('timezone-aware record timestamps', () => {
+	// = 北京 11:36；epoch 断言与时区无关
+	const INSTANT = Date.UTC(2026, 11, 9, 3, 36, 0)
+
+	test('parses ISO-T with seconds and offset into the exact instant', () => {
+		expect(parseDateTime('2026-12-09T11:36:00+08:00')).toBe(INSTANT)
+		expect(parseDateTime('2026-12-09T03:36:00Z')).toBe(INSTANT)
+		expect(parseDateTime('2026-12-09T03:36:00+00:00')).toBe(INSTANT)
+	})
+
+	test('format then parse round-trips the same instant in local wall clock', () => {
+		const local = new Date(2026, 11, 9, 11, 36, 7).getTime()
+		expect(parseDateTime(formatDateTimeOffset(local))).toBe(local)
+		expect(formatDateTimeOffset(local)).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/)
+	})
+
+	test('rejects the dataview-unparsed shapes (spec §3.1 pitfall list)', () => {
+		expect(parseDateTime('2026-12-09T11:36+08:00')).toBeNull()
+		expect(parseDateTime('2026-12-09 11:36:00 +08:00')).toBeNull()
+		expect(parseDateTime('2026-12-09 11:36:00+08:00')).toBeNull()
+	})
+
+	test('legacy space/T forms without offset still parse as local time', () => {
+		expect(parseDateTime('2026-12-09 11:36')).toBe(new Date(2026, 11, 9, 11, 36).getTime())
+		expect(parseDateTime('2026-12-09T11:36')).toBe(new Date(2026, 11, 9, 11, 36).getTime())
 	})
 })
