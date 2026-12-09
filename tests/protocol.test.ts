@@ -306,6 +306,18 @@ describe('mergeMemberRoster', () => {
 			])
 		).toEqual([{ personId: 'p1', name: 'A' }])
 	})
+
+	test('my own personId never appears in the roster, even if registered (self-paste residue)', () => {
+		const known = { me1: 'Myself', p2: 'Bob' }
+		const discovered = [
+			{ personId: 'me1', name: 'Myself' },
+			{ personId: 'p3', name: 'Cara' },
+		]
+		expect(mergeMemberRoster(known, discovered, 'me1')).toEqual([
+			{ personId: 'p2', name: 'Bob' },
+			{ personId: 'p3', name: 'Cara' },
+		])
+	})
 })
 
 describe('ensureDeviceSuffix', () => {
