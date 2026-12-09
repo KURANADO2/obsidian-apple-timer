@@ -7,15 +7,19 @@ import { mergeByPerson, upsertSlots, type PresencePanelState, type SlotEntry } f
 import {
 	DEVICE_SUFFIX_KEY,
 	REQUEST_TIMEOUT_MS,
+	WINDOW_MS,
 	ensureDeviceSuffix,
 	formatPairingString,
 	mergeMemberRoster,
 	parsePairingString,
 	parseRoomState,
+	recordToWire,
+	slotAgeMs,
 	type ConnectionState,
 	type DeviceKind,
 	type KeyValueStore,
 } from './presence/protocol'
+import { planCopies, pruneCopiedKeys } from './presence/peerCopy'
 import { parseRecordLines } from './records/format'
 import { todayStats as computeTodayStats } from './records/stats'
 import { obsidianVaultIO, RecordStore } from './records/store'
@@ -45,6 +49,8 @@ interface PluginData {
 	snapshot?: TimerSnapshot | null
 	/** person-level presence identity (design §9.2) — generated once, syncs with the vault */
 	presenceId?: string
+	/** dedup keys of peer records already copied into my log (design §5.4.3) */
+	copiedRecordKeys?: string[]
 }
 
 /** pure mapping — engine config derives from user settings */
@@ -167,6 +173,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	private personId = ''
 	private deviceSuffix = ''
 	private deviceKind: DeviceKind = 'desktop'
+	/** dedup keys for peer-copied records, persisted in data.json (design §5.4.3) */
+	private copiedKeys: string[] = []
 
 	async onload(): Promise<void> {
 		this.data = ((await this.loadData()) ?? {}) as PluginData
@@ -184,6 +192,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		// personId itself is generated lazily on first enable (spec §10) — see
 		// ensurePersonId(); a vault that already has one reuses it forever.
 		this.personId = typeof this.data.presenceId === 'string' ? this.data.presenceId : ''
+		this.copiedKeys = Array.isArray(this.data.copiedRecordKeys)
+			? this.data.copiedRecordKeys.filter((k): k is string => typeof k === 'string')
+			: []
 		this.deviceSuffix = ensureDeviceSuffix(localStorageStore(), DEVICE_SUFFIX_KEY, () => randomHex(8))
 		this.deviceKind = Platform.isIosApp ? 'ios' : Platform.isAndroidApp ? 'android' : 'desktop'
 
@@ -383,6 +394,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				watchPeers: this.settings.watchPeers,
 				pollIntervalMs: this.settings.pollIntervalSec * 1000,
 				shareTitleWith: this.settings.shareTitleWith,
+				shareRecordsWith: this.settings.shareRecordsWith,
 			}),
 			personId: this.personId,
 			deviceSuffix: this.deviceSuffix,
@@ -393,6 +405,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 					if (member.personId === this.personId) continue
 					this.presenceDiscovered.set(member.personId, member.presence.name)
 				}
+				void this.copyPeerRecords(Date.now())
 				this.refreshUI()
 			},
 			onConnection: (state) => {
@@ -406,6 +419,46 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	private stopPresence(): void {
 		this.presence?.stop()
 		this.presence = null
+	}
+
+	/**
+	 * design §5.4: copy settled records observed in the room into my log file.
+	 * Gates live in planCopies (opt-in, slot age, dedup); this glue adds the
+	 * logging gate, the write, and dedup-key persistence.
+	 */
+	private async copyPeerRecords(now: number): Promise<void> {
+		if (!this.settings.enableLogging) return
+		const candidates = this.presenceSlots
+			.filter((slot) => slot.personId !== this.personId && (slot.recs?.length ?? 0) > 0)
+			.map((slot) => ({
+				personId: slot.personId,
+				name: slot.name,
+				ageMs: slotAgeMs(slot.seenAt, slot.relayNow, slot.localArrivalMs, now),
+				recs: slot.recs ?? [],
+			}))
+		if (candidates.length === 0) return
+		const plan = planCopies({
+			candidates,
+			copyPeerLogFrom: this.settings.copyPeerLogFrom,
+			loggingEnabled: true,
+			windowMs: WINDOW_MS,
+			copiedKeys: this.copiedKeys,
+		})
+		if (plan.records.length === 0) return
+		for (const record of plan.records) {
+			try {
+				await this.store.write(record)
+			} catch (e) {
+				new Notice(`Apple Timer: failed to save peer record — ${errMsg(e)}`)
+			}
+		}
+		this.copiedKeys = pruneCopiedKeys([...this.copiedKeys, ...plan.newKeys], now)
+		this.data.copiedRecordKeys = this.copiedKeys
+		try {
+			await this.saveData(this.data)
+		} catch (e) {
+			console.warn('Apple Timer: could not persist copied-record keys', e)
+		}
 	}
 
 	/** display name resolution chain (design §10): presenceName → author → Anonymous */
@@ -573,6 +626,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			case 'focus-abandoned': {
 				const record = event.record
 				if (record) {
+					// share with opted-in peers regardless of local write success
+					// (design §5.2.1); logging off means no record to share (§5.4.5)
+					if (s.enableLogging) this.presence?.noteSettledRecord(recordToWire(record))
 					try {
 						await this.store.write(record)
 					} catch (e) {
@@ -594,6 +650,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			}
 			case 'break-completed': {
 				if (event.record) {
+					if (s.enableLogging) this.presence?.noteSettledRecord(recordToWire(event.record))
 					try {
 						await this.store.write(event.record)
 					} catch (e) {
