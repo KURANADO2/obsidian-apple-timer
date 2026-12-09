@@ -19,7 +19,7 @@ import {
 	type DeviceKind,
 	type KeyValueStore,
 } from './presence/protocol'
-import { planCopies, pruneCopiedKeys } from './presence/peerCopy'
+import { executePlan, planCopies, pruneCopiedKeys } from './presence/peerCopy'
 import { parseRecordLines } from './records/format'
 import { todayStats as computeTodayStats } from './records/stats'
 import { obsidianVaultIO, RecordStore } from './records/store'
@@ -445,14 +445,19 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			copiedKeys: this.copiedKeys,
 		})
 		if (plan.records.length === 0) return
-		for (const record of plan.records) {
-			try {
-				await this.store.write(record)
-			} catch (e) {
-				new Notice(`Apple Timer: failed to save peer record — ${errMsg(e)}`)
+		// keys are claimed synchronously inside executePlan (review fix: no
+		// duplicate rows from overlapping polls, failed writes release their key)
+		await executePlan(
+			plan,
+			{ get: () => this.copiedKeys, set: (v) => void (this.copiedKeys = v) },
+			{
+				write: (record) => this.store.write(record),
+				onWriteFail: (_record, e) => {
+					new Notice(`Apple Timer: failed to save peer record — ${errMsg(e)}`)
+				},
 			}
-		}
-		this.copiedKeys = pruneCopiedKeys([...this.copiedKeys, ...plan.newKeys], now)
+		)
+		this.copiedKeys = pruneCopiedKeys(this.copiedKeys, now)
 		this.data.copiedRecordKeys = this.copiedKeys
 		try {
 			await this.saveData(this.data)

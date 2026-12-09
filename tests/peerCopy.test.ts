@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { WINDOW_MS } from '../src/presence/protocol'
 import type { SettledRecordWire } from '../src/presence/protocol'
-import { copyKey, planCopies, pruneCopiedKeys, type CopyCandidate, type CopyPlanInput } from '../src/presence/peerCopy'
+import { copyKey, executePlan, planCopies, pruneCopiedKeys, type CopyCandidate, type CopyPlanInput } from '../src/presence/peerCopy'
 
 function wire(over: Partial<SettledRecordWire> = {}): SettledRecordWire {
 	return { startMs: 1000, endMs: 2000, durMin: 25, status: 'done', kind: 'focus', ...over }
@@ -86,6 +86,59 @@ describe('planCopies sanitization (design §5.4.7)', () => {
 	test('hostile title is sanitized and flattened to one line', () => {
 		const plan = planCopies(input({ candidates: [cand({ recs: [wire({ title: 'a::b (c)\nd' })] })] }))
 		expect(plan.records[0].title).toBe('a: b （c） d')
+	})
+})
+
+describe('executeCopyPlan key timing (design §5.4.3, review fix)', () => {
+	function keysBox(initial: string[] = []) {
+		const box: { v: string[]; get(): string[]; set(v: string[]): void } = {
+			v: initial,
+			get() {
+				return box.v
+			},
+			set(v) {
+				box.v = v
+			},
+		}
+		return box
+	}
+
+	test('keys are claimed synchronously before any write resolves — an overlapping re-plan sees them', async () => {
+		const plan = planCopies(input())
+		const box = keysBox()
+		let releaseWrite!: () => void
+		const writeGate = new Promise<void>((r) => {
+			releaseWrite = r
+		})
+		const writes: string[] = []
+		const running = executePlan(plan, box, {
+			write: async (r) => {
+				writes.push(String(r.startMs))
+				await writeGate
+			},
+			onWriteFail: () => {},
+		})
+		// while the first write is still in flight, a second planCopies over the
+		// SAME candidate must see the claimed keys and produce nothing
+		expect(planCopies(input({ copiedKeys: box.get() })).records).toEqual([])
+		releaseWrite()
+		await running
+		expect(writes).toEqual(['1000'])
+		expect(box.v).toEqual([copyKey('p1', 1000, 'focus')])
+	})
+
+	test('a failed write releases its key so the record can retry within the window', async () => {
+		const plan = planCopies(input())
+		const box = keysBox()
+		await executePlan(plan, box, {
+			write: async () => {
+				throw new Error('vault locked')
+			},
+			onWriteFail: () => {},
+		})
+		expect(box.v).toEqual([])
+		// the record is plannable again (window permitting)
+		expect(planCopies(input({ copiedKeys: box.get() })).records).toHaveLength(1)
 	})
 })
 

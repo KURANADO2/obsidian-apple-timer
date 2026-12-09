@@ -175,7 +175,17 @@ export function buildPresenceMessage(input: {
 				if (title !== '') entry.title = truncateText(title, PRIVATE_TEXT_MAX)
 				if (task !== '') entry.task = truncateText(task, PRIVATE_TEXT_MAX)
 			}
-			if (shareRecordsWith[peerId] && recs.length > 0) entry.recs = recs
+			if (shareRecordsWith[peerId] && recs.length > 0) {
+				// title inside a record is title-sharing, not record-sharing:
+				// strip it unless this recipient is also opted into shareTitleWith
+				// (intersection rule, design §5.1)
+				entry.recs = shareTitleWith[peerId]
+					? recs
+					: recs.map((r) => {
+							const { title: _title, ...rest } = r
+							return rest
+						})
+			}
 			// an entry with nothing in it never goes on the wire (pre-existing
 			// contract: empty title/anchor + no recs → no private entry at all)
 			if (Object.keys(entry).length > 0) priv[peerId] = entry

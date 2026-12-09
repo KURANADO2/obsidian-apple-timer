@@ -72,7 +72,7 @@ Break rows start with 🍏 and carry `(kind:: break)`; every row writes `kind`, 
 | `status` | `done` or `abandoned` |
 | `interruptions` | only when > 0 |
 | `anchor` | wikilink to the anchored note, `#^apple-…` block for task-level anchors (named `anchor` because dataview reserves `task` on list items); rows copied from peers never carry an anchor |
-| `author` | only when set in Settings; rows copied from peers carry the peer's author, and the panel's today summary counts only rows with your own author (or no author at all) |
+| `author` | only when set in Settings; rows copied from peers carry the peer's author, and the panel's today summary counts only rows with your own author (or no author at all). Exception under the room trust model: a peer whose author name equals yours has their copied rows counted as yours |
 
 **Task child line** (written under the anchored task on completion, tab-indented, never on abandoned sessions; can be disabled):
 
@@ -159,6 +159,7 @@ See when the people you focus with are focusing — live phase, countdown and to
 - Today's panel counter is seeded from the log file at startup and day-change; records added by other machines mid-day appear after reload
 - Presence on mobile: being seen works only while Obsidian is in the foreground — iOS/Android suspend background JS, so peers see you go stale ~15 s after you leave the app
 - Presence rooms have no per-person credentials: anyone holding the room token can read titles shared with any member — use rooms only with people you trust
+- Two devices with the same vault open at once may copy a peer record twice within the sync-skew window (dedup keys travel in `data.json`, but a running instance does not hot-reload keys written by the other device) — accepted limitation
 
 ## Development
 

@@ -372,6 +372,19 @@ describe('settled record channel (design §5.1)', () => {
 		expect(buildPresenceMessage(baseInput({ settled: [wire()] })).private).toBeUndefined()
 	})
 
+	test('rec titles go only to recipients also opted into title sharing (intersection rule, design §5.1)', () => {
+		const titled = wire({ title: 'secret project' })
+		const msg = buildPresenceMessage(
+			baseInput({
+				shareTitleWith: { b: true },
+				shareRecordsWith: { a: true, b: true },
+				settled: [titled],
+			})
+		)
+		expect(msg.private?.a?.recs).toEqual([{ startMs: 1000, endMs: 2000, durMin: 25, status: 'done', kind: 'focus' }])
+		expect(msg.private?.b?.recs).toEqual([titled])
+	})
+
 	test('recordToWire maps the engine record and drops empty optionals', () => {
 		const bare: SessionRecord = {
 			kind: 'focus', title: '', startMs: 1, endMs: 2, durationMinutes: 25,

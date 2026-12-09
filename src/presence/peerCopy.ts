@@ -77,6 +77,31 @@ export function planCopies(input: CopyPlanInput): CopyPlan {
 	return plan
 }
 
+export interface CopyExecutor {
+	write(r: SessionRecord): Promise<void>
+	onWriteFail(r: SessionRecord, e: unknown): void
+}
+
+/**
+ * Write a copy plan's records and maintain the dedup-key set (design §5.4.3,
+ * review fix): keys are claimed SYNCHRONOUSLY before the first await, so an
+ * overlapping re-plan (next room poll) can never duplicate a row; a failed
+ * write releases its key so the record stays retryable while it rides the wire.
+ */
+export async function executePlan(plan: CopyPlan, keys: { get(): string[]; set(v: string[]): void }, exec: CopyExecutor): Promise<void> {
+	keys.set([...keys.get(), ...plan.newKeys])
+	for (let i = 0; i < plan.records.length; i++) {
+		const record = plan.records[i]
+		try {
+			await exec.write(record)
+		} catch (e) {
+			exec.onWriteFail(record, e)
+			const failed = plan.newKeys[i]
+			keys.set(keys.get().filter((k) => k !== failed))
+		}
+	}
+}
+
 /**
  * bound the persisted key set: drop keys whose embedded startMs is older than
  * maxAgeMs, then keep at most `max` newest (design §5.4.3)
