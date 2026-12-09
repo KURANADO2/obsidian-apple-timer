@@ -401,13 +401,17 @@ export function parsePairingString(s: string): PairingPayload | null {
  */
 export function mergeMemberRoster(
 	knownContacts: Record<string, string>,
-	discovered: Array<{ personId: string; name: string }>
+	discovered: Array<{ personId: string; name: string }>,
+	myPersonId = ''
 ): Array<{ personId: string; name: string }> {
 	const byId = new Map<string, string>()
 	for (const d of discovered) {
+		// myself is never my own contact (self-pasted pairing strings, 2026-12-09)
+		if (myPersonId !== '' && d.personId === myPersonId) continue
 		if (!byId.has(d.personId)) byId.set(d.personId, d.name)
 	}
 	for (const [personId, name] of Object.entries(knownContacts)) {
+		if (myPersonId !== '' && personId === myPersonId) continue
 		byId.set(personId, name)
 	}
 	return [...byId.entries()]

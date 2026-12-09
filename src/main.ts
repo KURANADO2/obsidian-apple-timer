@@ -498,7 +498,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 	getPresenceMembers(): Array<{ personId: string; name: string }> {
 		const discovered = [...this.presenceDiscovered.entries()].map(([personId, name]) => ({ personId, name }))
-		return mergeMemberRoster(this.settings.knownContacts, discovered)
+		return mergeMemberRoster(this.settings.knownContacts, discovered, this.personId)
 	}
 
 	async copyPairingString(): Promise<string | null> {
@@ -532,6 +532,12 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		const payload = parsePairingString(text.trim())
 		if (payload === null) {
 			new Notice('Invalid pairing string')
+			return
+		}
+		// pasting my own pairing string would register myself as my own contact
+		// and put a phantom row in the member list (2026-12-09) — refuse it
+		if (payload.personId === this.personId) {
+			new Notice('This is your own pairing string — send it to your peer instead')
 			return
 		}
 		const currentDiffers =
