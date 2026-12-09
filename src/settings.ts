@@ -5,7 +5,7 @@ import {
 	listAudioFiles,
 	requestSystemNotificationPermission,
 } from './sound/sound'
-import { REPEAT_MAX, REPEAT_MIN, clampRepeat } from './sound/schedule'
+import { GAP_MAX_SEC, GAP_MIN_SEC, REPEAT_MAX, REPEAT_MIN, clampGap, clampRepeat } from './sound/schedule'
 
 export { AUDIO_EXTENSIONS, listAudioFiles }
 
@@ -59,6 +59,8 @@ export interface Settings {
 	volume: number
 	/** alert sound repeat count, 1–5 (spec 2026-12-09) */
 	soundRepeat: number
+	/** silence between repeat plays, in seconds, 0.2–2 */
+	soundGapSec: number
 	notifyBreakEnd: boolean
 	systemNotification: boolean
 	// Appearance / multi-user reserve
@@ -99,6 +101,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	sound: 'chime',
 	volume: 70,
 	soundRepeat: 1,
+	soundGapSec: 0.5,
 	notifyBreakEnd: true,
 	systemNotification: false,
 	showStatusBar: true,
@@ -384,6 +387,20 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 					.setDynamicTooltip()
 					.onChange(async (value) => {
 						this.s.soundRepeat = value
+						await this.save()
+					})
+			)
+
+		new Setting(containerEl)
+			.setName('Repeat gap')
+			.setDesc('Silence between repeat plays, in seconds')
+			.addSlider((slider) =>
+				slider
+					.setLimits(GAP_MIN_SEC, GAP_MAX_SEC, 0.1)
+					.setValue(clampGap(this.s.soundGapSec))
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.s.soundGapSec = value
 						await this.save()
 					})
 			)

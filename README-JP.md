@@ -117,7 +117,8 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Sound | Enable sound | オン |
 | Sound | Alert sound | Chime（内蔵 5 種類 + Vault のオーディオファイル） |
 | Sound | Volume | 70% |
-| Sound | Repeat | 1 (alert plays 1–5 times, 0.5s gap) |
+| Sound | Repeat | 1 (alert plays 1–5 times) |
+| Sound | Repeat gap | 0.5s (0.2–2s of silence between plays) |
 | Sound | Also alert on break end | オン |
 | Sound | System notification | オフ（デスクトップのみ。有効化時に許可を求めます） |
 | Appearance | Show status bar timer | オン |

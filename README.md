@@ -117,7 +117,8 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Sound | Enable sound | on |
 | Sound | Alert sound | Chime (5 built-in + vault audio files) |
 | Sound | Volume | 70% |
-| Sound | Repeat | 1 (alert plays 1–5 times, 0.5s gap) |
+| Sound | Repeat | 1 (alert plays 1–5 times) |
+| Sound | Repeat gap | 0.5s (0.2–2s of silence between plays) |
 | Sound | Also alert on break end | on |
 | Sound | System notification | off (desktop only; asks for permission when enabled) |
 | Appearance | Show status bar timer | on |

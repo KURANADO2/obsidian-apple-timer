@@ -7,7 +7,7 @@ test('defaults match spec section 9', () => {
 		autoStartBreak: false, autoStartFocus: false,
 		enableLogging: true, recordFolder: 'Apple', rotation: 'monthly',
 		writeTaskChildLine: true, autoBlockId: true,
-		enableSound: true, sound: 'chime', volume: 70, soundRepeat: 1, notifyBreakEnd: true, systemNotification: false,
+		enableSound: true, sound: 'chime', volume: 70, soundRepeat: 1, soundGapSec: 0.5, notifyBreakEnd: true, systemNotification: false,
 		showStatusBar: true, author: '',
 		secondsMode: false,
 	})

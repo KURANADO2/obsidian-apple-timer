@@ -1,6 +1,6 @@
 import type { App, TFile, Vault } from 'obsidian'
 import type { Settings } from '../settings'
-import { REPEAT_GAP_SEC, clampRepeat, maxToneEnd, repeatOffsets } from './schedule'
+import { DEFAULT_GAP_SEC, clampGap, clampRepeat, maxToneEnd, repeatOffsets } from './schedule'
 
 export type BuiltinSoundId = 'chime' | 'bell' | 'marimba' | 'digital' | 'soft'
 
@@ -84,13 +84,13 @@ export class SoundPlayer {
 		if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined)
 	}
 
-	async playBuiltin(id: BuiltinSoundId, volumePct: number, repeat = 1): Promise<void> {
+	async playBuiltin(id: BuiltinSoundId, volumePct: number, repeat = 1, gapSec = DEFAULT_GAP_SEC): Promise<void> {
 		try {
 			const ctx = await this.readyContext()
 			if (!ctx) return
 			// all rounds pre-scheduled on the AudioContext clock (spec 2026-12-09 §6)
 			const duration = maxToneEnd(RECIPES[id])
-			const offsets = repeatOffsets(duration, REPEAT_GAP_SEC, repeat)
+			const offsets = repeatOffsets(duration, gapSec, repeat)
 			this.cancelPrevious()
 			const master = ctx.createGain()
 			master.gain.value = clampVolume(volumePct)
@@ -107,14 +107,14 @@ export class SoundPlayer {
 		}
 	}
 
-	async playFile(path: string, volumePct: number, repeat = 1): Promise<void> {
+	async playFile(path: string, volumePct: number, repeat = 1, gapSec = DEFAULT_GAP_SEC): Promise<void> {
 		try {
 			const ctx = await this.readyContext()
 			if (!ctx) return
 			const data = await this.app.vault.adapter.readBinary(path)
 			const audio = await ctx.decodeAudioData(data)
 			// rounds spaced by the decoded duration so long files never overlap
-			const offsets = repeatOffsets(audio.duration, REPEAT_GAP_SEC, repeat)
+			const offsets = repeatOffsets(audio.duration, gapSec, repeat)
 			this.cancelPrevious()
 			const gain = ctx.createGain()
 			gain.gain.value = clampVolume(volumePct)
@@ -150,10 +150,11 @@ export class SoundPlayer {
 
 	private async playSelected(s: Settings): Promise<void> {
 		const repeat = clampRepeat(s.soundRepeat)
+		const gap = clampGap(s.soundGapSec)
 		if (isBuiltinSoundId(s.sound)) {
-			await this.playBuiltin(s.sound, s.volume, repeat)
+			await this.playBuiltin(s.sound, s.volume, repeat, gap)
 		} else {
-			await this.playFile(s.sound, s.volume, repeat)
+			await this.playFile(s.sound, s.volume, repeat, gap)
 		}
 	}
 

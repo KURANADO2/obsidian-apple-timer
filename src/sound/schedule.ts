@@ -6,12 +6,20 @@
 
 export const REPEAT_MIN = 1
 export const REPEAT_MAX = 5
-export const REPEAT_GAP_SEC = 0.5
+export const GAP_MIN_SEC = 0.2
+export const GAP_MAX_SEC = 2
+export const DEFAULT_GAP_SEC = 0.5
 
 /** sanitize the persisted repeat count: legacy data may miss the field entirely */
 export function clampRepeat(n: number): number {
 	if (!Number.isFinite(n)) return REPEAT_MIN
 	return Math.min(REPEAT_MAX, Math.max(REPEAT_MIN, Math.round(n)))
+}
+
+/** sanitize the persisted gap (seconds): legacy data may miss the field entirely */
+export function clampGap(n: number): number {
+	if (!Number.isFinite(n)) return DEFAULT_GAP_SEC
+	return Math.min(GAP_MAX_SEC, Math.max(GAP_MIN_SEC, n))
 }
 
 /** end time of the longest tone in a recipe: max(start + attack + decay) */
