@@ -175,6 +175,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		// roster/opt-in writes never pollute the defaults (tests/presenceSettings.test.ts)
 		this.settings.shareTitleWith = { ...this.settings.shareTitleWith }
 		this.settings.knownContacts = { ...this.settings.knownContacts }
+		this.settings.shareRecordsWith = { ...this.settings.shareRecordsWith }
+		this.settings.copyPeerLogFrom = { ...this.settings.copyPeerLogFrom }
 
 		// two-level presence identity (design §9.2): the person lives in data.json
 		// (syncs with the vault to the same person's other devices), the device

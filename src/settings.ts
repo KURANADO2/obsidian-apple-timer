@@ -71,6 +71,10 @@ export interface Settings {
 	pollIntervalSec: number
 	/** {personId: true} — per-pair opt-in for sharing title/task */
 	shareTitleWith: Record<string, boolean>
+	/** {personId: true} — per-pair opt-in for sharing settled records (design §5.1) */
+	shareRecordsWith: Record<string, boolean>
+	/** {personId: true} — per-person opt-in to copy their settled records into my log */
+	copyPeerLogFrom: Record<string, boolean>
 	/** {personId: name} — registered via pairing-string paste */
 	knownContacts: Record<string, string>
 }
@@ -103,6 +107,8 @@ export const DEFAULT_SETTINGS: Settings = {
 	watchPeers: true,
 	pollIntervalSec: 3,
 	shareTitleWith: {},
+	shareRecordsWith: {},
+	copyPeerLogFrom: {},
 	knownContacts: {},
 }
 
@@ -514,6 +520,26 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						.onChange(async (value) => {
 							if (value) this.s.shareTitleWith[member.personId] = true
 							else delete this.s.shareTitleWith[member.personId]
+							await this.save()
+						})
+				)
+				.addToggle((toggle) =>
+					toggle
+						.setTooltip('Share my settled focus/break records with them')
+						.setValue(this.s.shareRecordsWith[member.personId] === true)
+						.onChange(async (value) => {
+							if (value) this.s.shareRecordsWith[member.personId] = true
+							else delete this.s.shareRecordsWith[member.personId]
+							await this.save()
+						})
+				)
+				.addToggle((toggle) =>
+					toggle
+						.setTooltip('Copy their settled records into my log file')
+						.setValue(this.s.copyPeerLogFrom[member.personId] === true)
+						.onChange(async (value) => {
+							if (value) this.s.copyPeerLogFrom[member.personId] = true
+							else delete this.s.copyPeerLogFrom[member.personId]
 							await this.save()
 						})
 				)
