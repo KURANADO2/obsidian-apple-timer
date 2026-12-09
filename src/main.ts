@@ -27,6 +27,7 @@ import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from '
 import { notifySystem, SoundPlayer } from './sound/sound'
 import { TimerEngine } from './timer/engine'
 import { ExpiredSessionModal } from './ui/restartModal'
+import { ConfirmModal } from './ui/confirmModal'
 import { StatusBarDisplay } from './ui/statusBar'
 import { pickTaskAnchorViaModal } from './ui/taskPicker'
 import { activateTimerView, TimerView, VIEW_TYPE } from './ui/timerView'
@@ -558,6 +559,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			new ConfirmModal(
 				this.app,
 				"Replace the current relay URL and room token with this pairing string's?",
+				{ yes: 'Replace', no: 'Keep mine' },
 				() => { void apply(true) },
 				() => { void apply(false) }
 			).open()
@@ -800,39 +802,6 @@ function localStorageStore(): KeyValueStore {
 				memory.set(key, value)
 			},
 		}
-	}
-}
-
-/** yes/no confirmation — pairing-string import asks before overwriting relay config */
-class ConfirmModal extends Modal {
-	constructor(
-		app: App,
-		private text: string,
-		private onYes: () => void,
-		private onNo: () => void
-	) {
-		super(app)
-	}
-
-	onOpen(): void {
-		this.titleEl.setText('Apple Timer')
-		this.contentEl.createEl('p', { text: this.text })
-		const row = this.contentEl.createDiv({ cls: 'at-modal-buttons' })
-		const yes = row.createEl('button', { text: 'Replace' })
-		yes.addClass('mod-cta')
-		yes.addEventListener('click', () => {
-			this.close()
-			this.onYes()
-		})
-		const no = row.createEl('button', { text: 'Keep mine' })
-		no.addEventListener('click', () => {
-			this.close()
-			this.onNo()
-		})
-	}
-
-	onClose(): void {
-		this.contentEl.empty()
 	}
 }
 

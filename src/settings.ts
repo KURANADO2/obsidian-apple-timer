@@ -1,4 +1,6 @@
 import { App, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian'
+import { forgetContact } from './presence/protocol'
+import { ConfirmModal } from './ui/confirmModal'
 import {
 	AUDIO_EXTENSIONS,
 	BUILTIN_SOUNDS,
@@ -584,6 +586,26 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						await this.save()
 					})
 			)
+			// only registered contacts can be forgotten; discovered peers live in
+			// the room, not in settings — uncheck their toggles instead
+			if (this.s.knownContacts[member.personId] !== undefined) {
+				row.addButton((button) =>
+					button
+						.setIcon('x')
+						.setTooltip('Remove this contact and reset all sharing choices with them')
+						.onClick(() => {
+							new ConfirmModal(
+								this.app,
+								`Forget ${label}? They leave your contacts and every sharing choice with them is reset. If they are currently in the room, they reappear as an unchecked peer.`,
+								{ yes: 'Forget', no: 'Keep' },
+								() => {
+									forgetContact(this.s, member.personId)
+									void this.save().then(() => this.display())
+								}
+							).open()
+						})
+				)
+			}
 		}
 
 		const pairingRow = new Setting(containerEl)
