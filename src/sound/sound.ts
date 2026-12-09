@@ -143,6 +143,11 @@ export class SoundPlayer {
 		await this.playSelected(s)
 	}
 
+	/** silence everything immediately, including pre-scheduled future rounds (plugin unload) */
+	stop(): void {
+		this.cancelPrevious()
+	}
+
 	private async playSelected(s: Settings): Promise<void> {
 		const repeat = clampRepeat(s.soundRepeat)
 		if (isBuiltinSoundId(s.sound)) {
