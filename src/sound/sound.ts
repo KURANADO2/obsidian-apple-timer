@@ -1,5 +1,6 @@
 import type { App, TFile, Vault } from 'obsidian'
 import type { Settings } from '../settings'
+import { REPEAT_GAP_SEC, clampRepeat, maxToneEnd, repeatOffsets } from './schedule'
 
 export type BuiltinSoundId = 'chime' | 'bell' | 'marimba' | 'digital' | 'soft'
 
@@ -72,6 +73,7 @@ const RECIPES: Record<BuiltinSoundId, ToneSpec[]> = {
 
 export class SoundPlayer {
 	private ctx: AudioContext | null = null
+	private activeMaster: GainNode | null = null
 
 	constructor(private app: App) {}
 
@@ -82,35 +84,49 @@ export class SoundPlayer {
 		if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined)
 	}
 
-	async playBuiltin(id: BuiltinSoundId, volumePct: number): Promise<void> {
+	async playBuiltin(id: BuiltinSoundId, volumePct: number, repeat = 1): Promise<void> {
 		try {
 			const ctx = await this.readyContext()
 			if (!ctx) return
+			// all rounds pre-scheduled on the AudioContext clock (spec 2026-12-09 §6)
+			const duration = maxToneEnd(RECIPES[id])
+			const offsets = repeatOffsets(duration, REPEAT_GAP_SEC, repeat)
+			this.cancelPrevious()
 			const master = ctx.createGain()
 			master.gain.value = clampVolume(volumePct)
 			master.connect(ctx.destination)
+			this.activeMaster = master
 			const t0 = ctx.currentTime + 0.02
-			for (const spec of RECIPES[id]) {
-				this.scheduleTone(ctx, master, spec, t0)
+			for (const offset of offsets) {
+				for (const spec of RECIPES[id]) {
+					this.scheduleTone(ctx, master, spec, t0 + offset)
+				}
 			}
 		} catch (e) {
 			console.warn('Apple Timer: builtin sound playback failed', id, e)
 		}
 	}
 
-	async playFile(path: string, volumePct: number): Promise<void> {
+	async playFile(path: string, volumePct: number, repeat = 1): Promise<void> {
 		try {
 			const ctx = await this.readyContext()
 			if (!ctx) return
 			const data = await this.app.vault.adapter.readBinary(path)
 			const audio = await ctx.decodeAudioData(data)
-			const source = ctx.createBufferSource()
-			source.buffer = audio
+			// rounds spaced by the decoded duration so long files never overlap
+			const offsets = repeatOffsets(audio.duration, REPEAT_GAP_SEC, repeat)
+			this.cancelPrevious()
 			const gain = ctx.createGain()
 			gain.gain.value = clampVolume(volumePct)
-			source.connect(gain)
 			gain.connect(ctx.destination)
-			source.start()
+			this.activeMaster = gain
+			const t0 = ctx.currentTime + 0.02
+			for (const offset of offsets) {
+				const source = ctx.createBufferSource()
+				source.buffer = audio
+				source.connect(gain)
+				source.start(t0 + offset)
+			}
 		} catch (e) {
 			// deleted file / unsupported codec must never throw to the caller
 			console.warn('Apple Timer: audio file playback failed', path, e)
@@ -128,11 +144,18 @@ export class SoundPlayer {
 	}
 
 	private async playSelected(s: Settings): Promise<void> {
+		const repeat = clampRepeat(s.soundRepeat)
 		if (isBuiltinSoundId(s.sound)) {
-			await this.playBuiltin(s.sound, s.volume)
+			await this.playBuiltin(s.sound, s.volume, repeat)
 		} else {
-			await this.playFile(s.sound, s.volume)
+			await this.playFile(s.sound, s.volume, repeat)
 		}
+	}
+
+	/** disconnect the previous playback's master so overlapping triggers never stack (Review Focus 2) */
+	private cancelPrevious(): void {
+		try { this.activeMaster?.disconnect() } catch { /* already gone */ }
+		this.activeMaster = null
 	}
 
 	private scheduleTone(ctx: AudioContext, dest: AudioNode, spec: ToneSpec, t0: number): void {
