@@ -349,6 +349,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	onunload(): void {
 		this.stopPresence()
 		this.snapshots?.dispose()
+		this.sound.stop()
 	}
 
 	getSettings(): Settings {

@@ -16,7 +16,7 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 - **Full session discipline** — pause/resume, abandon (recorded with actual elapsed minutes), skip break, `Interrupted +1` counter (the running count shows on the button and lands in the record's `interruptions` field), long break every N focus sessions
 - **Task anchors** — right-click any `- [ ]` task line to start an anchored focus session; a `^apple-xxxxxx` block reference is appended (reused on later sessions; older `^pomo-…` references keep working) and a summary child line is written under the task when the session completes. Your task text itself is never modified
 - **Markdown log** — every completed focus session is appended as a dataview-friendly list item in `Apple/YYYY-MM.md` (rotation: none/daily/monthly/yearly); completed breaks are logged too, marked 🍏 instead of 🍎; append-only writes, safe for iCloud/git-synced vaults
-- **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; preview button; optional desktop notification
+- **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; repeat 1–5 times so you don't miss it; preview button; optional desktop notification
 - **Survives restarts** — timer state persists in `data.json`; if a focus session fully elapsed while Obsidian was closed, a dialog asks whether you completed it (nothing is silently dropped or double-recorded)
 - **Mobile-friendly** — no Node-only APIs, `isDesktopOnly: false`; missing APIs (Notification, AudioContext) degrade silently
 - **Presence (opt-in)** — live focus status between people on your own self-hosted relay; off by default, per-pair title sharing, no telemetry ([details below](#presence-opt-in))
@@ -117,6 +117,7 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Sound | Enable sound | on |
 | Sound | Alert sound | Chime (5 built-in + vault audio files) |
 | Sound | Volume | 70% |
+| Sound | Repeat | 1 (alert plays 1–5 times, 1.5s gap) |
 | Sound | Also alert on break end | on |
 | Sound | System notification | off (desktop only; asks for permission when enabled) |
 | Appearance | Show status bar timer | on |

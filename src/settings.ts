@@ -5,6 +5,7 @@ import {
 	listAudioFiles,
 	requestSystemNotificationPermission,
 } from './sound/sound'
+import { REPEAT_MAX, REPEAT_MIN, clampRepeat } from './sound/schedule'
 
 export { AUDIO_EXTENSIONS, listAudioFiles }
 
@@ -56,6 +57,8 @@ export interface Settings {
 	enableSound: boolean
 	sound: string
 	volume: number
+	/** alert sound repeat count, 1–5 (spec 2026-12-09) */
+	soundRepeat: number
 	notifyBreakEnd: boolean
 	systemNotification: boolean
 	// Appearance / multi-user reserve
@@ -95,6 +98,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	enableSound: true,
 	sound: 'chime',
 	volume: 70,
+	soundRepeat: 1,
 	notifyBreakEnd: true,
 	systemNotification: false,
 	showStatusBar: true,
@@ -366,6 +370,20 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 					.setDynamicTooltip()
 					.onChange(async (value) => {
 						this.s.volume = value
+						await this.save()
+					})
+			)
+
+		new Setting(containerEl)
+			.setName('Repeat')
+			.setDesc('Play the alert sound this many times, with a short gap between plays')
+			.addSlider((slider) =>
+				slider
+					.setLimits(REPEAT_MIN, REPEAT_MAX, 1)
+					.setValue(clampRepeat(this.s.soundRepeat))
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.s.soundRepeat = value
 						await this.save()
 					})
 			)
