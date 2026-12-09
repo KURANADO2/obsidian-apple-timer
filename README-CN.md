@@ -14,7 +14,7 @@
 - **完整的时段纪律**——暂停/继续、放弃（按实际经过分钟数记录）、跳过休息、`Interrupted +1` 计数（运行中的计数显示在按钮上，并写入记录的 `interruptions` 字段）、每 N 个专注时段一次长休息
 - **任务锚点**——在任意 `- [ ]` 任务行上右键，开始带锚点的专注时段；会追加 `^apple-xxxxxx` 块引用（后续时段复用；旧的 `^pomo-…` 引用继续有效），时段完成后在任务下写入一行小结子行。任务文本本身永远不会被修改
 - **Markdown 记录**——每个完成的专注时段都以 dataview 友好的列表项追加到 `Apple/YYYY-MM.md`（轮换：无/每日/每月/每年）；完成的休息也会记录，以 🍏 而非 🍎 标记；只追加写入，对 iCloud/git 同步的库安全
-- **声音提醒**——5 种内置 WebAudio 合成音色（不捆绑音频文件），或选用库中任意音频文件（mp3/wav/ogg/m4a/webm）；音量滑块；试听按钮；可选桌面通知
+- **声音提醒**——5 种内置 WebAudio 合成音色（不捆绑音频文件），或选用库中任意音频文件（mp3/wav/ogg/m4a/webm）；音量滑块；重复 1–5 遍不怕错过；试听按钮；可选桌面通知
 - **重启可恢复**——计时器状态持久化在 `data.json`；若 Obsidian 关闭期间专注时段已完整走完，弹窗会询问你是否已完成（不会静默丢弃，也不会重复记录）
 - **移动端友好**——不使用 Node 专属 API，`isDesktopOnly: false`；缺失的 API（Notification、AudioContext）静默降级
 - **Presence（可选启用）**——在你自建的中继上与同伴互看实时专注状态；默认关闭、按对共享标题、无遥测（[详见下文](#presence可选启用)）
@@ -117,6 +117,7 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Sound | Enable sound | 开 |
 | Sound | Alert sound | Chime（5 种内置 + 库内音频文件） |
 | Sound | Volume | 70% |
+| Sound | Repeat | 1 (alert plays 1–5 times, 1.5s gap) |
 | Sound | Also alert on break end | 开 |
 | Sound | System notification | 关（仅桌面端；启用时请求权限） |
 | Appearance | Show status bar timer | 开 |
