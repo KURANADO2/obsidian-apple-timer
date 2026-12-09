@@ -1,4 +1,4 @@
-import type { Phase, TimerSnapshot } from '../types'
+import type { Phase, SessionRecord, TimerSnapshot } from '../types'
 
 /**
  * Presence wire protocol — pure logic, zero obsidian imports, zero Date.now().
@@ -28,6 +28,24 @@ export interface PresencePayload {
 export interface PrivateEntry {
 	title?: string
 	task?: string
+	/** settled session records shared with this recipient (design §5.1) */
+	recs?: SettledRecordWire[]
+}
+
+/**
+ * one settled session record on the wire — the sender's engine values verbatim
+ * (design §5.1). Times are epoch ms on the SENDER's clock; the receiver writes
+ * them in its own local zone. No anchor/path ever crosses the wire (§8.4).
+ */
+export interface SettledRecordWire {
+	startMs: number
+	endMs: number
+	durMin: number
+	status: 'done' | 'abandoned'
+	kind: 'focus' | 'break'
+	interruptions?: number
+	author?: string
+	title?: string
 }
 
 export interface PresenceMessage extends PresencePayload {
@@ -65,6 +83,10 @@ export interface PairingPayload {
 
 export const NAME_MAX = 40
 export const PRIVATE_TEXT_MAX = 80
+/** settled records carried per broadcast, newest first (design §5.2) */
+export const RECS_MAX = 4
+/** how long a settled record keeps riding broadcasts after settlement (design §5.2) */
+export const WINDOW_MS = 180_000
 export const PAIRING_PREFIX = 'apple-presence:v1:'
 export const STALE_MIN_MS = 15_000
 export const REQUEST_TIMEOUT_MS = 5_000
@@ -112,8 +134,14 @@ export function buildPresenceMessage(input: {
 	nowMs: number
 	today: TodayStatsWire
 	shareTitleWith: Record<string, boolean>
+	/** per-pair opt-in for the settled-record channel (design §5.1); default none */
+	shareRecordsWith?: Record<string, boolean>
+	/** carry-window buffer, newest first; capped at RECS_MAX on the wire */
+	settled?: SettledRecordWire[]
 }): PresenceMessage {
 	const { personId, deviceSuffix, device, name, snapshot, nowMs, today, shareTitleWith } = input
+	const shareRecordsWith = input.shareRecordsWith ?? {}
+	const settled = input.settled ?? []
 	const msg: PresenceMessage = {
 		v: 1,
 		id: buildSlotId(personId, deviceSuffix),
@@ -130,20 +158,92 @@ export function buildPresenceMessage(input: {
 	// per-pair opt-in (design §8.4): title/task reach the wire ONLY for peers
 	// explicitly checked in settings, keyed by their personId — and never for
 	// myself. `task` is the anchor's display text; path/blockId stay local.
+	// Settled records (design §5.1) ride the same per-recipient channel under
+	// their own opt-in; the two opt-ins are independent.
 	const title = snapshot.title.trim()
 	const task = snapshot.anchor?.display.trim() ?? ''
-	if (title !== '' || task !== '') {
+	const recs = settled.slice(0, RECS_MAX)
+	const peerIds = new Set<string>()
+	for (const [peerId, optedIn] of Object.entries(shareTitleWith)) if (optedIn) peerIds.add(peerId)
+	for (const [peerId, optedIn] of Object.entries(shareRecordsWith)) if (optedIn) peerIds.add(peerId)
+	if (peerIds.size > 0) {
 		const priv: Record<string, PrivateEntry> = {}
-		for (const [peerId, optedIn] of Object.entries(shareTitleWith)) {
-			if (!optedIn || peerId === personId) continue
+		for (const peerId of peerIds) {
+			if (peerId === personId) continue
 			const entry: PrivateEntry = {}
-			if (title !== '') entry.title = truncateText(title, PRIVATE_TEXT_MAX)
-			if (task !== '') entry.task = truncateText(task, PRIVATE_TEXT_MAX)
-			priv[peerId] = entry
+			if (shareTitleWith[peerId]) {
+				if (title !== '') entry.title = truncateText(title, PRIVATE_TEXT_MAX)
+				if (task !== '') entry.task = truncateText(task, PRIVATE_TEXT_MAX)
+			}
+			if (shareRecordsWith[peerId] && recs.length > 0) {
+				// title inside a record is title-sharing, not record-sharing:
+				// strip it unless this recipient is also opted into shareTitleWith
+				// (intersection rule, design §5.1)
+				entry.recs = shareTitleWith[peerId]
+					? recs
+					: recs.map((r) => {
+							const { title: _title, ...rest } = r
+							return rest
+						})
+			}
+			// an entry with nothing in it never goes on the wire (pre-existing
+			// contract: empty title/anchor + no recs → no private entry at all)
+			if (Object.keys(entry).length > 0) priv[peerId] = entry
 		}
 		if (Object.keys(priv).length > 0) msg.private = priv
 	}
 	return msg
+}
+
+/** engine record → wire shape; empty optionals are omitted (design §5.1) */
+export function recordToWire(r: SessionRecord): SettledRecordWire {
+	const w: SettledRecordWire = {
+		startMs: r.startMs,
+		endMs: r.endMs,
+		durMin: r.durationMinutes,
+		status: r.status,
+		kind: r.kind,
+	}
+	if (r.interruptions > 0) w.interruptions = r.interruptions
+	if (r.author !== '') w.author = r.author
+	if (r.title !== '') w.title = r.title
+	return w
+}
+
+/**
+ * strict per-entry validation of a wire record — a bad entry is dropped by the
+ * caller, never allowed to null a whole room response (design §5.4.1).
+ * Strings are truncated at the mirrored defense caps (NAME_MAX / PRIVATE_TEXT_MAX).
+ */
+export function sanitizeSettledRecord(raw: unknown): SettledRecordWire | null {
+	if (!isObj(raw)) return null
+	if (!isNum(raw.startMs) || !isNum(raw.endMs) || !isNum(raw.durMin)) return null
+	if (raw.status !== 'done' && raw.status !== 'abandoned') return null
+	if (raw.kind !== 'focus' && raw.kind !== 'break') return null
+	const w: SettledRecordWire = {
+		startMs: raw.startMs,
+		endMs: raw.endMs,
+		durMin: raw.durMin,
+		status: raw.status,
+		kind: raw.kind,
+	}
+	if (raw.interruptions !== undefined) {
+		if (!isNum(raw.interruptions)) return null
+		w.interruptions = raw.interruptions
+	}
+	if (raw.author !== undefined) {
+		if (typeof raw.author !== 'string') return null
+		w.author = truncateText(raw.author, NAME_MAX)
+	}
+	if (raw.title !== undefined) {
+		if (typeof raw.title !== 'string') return null
+		w.title = truncateText(raw.title, PRIVATE_TEXT_MAX)
+	}
+	return w
+}
+
+function isNum(v: unknown): v is number {
+	return typeof v === 'number' && Number.isFinite(v) && v >= 0
 }
 
 /** strict parse of a GET /room response — anything off-shape is null (→ backoff) */
@@ -193,6 +293,16 @@ export function parseRoomState(text: string): RoomState | null {
 			const entry: PrivateEntry = {}
 			if (typeof m.private.title === 'string') entry.title = m.private.title
 			if (typeof m.private.task === 'string') entry.task = m.private.task
+			// recs: per-entry validation — one bad entry is dropped, the room
+			// response itself must never fail because of this channel (§5.4.1)
+			if (Array.isArray(m.private.recs)) {
+				const clean: SettledRecordWire[] = []
+				for (const raw of m.private.recs.slice(0, RECS_MAX)) {
+					const w = sanitizeSettledRecord(raw)
+					if (w !== null) clean.push(w)
+				}
+				if (clean.length > 0) entry.recs = clean
+			}
 			member.private = entry
 		}
 		members.push(member)

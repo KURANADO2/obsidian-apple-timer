@@ -138,7 +138,7 @@ interface PrivateEntry {
 
 `validatePresenceMessage` 的 private entry 重建处增加 recs 校验与透传：
 
-1. `recs` 必须是数组且长度 ≤ 4，否则丢弃整个 recs 字段——**不拒绝整条消息**（新旧混跑期间 presence 本体绝不能被打断）
+1. `recs` 必须是数组；非数组丢弃整个 recs 字段（**不拒绝整条消息**）；数组长度 > 4 时截断保留前 4 条（与客户端 `slice(0, RECS_MAX)` 一致，对诚实客户端无损；2026-12-09 裁决：原「>4 丢整个字段」字面改为截断，plan Task 6 测试草图即按截断钉死）
 2. 逐条校验：startMs/endMs/durMin 为非负有限数；status ∈ {done, abandoned}；kind ∈ {focus, break}；interruptions 为非负有限数（可选）；author 字符串截 40（NAME_MAX）；title 字符串截 200（PRIVATE_TEXT_MAX，客户端自切 80）。坏条目单条丢弃，全坏则丢 recs
 3. body 上限 sanity：最坏 8 收件人 × 4 条 × ~250B ≈ 8KB ≪ 64KB，无需新限制
 4. **零落盘不变**：recs 仅存内存房间状态；24 小时槽位 TTL 带来的残留由接收端槽龄门槛过滤（§5.4.6），relay 不加新逻辑

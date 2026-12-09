@@ -1,4 +1,4 @@
-import { formatDateTime, parseDateTime } from '../format/time'
+import { formatDateTime, formatDateTimeOffset, parseDateTime } from '../format/time'
 import type { Rotation } from '../settings'
 import type { SessionRecord } from '../types'
 
@@ -57,7 +57,9 @@ export function sanitizeTitle(title: string): string {
 		.trim()
 }
 
-const DATE_TIME = '\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}'
+// new rows: `YYYY-MM-DDTHH:mm:ss±HH:mm` (design §5.7); legacy rows wrote
+// `YYYY-MM-DD HH:mm` (or T-separated) without seconds/offset and keep parsing
+const DATE_TIME = '\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}(:\\d{2})?([+-]\\d{2}:\\d{2}|Z)?'
 const FIELDS_TAIL =
 	`\\(start:: (?<start>${DATE_TIME})\\)`
 	+ `\\s*\\(end:: (?<end>${DATE_TIME})\\)`
@@ -116,10 +118,10 @@ export function parseRecordLines(content: string): SessionRecord[] {
 /**
  * the record line written into the log file (field order fixed, optional
  * fields omitted). Fields are space-separated: live dataview testing showed
- * adjacent parens drop every second field. Times stay in human-readable
- * `YYYY-MM-DD HH:mm` — dataview indexes them as raw strings (lexicographic
- * order = chronological) and the reading view shows them verbatim, while the
- * ISO-T variant gets locale-mangled by dataview's pretty renderer.
+ * adjacent parens drop every second field. Times are timezone-aware
+ * `YYYY-MM-DDTHH:mm:ss±HH:mm` (design §5.7): dataview parses them as date
+ * objects, sorts/compares by true instant and renders them in the viewer's
+ * local zone once Date + Time Format is configured (README obligation).
  */
 export function formatRecordLine(r: SessionRecord): string {
 	const title = sanitizeTitle(r.title)
@@ -128,8 +130,8 @@ export function formatRecordLine(r: SessionRecord): string {
 	// with a dataview chip and the reading-view spacing stays uniform
 	let line = `- ${marker}`
 	if (title) line += ` (title:: ${title})`
-	line += ` (start:: ${formatDateTime(r.startMs)})`
-	line += ` (end:: ${formatDateTime(r.endMs)})`
+	line += ` (start:: ${formatDateTimeOffset(r.startMs)})`
+	line += ` (end:: ${formatDateTimeOffset(r.endMs)})`
 	line += ` (dur:: ${r.durationMinutes})`
 	line += ` (status:: ${r.status})`
 	// kind is always written so every row shares the same column prefix;

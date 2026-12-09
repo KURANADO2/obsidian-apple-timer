@@ -6,7 +6,7 @@ import {
 	type HttpResult,
 	type PresenceHttp,
 } from '../src/presence/client'
-import type { ConnectionState, RoomState } from '../src/presence/protocol'
+import type { ConnectionState, RoomState, SettledRecordWire } from '../src/presence/protocol'
 import type { TimerSnapshot } from '../src/types'
 
 // ---- fakes ----------------------------------------------------------------
@@ -447,5 +447,55 @@ describe('invalid configuration', () => {
 		h.clock.advance(0); await flush()
 		expect(h.rooms).toEqual([])
 		expect(h.conns).toEqual(['retrying'])
+	})
+})
+
+describe('settled record carry window (design §5.2)', () => {
+	function wire(startMs: number): SettledRecordWire {
+		return { startMs, endMs: startMs + 1000, durMin: 25, status: 'done', kind: 'focus' }
+	}
+	function lastPostRecs(h: Harness): SettledRecordWire[] | undefined {
+		const posts = h.http.calls.filter((c) => c.method === 'POST')
+		const body = JSON.parse(posts[posts.length - 1].body ?? '{}')
+		return body.private?.peer?.recs
+	}
+
+	test('records ride broadcasts inside the window, newest first', async () => {
+		const h = makeHarness({ shareRecordsWith: { peer: true } })
+		h.client.start()
+		h.clock.advance(0); await flush()
+		h.client.noteSettledRecord(wire(1))
+		h.clock.advance(60_000); await flush()
+		h.client.noteSettledRecord(wire(2))
+		h.clock.advance(3000); await flush()
+		expect(lastPostRecs(h)).toEqual([wire(2), wire(1)])
+	})
+
+	test('records expire once past WINDOW_MS', async () => {
+		const h = makeHarness({ shareRecordsWith: { peer: true } })
+		h.client.start()
+		h.clock.advance(0); await flush()
+		h.client.noteSettledRecord(wire(1))
+		h.clock.advance(181_000); await flush()
+		h.clock.advance(3000); await flush() // t=184000, age 184s > window under any rule
+		expect(lastPostRecs(h)).toBeUndefined()
+	})
+
+	test('buffer caps at 4 entries, evicting the oldest', async () => {
+		const h = makeHarness({ shareRecordsWith: { peer: true } })
+		h.client.start()
+		h.clock.advance(0); await flush()
+		for (const n of [1, 2, 3, 4, 5]) h.client.noteSettledRecord(wire(n))
+		h.clock.advance(3000); await flush()
+		expect(lastPostRecs(h)).toEqual([wire(5), wire(4), wire(3), wire(2)])
+	})
+
+	test('title-only opt-in never receives recs', async () => {
+		const h = makeHarness({ shareTitleWith: { peer: true } })
+		h.client.start()
+		h.clock.advance(0); await flush()
+		h.client.noteSettledRecord(wire(1))
+		h.clock.advance(3000); await flush()
+		expect(lastPostRecs(h)).toBeUndefined()
 	})
 })

@@ -100,14 +100,14 @@ describe('formatRecordLine', () => {
 			author: 'jing',
 		})
 		expect(formatRecordLine(r)).toBe(
-			'- 🍎 (title:: 写设计文档) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus)'
+			'- 🍎 (title:: 写设计文档) (start:: 2026-12-01T10:00:00+08:00) (end:: 2026-12-01T10:25:00+08:00) (dur:: 25) (status:: done) (kind:: focus)'
 			+ ' (interruptions:: 1) (anchor:: [[ProjectX#^pomo-a1b2c3]]) (author:: jing)'
 		)
 	})
 
 	test('empty title → fields follow the 🍎 directly', () => {
 		expect(formatRecordLine(rec())).toBe(
-			'- 🍎 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus)'
+			'- 🍎 (start:: 2026-12-01T10:00:00+08:00) (end:: 2026-12-01T10:25:00+08:00) (dur:: 25) (status:: done) (kind:: focus)'
 		)
 	})
 
@@ -121,7 +121,7 @@ describe('formatRecordLine', () => {
 
 	test('title with :: is sanitized inside the line', () => {
 		expect(formatRecordLine(rec({ title: 'Fix::this' }))).toBe(
-			'- 🍎 (title:: Fix: this) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus)'
+			'- 🍎 (title:: Fix: this) (start:: 2026-12-01T10:00:00+08:00) (end:: 2026-12-01T10:25:00+08:00) (dur:: 25) (status:: done) (kind:: focus)'
 		)
 	})
 
@@ -131,10 +131,32 @@ describe('formatRecordLine', () => {
 	})
 })
 
+describe('timezone-aware record lines (design §5.7)', () => {
+	test('start/end carry seconds and the local UTC offset', () => {
+		expect(formatRecordLine(rec())).toMatch(
+			/\(start:: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}\) \(end:: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}\)/
+		)
+	})
+
+	test('new-format line round-trips to the exact record', () => {
+		const r = rec({ title: '写设计文档', interruptions: 2, author: 'jing', taskPath: 'Projects/X.md', taskBlockId: 'apple-a1b2c3' })
+		expect(parseRecordLines(formatRecordLine(r))[0]).toEqual(r)
+	})
+
+	test('legacy space-format lines still parse as local time', () => {
+		const legacy = '- 🍎 (start:: 2026-12-09 11:36) (end:: 2026-12-09 12:01) (dur:: 25) (status:: done) (kind:: focus) (author:: jing)'
+		expect(parseRecordLines(legacy)[0]).toMatchObject({
+			startMs: new Date(2026, 11, 9, 11, 36).getTime(),
+			endMs: new Date(2026, 11, 9, 12, 1).getTime(),
+			author: 'jing',
+		})
+	})
+})
+
 describe('break rows (green apple)', () => {
 	test('break record formats with 🍏 marker and explicit kind field', () => {
 		expect(formatRecordLine(rec({ kind: 'break', durationMinutes: 5 }))).toBe(
-			'- 🍏 (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 5) (status:: done) (kind:: break)'
+			'- 🍏 (start:: 2026-12-01T10:00:00+08:00) (end:: 2026-12-01T10:25:00+08:00) (dur:: 5) (status:: done) (kind:: break)'
 		)
 	})
 

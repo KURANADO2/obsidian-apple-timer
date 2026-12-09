@@ -7,7 +7,9 @@ import {
 	PAIRING_PREFIX,
 	PRIVATE_TEXT_MAX,
 	REQUEST_TIMEOUT_MS,
+	RECS_MAX,
 	STALE_MIN_MS,
+	WINDOW_MS,
 	buildPresenceMessage,
 	buildSlotId,
 	ensureDeviceSuffix,
@@ -16,13 +18,15 @@ import {
 	mergeMemberRoster,
 	parsePairingString,
 	parseRoomState,
+	recordToWire,
 	remainingAtSend,
+	sanitizeSettledRecord,
 	slotAgeMs,
 	staleThresholdMs,
 	truncateText,
 } from '../src/presence/protocol'
-import type { RoomState } from '../src/presence/protocol'
-import type { TimerSnapshot } from '../src/types'
+import type { RoomState, SettledRecordWire } from '../src/presence/protocol'
+import type { SessionRecord, TimerSnapshot } from '../src/types'
 
 const NOW = 1_700_000_000_000
 
@@ -337,5 +341,81 @@ describe('ensureDeviceSuffix', () => {
 	test('empty stored string counts as missing', () => {
 		const store = { getItem: () => '', setItem: () => undefined }
 		expect(ensureDeviceSuffix(store, 'k', () => 'gen3')).toBe('gen3')
+	})
+})
+
+describe('settled record channel (design §5.1)', () => {
+	function wire(over: Partial<SettledRecordWire> = {}): SettledRecordWire {
+		return { startMs: 1000, endMs: 2000, durMin: 25, status: 'done', kind: 'focus', ...over }
+	}
+
+	test('pinned channel constants', () => {
+		expect(RECS_MAX).toBe(4)
+		expect(WINDOW_MS).toBe(180_000)
+	})
+
+	test('recs go only to shareRecordsWith opt-ins; title opt-in stays independent; capped at 4', () => {
+		const settled = [wire({ startMs: 1 }), wire({ startMs: 2 }), wire({ startMs: 3 }), wire({ startMs: 4 }), wire({ startMs: 5 })]
+		const msg = buildPresenceMessage(
+			baseInput({
+				shareTitleWith: { a: true },
+				shareRecordsWith: { b: true },
+				settled,
+			})
+		)
+		expect(msg.private?.a?.recs).toBeUndefined()
+		expect(msg.private?.b?.recs).toEqual(settled.slice(0, 4))
+	})
+
+	test('no recs on the wire when nothing settled or nobody opted in', () => {
+		expect(buildPresenceMessage(baseInput({ shareRecordsWith: { b: true } })).private?.b?.recs).toBeUndefined()
+		expect(buildPresenceMessage(baseInput({ settled: [wire()] })).private).toBeUndefined()
+	})
+
+	test('rec titles go only to recipients also opted into title sharing (intersection rule, design §5.1)', () => {
+		const titled = wire({ title: 'secret project' })
+		const msg = buildPresenceMessage(
+			baseInput({
+				shareTitleWith: { b: true },
+				shareRecordsWith: { a: true, b: true },
+				settled: [titled],
+			})
+		)
+		expect(msg.private?.a?.recs).toEqual([{ startMs: 1000, endMs: 2000, durMin: 25, status: 'done', kind: 'focus' }])
+		expect(msg.private?.b?.recs).toEqual([titled])
+	})
+
+	test('recordToWire maps the engine record and drops empty optionals', () => {
+		const bare: SessionRecord = {
+			kind: 'focus', title: '', startMs: 1, endMs: 2, durationMinutes: 25,
+			status: 'abandoned', interruptions: 0, taskPath: null, taskBlockId: null, author: '',
+		}
+		expect(recordToWire(bare)).toEqual({ startMs: 1, endMs: 2, durMin: 25, status: 'abandoned', kind: 'focus' })
+		expect(recordToWire({ ...bare, title: 'T', interruptions: 2, author: 'jing' })).toEqual({
+			startMs: 1, endMs: 2, durMin: 25, status: 'abandoned', kind: 'focus',
+			interruptions: 2, author: 'jing', title: 'T',
+		})
+	})
+
+	test('sanitizeSettledRecord drops malformed entries and truncates strings', () => {
+		expect(sanitizeSettledRecord({ ...wire(), startMs: -5 })).toBeNull()
+		expect(sanitizeSettledRecord({ ...wire(), status: 'nope' })).toBeNull()
+		expect(sanitizeSettledRecord({ ...wire(), kind: 'nap' })).toBeNull()
+		expect(sanitizeSettledRecord('garbage')).toBeNull()
+		expect(sanitizeSettledRecord(null)).toBeNull()
+		expect(sanitizeSettledRecord({ ...wire(), author: 'x'.repeat(50), title: 't'.repeat(100) }))
+			.toMatchObject({ author: 'x'.repeat(NAME_MAX), title: 't'.repeat(PRIVATE_TEXT_MAX) })
+	})
+
+	test('parseRoomState keeps good recs and drops bad ones without nulling the room', () => {
+		const good = wire({ startMs: 42 })
+		const presence = { name: 'n', phase: 'idle', running: false, remainingMs: 0, cycleIndex: 0, today: { count: 0, minutes: 0 } }
+		const memberJson = { id: 'p.d', personId: 'p', device: 'desktop', seenAt: 900, presence }
+		const roomJson = { v: 1, relayNow: 1000, members: [{ ...memberJson, private: { recs: [good, { startMs: -5 }, 'garbage'] } }] }
+		const room = parseRoomState(JSON.stringify(roomJson))
+		expect(room?.members[0].private?.recs).toEqual([good])
+		const room2 = parseRoomState(JSON.stringify({ ...roomJson, members: [{ ...memberJson, private: { recs: 'nope' } }] }))
+		expect(room2?.members[0].presence.name).toBe('n')
+		expect(room2?.members[0].private?.recs).toBeUndefined()
 	})
 })

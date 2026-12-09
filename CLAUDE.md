@@ -12,7 +12,7 @@
 ## 记录格式变更须知
 
 - 记录行格式是对外契约（dataview 查询、README 样例、解析兼容层）：任何改动必须同步 ①tests/recordFormat.test.ts 的 round-trip 与 legacy 用例 ②README Data format 节 ③解析层对旧格式的兼容
-- dataview 实测结论（2026-12-01 活体验证，改动格式前必读）：字段必须空格分隔（相邻括号丢隔位字段）；时间值用 `YYYY-MM-DD HH:mm`（T 格式会被 dataview 阅读视图本地化渲染成乱样式）；`task` 键名被 dataview 列表内建属性占用（故用 `anchor`）；方括号 `[key:: v]` 会在阅读视图显示键名、圆括号不显示
+- dataview 实测结论（2026-12-01 + 2026-12-09 活体验证，改动格式前必读）：字段必须空格分隔（相邻括号丢隔位字段）；时间值用 `YYYY-MM-DDTHH:mm:ss±HH:mm`（dataview 解析为日期对象：排序/比较按真时刻、渲染转观看者本地时区；须一次性配置 Dataview → General → Date + Time Format 为 `yyyy-MM-dd HH:mm`，否则 chips 回落 dataview 默认乱样式——2026-12-01 记的「T 格式乱样式」正是该默认渲染而非 T 格式本身）；带偏移不带秒、空格分隔带偏移的变体 dataview 不解析（退化为裸字符串），写入层禁止产出；一页多行同名字段在 DQL 里聚合成列表（逐行查询用 dataviewjs `file.lists` 或 FLATTEN）；`task` 键名被 dataview 列表内建属性占用（故用 `anchor`）；方括号 `[key:: v]` 会在阅读视图显示键名、圆括号不显示
 
 ## 开发流程约定
 

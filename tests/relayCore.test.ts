@@ -203,3 +203,52 @@ describe('renderRoom', () => {
 		expect(m.presence.name).toBe('jing')
 	})
 })
+
+describe('validatePresenceMessage — settled records channel (design §5.3)', () => {
+	const rec = (over: Record<string, unknown> = {}) => ({
+		startMs: 1, endMs: 2, durMin: 25, status: 'done', kind: 'focus', ...over,
+	})
+	const privOf = (r: { ok: boolean; message?: any }) => r.message?.private?.peer1
+
+	test('pinned RECS_MAX mirrors the client constant', () => {
+		expect(core.RECS_MAX).toBe(4)
+	})
+
+	test('valid recs pass through', () => {
+		const r = core.validatePresenceMessage(validMessage({ private: { peer1: { recs: [rec()] } } }))
+		expect(r.ok).toBe(true)
+		expect(privOf(r).recs).toEqual([rec()])
+	})
+
+	test('more than RECS_MAX entries → capped at 4', () => {
+		const recs = [1, 2, 3, 4, 5].map((n) => rec({ startMs: n }))
+		const r = core.validatePresenceMessage(validMessage({ private: { peer1: { recs } } }))
+		expect(privOf(r).recs).toEqual(recs.slice(0, 4))
+	})
+
+	test('bad single entries dropped, good ones kept', () => {
+		const r = core.validatePresenceMessage(
+			validMessage({ private: { peer1: { recs: [rec(), { startMs: -1 }, 'x', rec({ startMs: 7 })] } } })
+		)
+		expect(privOf(r).recs).toEqual([rec(), rec({ startMs: 7 })])
+	})
+
+	test('non-array recs → field dropped, sibling title kept', () => {
+		const r = core.validatePresenceMessage(validMessage({ private: { peer1: { title: 't', recs: 'nope' } } }))
+		expect(privOf(r)).toEqual({ title: 't' })
+	})
+
+	test('all-bad recs → no recs field, message still ok', () => {
+		const r = core.validatePresenceMessage(validMessage({ private: { peer1: { recs: ['x'] } } }))
+		expect(r.ok).toBe(true)
+		expect(privOf(r)?.recs).toBeUndefined()
+	})
+
+	test('author/title truncated at the mirrored defense caps', () => {
+		const r = core.validatePresenceMessage(
+			validMessage({ private: { peer1: { recs: [rec({ author: 'a'.repeat(41), title: 't'.repeat(201) })] } } })
+		)
+		expect(privOf(r).recs[0].author).toBe('a'.repeat(40))
+		expect(privOf(r).recs[0].title).toBe('t'.repeat(200))
+	})
+})

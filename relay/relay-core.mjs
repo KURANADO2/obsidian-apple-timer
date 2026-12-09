@@ -16,6 +16,10 @@ const NAME_MAX = 40
 const PRIVATE_TEXT_MAX = 200
 const PERSON_ID_MAX = 128
 const SLOT_ID_MAX = 256
+/** settled records per private entry — mirrors src/presence/protocol.ts RECS_MAX */
+export const RECS_MAX = 4
+const REC_STATUSES = new Set(['done', 'abandoned'])
+const REC_KINDS = new Set(['focus', 'break'])
 const DEVICES = new Set(['desktop', 'ios', 'android'])
 const PHASES = new Set(['idle', 'focus', 'shortBreak', 'longBreak'])
 
@@ -44,6 +48,40 @@ function bad() {
 
 function isNonNegativeNumber(v) {
 	return typeof v === 'number' && Number.isFinite(v) && v >= 0
+}
+
+/**
+ * Validate one settled-record entry (design §5.3) — mirrors the client's
+ * sanitizeSettledRecord in src/presence/protocol.ts. Returns null when the
+ * entry is off-shape; the caller drops nulls without sinking the message.
+ */
+function sanitizeSettledRecord(raw) {
+	if (!isPlainObject(raw)) return null
+	if (!isNonNegativeNumber(raw.startMs)) return null
+	if (!isNonNegativeNumber(raw.endMs)) return null
+	if (!isNonNegativeNumber(raw.durMin)) return null
+	if (!REC_STATUSES.has(raw.status)) return null
+	if (!REC_KINDS.has(raw.kind)) return null
+	const clean = {
+		startMs: raw.startMs,
+		endMs: raw.endMs,
+		durMin: raw.durMin,
+		status: raw.status,
+		kind: raw.kind,
+	}
+	if (raw.interruptions !== undefined) {
+		if (!isNonNegativeNumber(raw.interruptions)) return null
+		clean.interruptions = raw.interruptions
+	}
+	if (raw.author !== undefined) {
+		if (typeof raw.author !== 'string') return null
+		clean.author = truncateText(raw.author, NAME_MAX)
+	}
+	if (raw.title !== undefined) {
+		if (typeof raw.title !== 'string') return null
+		clean.title = truncateText(raw.title, PRIVATE_TEXT_MAX)
+	}
+	return clean
 }
 
 /**
@@ -95,6 +133,16 @@ export function validatePresenceMessage(raw) {
 			}
 			if (typeof entry.task === 'string' && entry.task !== '') {
 				clean.task = truncateText(entry.task, PRIVATE_TEXT_MAX)
+			}
+			// settled-record channel (design §5.3): array capped at RECS_MAX,
+			// per-entry validation; bad entries dropped, never sink the message
+			if (Array.isArray(entry.recs)) {
+				const cleanRecs = []
+				for (const raw of entry.recs.slice(0, RECS_MAX)) {
+					const cr = sanitizeSettledRecord(raw)
+					if (cr !== null) cleanRecs.push(cr)
+				}
+				if (cleanRecs.length > 0) clean.recs = cleanRecs
 			}
 			if (Object.keys(clean).length > 0) priv[peerId] = clean
 		}

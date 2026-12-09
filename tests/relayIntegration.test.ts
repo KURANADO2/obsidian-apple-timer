@@ -139,6 +139,17 @@ describe('private filtering by ?me=', () => {
 		const member = room.members.find((m: { id: string }) => m.id === 'priv.dev1')
 		expect('private' in member).toBe(false)
 	})
+	test('recs ride the per-me flattening end to end', async () => {
+		const recs = [{ startMs: 5, endMs: 6, durMin: 25, status: 'done', kind: 'focus' }]
+		await fetch(`${base}/apple-presence/v1/presence`, {
+			method: 'POST',
+			headers: authHeaders(),
+			body: JSON.stringify(validMessage({ id: 'recs.dev1', personId: 'recs', private: { 'peer-a': { recs } } })),
+		})
+		const room = await (await fetch(`${base}/apple-presence/v1/room?me=peer-a`, { headers: authHeaders() })).json()
+		const member = room.members.find((m: { id: string }) => m.id === 'recs.dev1')
+		expect(member.private.recs).toEqual(recs)
+	})
 	test('oversized me (>128 chars) is treated as absent', async () => {
 		const room = await (await fetch(`${base}/apple-presence/v1/room?me=${'x'.repeat(129)}`, { headers: authHeaders() })).json()
 		const member = room.members.find((m: { id: string }) => m.id === 'priv.dev1')

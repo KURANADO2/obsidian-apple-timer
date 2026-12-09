@@ -1,5 +1,5 @@
 import type { Phase } from '../types'
-import type { ConnectionState, DeviceKind, RoomState, TodayStatsWire } from './protocol'
+import type { ConnectionState, DeviceKind, RoomState, SettledRecordWire, TodayStatsWire } from './protocol'
 import { interpolateRemaining, slotAgeMs, staleThresholdMs } from './protocol'
 
 /**
@@ -22,6 +22,8 @@ export interface SlotEntry {
 	today: TodayStatsWire
 	title?: string
 	task?: string
+	/** settled records shared with me by this slot's person (design §5.1) */
+	recs?: SettledRecordWire[]
 	/** relay clock: last POST the relay saw for this slot */
 	seenAt: number
 	/** relay clock: when the room response was generated */
@@ -71,6 +73,7 @@ export function upsertSlots(prev: SlotEntry[], room: RoomState, localArrivalMs: 
 		today: { ...m.presence.today },
 		title: m.private?.title,
 		task: m.private?.task,
+		recs: m.private?.recs,
 		seenAt: m.seenAt,
 		relayNow: room.relayNow,
 		localArrivalMs,
