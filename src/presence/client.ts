@@ -1,6 +1,6 @@
 import type { TimerSnapshot } from '../types'
-import type { ConnectionState, DeviceKind, RoomState, TodayStatsWire } from './protocol'
-import { BACKOFF_CAP_MS, DEBOUNCE_MS, REQUEST_TIMEOUT_MS, buildPresenceMessage, parseRoomState } from './protocol'
+import type { ConnectionState, DeviceKind, RoomState, SettledRecordWire, TodayStatsWire } from './protocol'
+import { BACKOFF_CAP_MS, DEBOUNCE_MS, RECS_MAX, REQUEST_TIMEOUT_MS, WINDOW_MS, buildPresenceMessage, parseRoomState } from './protocol'
 
 /**
  * PresenceClient — the polling loop (design §8.8 / §9.4). Quasi-pure: every
@@ -40,6 +40,9 @@ export interface PresenceClientConfig {
 	watchPeers: boolean
 	pollIntervalMs: number
 	shareTitleWith: Record<string, boolean>
+	/** per-pair opt-in for the settled-record channel (design §5.1); optional so
+	 *  configs built before the wiring task lands still typecheck (absent = none) */
+	shareRecordsWith?: Record<string, boolean>
 }
 
 export interface PresenceClientDeps {
@@ -65,6 +68,8 @@ export class PresenceClient {
 	private consecutiveFailures = 0
 	private nextTimerId: number | null = null
 	private debounceTimerId: number | null = null
+	/** carry-window buffer of settled records, oldest first (design §5.2) */
+	private settled: Array<{ rec: SettledRecordWire; atMs: number }> = []
 
 	constructor(deps: PresenceClientDeps) {
 		this.deps = deps
@@ -109,6 +114,23 @@ export class PresenceClient {
 		}, DEBOUNCE_MS)
 	}
 
+	/**
+	 * a session settled locally → ride the next broadcasts for WINDOW_MS
+	 * (design §5.2). Prunes by age and caps at RECS_MAX (oldest evicted).
+	 */
+	noteSettledRecord(rec: SettledRecordWire): void {
+		if (this.stopped || !this.started) return
+		const now = this.deps.clock.now()
+		this.settled.push({ rec, atMs: now })
+		this.settled = this.settled.filter((e) => now - e.atMs < WINDOW_MS).slice(-RECS_MAX)
+	}
+
+	/** buffer snapshot for the wire, newest first, age-pruned at read time */
+	private settledForWire(nowMs: number): SettledRecordWire[] {
+		this.settled = this.settled.filter((e) => nowMs - e.atMs < WINDOW_MS)
+		return this.settled.slice().reverse().map((e) => e.rec)
+	}
+
 	// ---- internals ----
 
 	private isCurrent(seqLocal: number): boolean {
@@ -144,15 +166,18 @@ export class PresenceClient {
 		let ok = true
 		try {
 			if (cfg.broadcastMyPresence) {
+				const nowMs = this.deps.clock.now()
 				const message = buildPresenceMessage({
 					personId: this.deps.personId,
 					deviceSuffix: this.deps.deviceSuffix,
 					device: this.deps.device,
 					name: cfg.name,
 					snapshot: this.deps.getSnapshot(),
-					nowMs: this.deps.clock.now(),
+					nowMs,
 					today: this.deps.getToday(),
 					shareTitleWith: cfg.shareTitleWith,
+					shareRecordsWith: cfg.shareRecordsWith,
+					settled: this.settledForWire(nowMs),
 				})
 				const result = await this.withTimeout(this.deps.http.post(postUrl, cfg.roomToken, JSON.stringify(message)))
 				if (result.status !== 200) ok = false
