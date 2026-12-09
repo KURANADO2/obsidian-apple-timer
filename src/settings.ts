@@ -553,7 +553,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			// visible labels between the toggles: three bare switches in a row
 			// proved indistinguishable (user feedback 2026-12-09); tooltips stay
 			// as the long-form explanation
-			row.controlEl.createSpan({ text: 'share title', cls: 'at-toggle-label' })
+			row.controlEl.createSpan({ text: 'share my title', cls: 'at-toggle-label' })
 			row.addToggle((toggle) =>
 				toggle
 					.setTooltip('Share my title with them')
@@ -564,7 +564,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						await this.save()
 					})
 			)
-			row.controlEl.createSpan({ text: 'share records', cls: 'at-toggle-label' })
+			row.controlEl.createSpan({ text: 'share my records', cls: 'at-toggle-label' })
 			row.addToggle((toggle) =>
 				toggle
 					.setTooltip('Share my settled focus/break records with them')
@@ -575,7 +575,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						await this.save()
 					})
 			)
-			row.controlEl.createSpan({ text: 'copy records', cls: 'at-toggle-label' })
+			row.controlEl.createSpan({ text: 'copy their records', cls: 'at-toggle-label' })
 			row.addToggle((toggle) =>
 				toggle
 					.setTooltip('Copy their settled records into my log file')
