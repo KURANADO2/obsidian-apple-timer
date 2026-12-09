@@ -44,6 +44,19 @@ function room(members: RoomMember[], relayNow = T): RoomState {
 	return { v: 1, relayNow, members }
 }
 
+describe('upsertSlots settled records', () => {
+	test('carries private.recs onto the slot', () => {
+		const recs = [{ startMs: 1, endMs: 2, durMin: 25, status: 'done' as const, kind: 'focus' as const }]
+		const slots = upsertSlots([], room([member('p1.d1', 'p1', { private: { recs } })]), T)
+		expect(slots[0].recs).toEqual(recs)
+	})
+
+	test('slot without recs leaves the field undefined', () => {
+		const slots = upsertSlots([], room([member('p1.d1', 'p1')]), T)
+		expect(slots[0].recs).toBeUndefined()
+	})
+})
+
 describe('upsertSlots', () => {
 	test('full replace from room members, stamped with arrival + relay clocks', () => {
 		const prev = [slot({ slotId: 'gone.d1', personId: 'gone' })]
