@@ -52,29 +52,27 @@ Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https:/
 **Record line** (one per session; optional fields omitted when empty; fields space-separated):
 
 ```markdown
-- 🍎 (title:: Write the design doc) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus) (interruptions:: 1) (anchor:: [[ProjectX#^apple-a1b2c3]]) (author:: jing)
+- 🍎 (title:: Write the design doc) (start:: 2026-12-01T10:00:00+08:00) (end:: 2026-12-01T10:25:00+08:00) (dur:: 25) (status:: done) (kind:: focus) (interruptions:: 1) (anchor:: [[ProjectX#^apple-a1b2c3]]) (author:: jing)
 ```
 
-Every value is a dataview inline field, so the reading view renders the row as uniform chips: `🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done focus …`. Untitled rows skip the title chip and start with the time chip — the spacing after 🍎 stays identical either way.
+Every value is a dataview inline field, so the reading view renders the row as uniform chips: `🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done focus …`. Untitled rows skip the title chip and start with the time chip — the spacing after 🍎 stays identical either way. **One-time dataview setting:** timestamps are ISO-8601 with seconds and a UTC offset, which dataview parses as date objects; set Dataview → General → **Date + Time Format** to `yyyy-MM-dd HH:mm` once so the chips render like the example above (with dataview's default format they render as `10:00 AM - December 01, 2026`).
 
 Break rows start with 🍏 and carry `(kind:: break)`; every row writes `kind`, so all rows share the same column prefix and queries can filter on it directly. Legacy rows without `kind` (written by older builds) parse as focus via the 🍎 marker, and the snippet below keeps counting them via `i.kind !== "break"`. The panel's today summary counts **focus rows only**.
 
 ```markdown
-- 🍏 (start:: 2026-12-01 10:25) (end:: 2026-12-01 10:30) (dur:: 5) (status:: done) (kind:: break)
+- 🍏 (start:: 2026-12-01T10:25:00+08:00) (end:: 2026-12-01T10:30:00+08:00) (dur:: 5) (status:: done) (kind:: break)
 ```
 
 | Field | Meaning |
 |---|---|
 | `title` | inline field, omitted when untitled; sanitized: `::` → `: ` and half-width parens → full-width, so the field value can neither be misread nor terminate early |
 | `kind` | `focus` or `break`, always written on new rows — dataview cannot see the 🍎/🍏 marker, so this is the queryable session type |
-| `start` / `end` | local time `YYYY-MM-DD HH:mm`, kept human-readable on purpose: dataview indexes these as strings, which sort chronologically as-is; for date math use `date(substr(start, 0, 10))`. Fields are space-separated because live testing showed adjacent parens make dataview drop every second field |
+| `start` / `end` | absolute instants as `YYYY-MM-DDTHH:mm:ss±HH:mm` (writer's local wall clock + UTC offset, real seconds). Dataview parses them as date objects: sorting and comparisons are true chronological order across timezones, and each viewer's reading view renders them in **their own** local zone. In dataviewjs/dateformat use date math directly (`dateformat(start, "yyyy-MM-dd")`, `start >= date(...)`) — the old `date(substr(start, 0, 10))` string idiom no longer applies. Fields are space-separated because live testing showed adjacent parens make dataview drop every second field |
 | `dur` | whole minutes (number, SUM-friendly); abandoned sessions carry actual elapsed minutes |
 | `status` | `done` or `abandoned` |
 | `interruptions` | only when > 0 |
-| `anchor` | wikilink to the anchored note, `#^apple-…` block for task-level anchors (named `anchor` because dataview reserves `task` on list items) |
-| `author` | only when set in Settings (multi-vault reserve for v2) |
-
-Rows written by earlier experimental builds (ISO-T times or the old `task::` key) still parse for stats and queries.
+| `anchor` | wikilink to the anchored note, `#^apple-…` block for task-level anchors (named `anchor` because dataview reserves `task` on list items); rows copied from peers never carry an anchor |
+| `author` | only when set in Settings; rows copied from peers carry the peer's author, and the panel's today summary counts only rows with your own author (or no author at all) |
 
 **Task child line** (written under the anchored task on completion, tab-indented, never on abandoned sessions; can be disabled):
 
@@ -128,7 +126,7 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Presence | Display name | empty → falls back to Author name → "Anonymous" |
 | Presence | Let peers see my status / Show peers in my panel | on / on — independent switches |
 | Presence | Poll interval | 3 s (2/3/5/10) |
-| Presence | Room members | per-peer "Share my title with them" opt-ins; Copy/Paste pairing string; Test connection |
+| Presence | Room members | per-peer opt-ins: "Share my title with them", "Share my settled records with them", "Copy their settled records into my log"; Copy/Paste pairing string; Test connection |
 
 Duration changes apply to subsequent phases — a running session keeps its schedule.
 
@@ -136,7 +134,7 @@ Duration changes apply to subsequent phases — a running session keeps its sche
 
 See when the people you focus with are focusing — live phase, countdown and today's 🍎 count in your timer panel, across vaults and devices. Presence is **off by default** and needs a tiny self-hosted relay (zero dependencies, memory-only) that everyone in the room connects to; there is no official server.
 
-**What is sent** (only while enabled, only to *your* relay): display name, phase, running flag, remaining time, cycle position, today's count & minutes, device kind. Your session **title and task text** go only to people you explicitly checked under Settings → Presence → Room members — never to the room at large; note paths never leave your vault.
+**What is sent** (only while enabled, only to *your* relay): display name, phase, running flag, remaining time, cycle position, today's count & minutes, device kind. Your session **title and task text** go only to people you explicitly checked under Settings → Presence → Room members — never to the room at large; note paths never leave your vault. Completed session **records** (start/end/duration/status/interruptions, plus title only for title-opted-in peers) travel on the same per-pair channel, only to peers checked under *Share my settled records with them*.
 
 **Set up a room in 3 steps:**
 
@@ -146,6 +144,8 @@ See when the people you focus with are focusing — live phase, countdown and to
 
 **Invite someone:** *Copy pairing string* → send it over any private channel → they *Paste pairing string*. It fills in the relay settings and adds you to their member list (it never changes their display name). Each side then ticks *Share my title with them* for per-pair title sharing. *Test connection* checks the relay.
 
+**Sharing settled records (off by default, opt-in on both ends):** in Settings → Presence → Room members, *Share my settled records with them* puts your completed/abandoned focus and break rows on the wire for that person only; *Copy their settled records into my log* writes rows you receive into your own log file under their author name. A record lands only when **both** sides ticked each other, and only while fresh: records ride broadcasts for 3 minutes and receivers accept slots seen within 3 minutes, so a session appears in peers' logs at most ~6 minutes after it settles — anything older (peer offline, you offline, presence off) is never copied, by design. Copied rows carry no `anchor` (task paths never leave their vault) and never count toward your today summary. Upgrading order matters: upgrade the relay first, then both plugins — an old relay silently drops the record channel.
+
 **Security:** the relay operator can see all room traffic (self-hosting = self-trusting), and the room token is full authority — anyone holding it can read the room, including titles shared with other members. Rooms are for people who trust each other; use Tailscale or an HTTPS reverse proxy when the relay crosses networks you don't trust.
 
 **No telemetry, no official relay server, disabled by default — with the master switch off the plugin makes zero network requests.**
@@ -153,7 +153,7 @@ See when the people you focus with are focusing — live phase, countdown and to
 ## Known limitations
 
 - Log line format is fixed (no Templater/template engine in v1); dataview queries cover customization needs
-- `start`/`end` are stored in **local time**; editing the log from another timezone does not convert them
+- `start`/`end` store absolute instants with a UTC offset; dataview renders them in each viewer's local timezone (configure Dataview → General → Date + Time Format once for clean chips); raw file text shows the writer's wall clock, so cross-timezone copies of the same session read differently in source view while meaning the same instant
 - A break paused at exactly 0:00 is indistinguishable from a not-yet-started break in the snapshot — cosmetic only (button label)
 - After a restart mid-session, an abandoned session's active-minutes calculation uses the configured focus length (the original length is not persisted)
 - Today's panel counter is seeded from the log file at startup and day-change; records added by other machines mid-day appear after reload

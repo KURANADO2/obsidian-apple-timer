@@ -353,3 +353,9 @@ GET 响应（RoomState）：
 1. 简报「无 remote、未 push」已过时：origin 已建（GitHub `KURANADO2/obsidian-apple-timer-`），main 已推至 `224866a`，`.github/workflows/release.yml` 与 `versions.json` 就位
 2. 合并流程恢复用户级约定：主目录 `git pull origin main` → merge → 永不自动 push
 3. manifest 版本本期建议升 `1.1.0`（semver：向后兼容新增功能）；release 由用户打 tag 触发，非本期范围
+
+## 16. 增补（2026-12-09，peer-record-copy 设计，见 2026-12-09-peer-record-copy-design.md §6）
+
+1. §8.1 例外注：结算记录（private.recs 通道）携绝对 epoch ms（发送方时钟原值），理由：「与发送方自己的行一致」要求发送方时钟；本条仍管辖实时倒计时插值（remaining），两者互不影响
+2. §4 非目标 3 边界注：3 分钟携带窗口 + 3 分钟槽龄容忍构成有界、非持久、无离线送达的「准实时投递」，不构成历史回放；对外统一口径「结算后最迟约 6 分钟可被抄到」
+3. relay 零落盘不变：recs 仅存内存房间状态，随槽位消亡；relay 只做校验与透传（validatePresenceMessage 白名单内新增 recs 段）
