@@ -545,39 +545,45 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 		}
 		for (const member of members) {
 			const label = member.name !== '' ? member.name : `member ${member.personId.slice(-4)}`
-			new Setting(containerEl)
+			const row = new Setting(containerEl)
 				.setName(label)
 				.setDesc(`personId …${member.personId.slice(-4)}`)
-				.addToggle((toggle) =>
-					toggle
-						.setTooltip('Share my title with them')
-						.setValue(this.s.shareTitleWith[member.personId] === true)
-						.onChange(async (value) => {
-							if (value) this.s.shareTitleWith[member.personId] = true
-							else delete this.s.shareTitleWith[member.personId]
-							await this.save()
-						})
-				)
-				.addToggle((toggle) =>
-					toggle
-						.setTooltip('Share my settled focus/break records with them')
-						.setValue(this.s.shareRecordsWith[member.personId] === true)
-						.onChange(async (value) => {
-							if (value) this.s.shareRecordsWith[member.personId] = true
-							else delete this.s.shareRecordsWith[member.personId]
-							await this.save()
-						})
-				)
-				.addToggle((toggle) =>
-					toggle
-						.setTooltip('Copy their settled records into my log file')
-						.setValue(this.s.copyPeerLogFrom[member.personId] === true)
-						.onChange(async (value) => {
-							if (value) this.s.copyPeerLogFrom[member.personId] = true
-							else delete this.s.copyPeerLogFrom[member.personId]
-							await this.save()
-						})
-				)
+			// visible labels between the toggles: three bare switches in a row
+			// proved indistinguishable (user feedback 2026-12-09); tooltips stay
+			// as the long-form explanation
+			row.controlEl.createSpan({ text: 'share title', cls: 'at-toggle-label' })
+			row.addToggle((toggle) =>
+				toggle
+					.setTooltip('Share my title with them')
+					.setValue(this.s.shareTitleWith[member.personId] === true)
+					.onChange(async (value) => {
+						if (value) this.s.shareTitleWith[member.personId] = true
+						else delete this.s.shareTitleWith[member.personId]
+						await this.save()
+					})
+			)
+			row.controlEl.createSpan({ text: 'share records', cls: 'at-toggle-label' })
+			row.addToggle((toggle) =>
+				toggle
+					.setTooltip('Share my settled focus/break records with them')
+					.setValue(this.s.shareRecordsWith[member.personId] === true)
+					.onChange(async (value) => {
+						if (value) this.s.shareRecordsWith[member.personId] = true
+						else delete this.s.shareRecordsWith[member.personId]
+						await this.save()
+					})
+			)
+			row.controlEl.createSpan({ text: 'copy records', cls: 'at-toggle-label' })
+			row.addToggle((toggle) =>
+				toggle
+					.setTooltip('Copy their settled records into my log file')
+					.setValue(this.s.copyPeerLogFrom[member.personId] === true)
+					.onChange(async (value) => {
+						if (value) this.s.copyPeerLogFrom[member.personId] = true
+						else delete this.s.copyPeerLogFrom[member.personId]
+						await this.save()
+					})
+			)
 		}
 
 		const pairingRow = new Setting(containerEl)

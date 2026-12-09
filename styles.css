@@ -416,3 +416,15 @@ body.theme-dark .at-root {
 	color: var(--text-faint);
 	font-style: italic;
 }
+
+/* small visible labels between the per-member opt-in toggles (Settings → Presence → Room members) */
+.at-toggle-label {
+	font-size: 0.75rem;
+	color: var(--text-muted);
+	margin-left: 10px;
+	white-space: nowrap;
+}
+
+.at-toggle-label:first-child {
+	margin-left: 0;
+}
