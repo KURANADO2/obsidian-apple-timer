@@ -1,0 +1,190 @@
+# 苹果钟（Apple Timer）
+
+**语言**：[English](README.md) · 简体中文 · [日本語](README-JP.md)
+
+一款精美的 Obsidian 番茄工作法计时插件——侧边栏环形进度面板、声音提醒、可选的专注标题、dataview 友好的 Markdown 记录、任务锚点关联。开始第一个专注时段无需任何配置：标题可不填，完全离线运行，不收集任何遥测
+
+> **苹果钟（Apple Timer）是一个独立开源插件，玩的是 pomodoro（番茄）比喻的文字游戏，与 Apple Inc. 无任何关联、未获其认可。** 名字把番茄换成了苹果——🍎 取代 🍅——是一个水果文字游戏品牌
+
+## 功能特性
+
+- **环形进度面板**——SVG 倒计时圆环、阶段标签、当前循环的苹果串、今日小结（`N done · M min today`）
+- **状态栏迷你计时器**——专注时 `🍎 12:34`，休息时 `🍏 04:32`；点击打开面板；可关闭
+- **可选标题**——开始专注时段时可填可不填名称（标题永远不是必填项）
+- **完整的时段纪律**——暂停/继续、放弃（按实际经过分钟数记录）、跳过休息、`Interrupted +1` 计数（运行中的计数显示在按钮上，并写入记录的 `interruptions` 字段）、每 N 个专注时段一次长休息
+- **任务锚点**——在任意 `- [ ]` 任务行上右键，开始带锚点的专注时段；会追加 `^apple-xxxxxx` 块引用（后续时段复用；旧的 `^pomo-…` 引用继续有效），时段完成后在任务下写入一行小结子行。任务文本本身永远不会被修改
+- **Markdown 记录**——每个完成的专注时段都以 dataview 友好的列表项追加到 `Apple/YYYY-MM.md`（轮换：无/每日/每月/每年）；完成的休息也会记录，以 🍏 而非 🍎 标记；只追加写入，对 iCloud/git 同步的库安全
+- **声音提醒**——5 种内置 WebAudio 合成音色（不捆绑音频文件），或选用库中任意音频文件（mp3/wav/ogg/m4a/webm）；音量滑块；试听按钮；可选桌面通知
+- **重启可恢复**——计时器状态持久化在 `data.json`；若 Obsidian 关闭期间专注时段已完整走完，弹窗会询问你是否已完成（不会静默丢弃，也不会重复记录）
+- **移动端友好**——不使用 Node 专属 API，`isDesktopOnly: false`；缺失的 API（Notification、AudioContext）静默降级
+- **Presence（可选启用）**——在你自建的中继上与同伴互看实时专注状态；默认关闭、按对共享标题、无遥测（[详见下文](#presence可选启用)）
+
+## 安装
+
+尚未上架社区插件市场（提交审核中）。在此之前：
+
+1. 从最新 [GitHub Release](../../releases) 下载 `main.js`、`manifest.json`、`styles.css`
+2. 创建文件夹 `<你的库>/.obsidian/plugins/apple-timer/`，把三个文件放进去
+3. 在 Obsidian 中：设置 → 第三方插件 → 启用 **Apple Timer**
+
+需要 Obsidian 1.7.2 或更新版本。本仓库公开后，[BRAT](https://github.com/TfTHacker/obsidian42-brat) 用户也可以直接添加仓库 URL 安装
+
+## 使用
+
+- **零输入启动**：点击 🍎 侧边栏图标（或运行 *Apple Timer: Start or pause*）——面板打开，以当前笔记为锚点
+- **任务锚点启动**：光标放在 `- [ ]` 行上 → 右键 → **🍎 Start a focus session for this task**（代码块里的伪任务行会被忽略）
+- **面板**：标题输入框（专注中也可编辑）、Start/Pause/Resume、Abandon、Interrupted +1、Skip break、可点击跳转的锚点展示，以及 *Pick task*——从打开的笔记中挑选任务作锚点（专注进行中锁定——一时段一任务）
+
+| 命令 | 说明 |
+|---|---|
+| Open timer panel | 打开/聚焦侧边栏面板与标题输入框 |
+| Start or pause | 空闲 → 以当前笔记为锚点开始；运行中 → 暂停；已暂停 → 继续 |
+| Start a focus session for the current task | 锚定到光标所在的任务行 |
+| Abandon current session | 以 `abandoned` 状态记录，写入实际经过分钟数 |
+| Skip break | 立即结束当前休息 |
+
+## 数据格式
+
+**记录文件**：`<Log folder>/<轮换文件>.md`——按月轮换（默认）写入 `Apple/2026-12.md`；按日 `Apple/2026-12-01.md`；按年 `Apple/2026.md`；不轮换 `Apple/apple-log.md`。新文件以 `# Apple Timer Log 2026-12` 开头。记录只追加、从不改写；时段归档在**开始**的那天
+
+**记录行**（每时段一行；可选字段为空时省略；字段以空格分隔）：
+
+```markdown
+- 🍎 (title:: Write the design doc) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus) (interruptions:: 1) (anchor:: [[ProjectX#^apple-a1b2c3]]) (author:: jing)
+```
+
+每个值都是 dataview 内联字段，阅读视图会把整行渲染成统一的字段块：`🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done focus …`。无标题的行跳过标题块、直接以时间块开头——🍎 后的间距两种情况完全一致
+
+休息行以 🍏 开头并携带 `(kind:: break)`；每行都写 `kind`，因此所有行共享相同的列前缀，查询可直接按它过滤。旧版本写出的无 `kind` 历史行会经 🍎 标记解析为专注行，下方代码片段通过 `i.kind !== "break"` 继续将其计入。面板的今日小结**只统计专注行**
+
+```markdown
+- 🍏 (start:: 2026-12-01 10:25) (end:: 2026-12-01 10:30) (dur:: 5) (status:: done) (kind:: break)
+```
+
+| 字段 | 含义 |
+|---|---|
+| `title` | 内联字段，无标题时省略；已做净化：`::` → `: `、半角括号 → 全角括号，字段值既不会被误读也不会提前终止 |
+| `kind` | `focus` 或 `break`，新行必写——dataview 看不到 🍎/🍏 标记，这是可查询的时段类型 |
+| `start` / `end` | 本地时间 `YYYY-MM-DD HH:mm`，刻意保持人类可读：dataview 将其索引为字符串，原样即按时间顺序排序；日期运算用 `date(substr(start, 0, 10))`。字段以空格分隔，因为实测发现相邻括号会让 dataview 隔一个丢一个字段 |
+| `dur` | 整分钟数（数字，可直接 SUM）；放弃的时段记录实际经过分钟数 |
+| `status` | `done` 或 `abandoned` |
+| `interruptions` | 仅大于 0 时写入 |
+| `anchor` | 指向锚定笔记的 wikilink，任务级锚点带 `#^apple-…` 块（取名 `anchor` 是因为 dataview 在列表项上保留了 `task` 键名） |
+| `author` | 仅在设置中填写后写入（为 v2 多库场景预留） |
+
+早期实验版本写出的行（ISO-T 时间或旧 `task::` 键名）仍可正常参与统计与查询
+
+**任务子行**（时段完成后写在锚定任务下方，Tab 缩进，放弃的时段不写；可关闭）：
+
+```markdown
+- [ ] Finish the feature ^apple-a1b2c3
+	- [🍎:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)
+```
+
+**按任务汇总专注**——以 `dataviewjs` 代码块粘贴到任意笔记（文件夹按你的 Log folder 设置调整）：
+
+```dataviewjs
+const rows = dv.pages('"Apple"').file.lists.where(i => i.start && i.status === "done" && i.kind !== "break");
+const byTask = {};
+for (const r of rows) {
+  const link = r.anchor || r.task; // r.task covers rows written before the anchor rename
+  const key = link ? link.toString() : "(no anchor)";
+  (byTask[key] ??= { count: 0, minutes: 0 });
+  byTask[key].count += 1;
+  byTask[key].minutes += Number(r.dur) || 0;
+}
+dv.table(["Anchor", "🍎", "Minutes"],
+  Object.entries(byTask).sort((a, b) => b[1].minutes - a[1].minutes)
+    .map(([t, v]) => [t, v.count, v.minutes]));
+```
+
+> 🍎 键名替代了部分社区代码片段使用的 🍅 约定——如果你之前复制过此类片段，把代码里的 emoji 改一次即可
+
+## 设置
+
+| 分组 | 设置项 | 默认值 |
+|---|---|---|
+| Timers | Focus duration | 25 分钟（滑块 1–60） |
+| Timers | Seconds mode (testing) | 关——滑块切换为秒（专注 5–600，休息 1–300），用于快速端到端测试；切换时数值保留、单位改变 |
+| Timers | Short break / Long break | 5 / 15 分钟（1–30） |
+| Timers | Long break interval | 每 4 个专注时段（2–8） |
+| Automation | Auto-start breaks / Auto-start next focus session | 关 / 关（自动开始的专注继承上一个标题与锚点） |
+| Logging | Enable logging | 开 |
+| Logging | Log folder | `Apple` |
+| Logging | Log file rotation | Monthly |
+| Task linking | Write child line under task | 开 |
+| Task linking | Auto-append block reference | 开 |
+| Sound | Enable sound | 开 |
+| Sound | Alert sound | Chime（5 种内置 + 库内音频文件） |
+| Sound | Volume | 70% |
+| Sound | Also alert on break end | 开 |
+| Sound | System notification | 关（仅桌面端；启用时请求权限） |
+| Appearance | Show status bar timer | 开 |
+| Author | Author name | 空（为空时省略该字段） |
+| Presence | Enable presence | **关**——总开关；关闭 = 零网络请求 |
+| Presence | Relay URL / Room token | 空——你自建的中继（[relay/README.md](relay/README.md)） |
+| Presence | Display name | 空 → 回落到 Author name → “Anonymous” |
+| Presence | Let peers see my status / Show peers in my panel | 开 / 开——两个独立开关 |
+| Presence | Poll interval | 3 秒（2/3/5/10） |
+| Presence | Room members | 按对勾选 “Share my title with them”；复制/粘贴配对串；测试连接 |
+
+时长修改对后续阶段生效——运行中的时段保持原计划
+
+## Presence（可选启用）
+
+看到与你一起专注的人此刻是否专注——面板里实时显示对方的阶段、倒计时和今日 🍎 数，跨库、跨设备。Presence **默认关闭**，需要一个极小的自建中继（零依赖、纯内存），房间里所有人连到它；没有官方服务器
+
+**会发送什么**（仅在启用后、仅发往*你的*中继）：显示名、阶段、运行标志、剩余时间、循环位置、今日次数与分钟数、设备类型。你的时段**标题与任务文本**只发给 设置 → Presence → Room members 里你明确勾选的人——绝不发给整个房间；笔记路径永远不离开你的库
+
+**3 步建好一个房间：**
+
+1. 在任意常开机器上：`node relay/apple-presence-relay.mjs --gen-token`
+2. 启动中继：`RELAY_TOKEN=<token> node relay/apple-presence-relay.mjs`——systemd/Docker/tailscale 部署示例见 [relay/README.md](relay/README.md)
+3. 在 Obsidian → 设置 → Apple Timer → Presence：启用、填 Relay URL（如 `http://100.x.y.z:8787`）、粘贴 token
+
+**邀请他人：** *Copy pairing string* → 通过任意私密渠道发给对方 → 对方 *Paste pairing string*。配对串会自动填好中继设置并把你加入对方的成员列表（不会改动对方的显示名）。随后各自勾选 *Share my title with them*，完成按对标题共享。*Test connection* 可检测中继连通性
+
+**安全：** 中继运营者能看到房间内的全部流量（自建 = 自信任）；房间 token 即全部权限——持有者可读取房间内容，包括共享给其他成员的标题。房间只适合彼此信任的人；中继跨越你不信任的网络时，用 Tailscale 或 HTTPS 反向代理
+
+**无遥测、无官方中继服务器、默认关闭——总开关关闭时插件发出零网络请求**
+
+## 已知限制
+
+- 记录行格式固定（v1 无 Templater/模板引擎）；定制需求用 dataview 查询覆盖
+- `start`/`end` 以**本地时间**存储；从其他时区编辑记录文件不会做时区转换
+- 恰好在 0:00 暂停的休息与尚未开始的休息在快照中无法区分——仅影响外观（按钮文案）
+- 时段中途重启后，放弃时段的活跃分钟数按当前配置的专注时长计算（原始时长未持久化）
+- 面板的今日计数在启动和跨日时从记录文件重新播种；当天由其他机器新增的记录要在重载后才出现
+- 移动端的 Presence：被看到仅在 Obsidian 处于前台时有效——iOS/Android 会挂起后台 JS，离开应用约 15 秒后对方看到你转为过期状态
+- Presence 房间没有按人凭证：持有房间 token 的人可以读取共享给任意成员的标题——房间只对信任的人开放
+
+## 开发
+
+```
+src/
+  main.ts            插件入口：只做接线（事件、命令、持久化）
+  types.ts           全部共享类型
+  timer/engine.ts    纯计时器状态机（零 obsidian import）
+  format/time.ts     本地时间格式化辅助（纯函数）
+  records/format.ts  记录行与子行的格式化/解析（纯函数）
+  records/stats.ts   今日计数聚合（纯函数）
+  records/store.ts   只追加的库写入，藏在 VaultIO 接缝后
+  presence/          线路协议、按人 peer 合并、轮询客户端（纯逻辑，注入接缝）
+  anchor/            任务行解析、块引用 id、编辑器辅助
+  sound/sound.ts     WebAudio 合成、文件播放、通知守卫
+  settings.ts        设置页与默认值
+  ui/                侧边栏面板、任务选择器、状态栏、重启弹窗
+tests/               vitest 单元测试（obsidian 经 alias 桩替换）
+relay/               自建 Presence 中继（Node ≥18，零依赖——不属于插件包）
+```
+
+- `npm install && npm run dev`——watch 构建到 `main.js`
+- `npm run build`——类型检查 + 生产打包
+- `npm test`——vitest 单元测试套件
+- `npm run lint`——eslint（obsidianmd 插件规则）
+- 手动测试：`dev-vault/`（已 gitignore）通过软链把插件挂进一个临时库
+- 设计文档与实现计划：`docs/superpowers/`
+
+## 许可
+
+MIT——见 [LICENSE](LICENSE)

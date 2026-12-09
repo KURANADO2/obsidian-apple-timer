@@ -1,5 +1,7 @@
 # Apple Timer
 
+**Languages**: English · [简体中文](README-CN.md) · [日本語](README-JP.md)
+
 A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar panel, sound alerts, optional session titles, dataview-friendly Markdown logs, and task anchors. Zero configuration needed to start your first session: the title is optional, everything works offline, and no telemetry is collected.
 
 > **Apple Timer is an independent open-source plugin playing on the pomodoro (tomato) metaphor. It is not affiliated with, endorsed by, or related to Apple Inc.** The name swaps the tomato for an apple — 🍎 instead of 🍅 — as a fruit word-play brand.
