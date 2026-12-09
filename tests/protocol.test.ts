@@ -13,6 +13,7 @@ import {
 	buildPresenceMessage,
 	buildSlotId,
 	ensureDeviceSuffix,
+	forgetContact,
 	formatPairingString,
 	interpolateRemaining,
 	mergeMemberRoster,
@@ -317,6 +318,34 @@ describe('mergeMemberRoster', () => {
 			{ personId: 'p2', name: 'Bob' },
 			{ personId: 'p3', name: 'Cara' },
 		])
+	})
+})
+
+describe('forgetContact', () => {
+	function tables() {
+		return {
+			knownContacts: { p1: 'A', p2: 'B' } as Record<string, string>,
+			shareTitleWith: { p1: true } as Record<string, boolean>,
+			shareRecordsWith: { p1: true, p2: true } as Record<string, boolean>,
+			copyPeerLogFrom: { p1: true } as Record<string, boolean>,
+		}
+	}
+
+	test('drops the contact and resets every per-pair opt-in for them', () => {
+		const t = tables()
+		forgetContact(t, 'p1')
+		expect(t).toEqual({
+			knownContacts: { p2: 'B' },
+			shareTitleWith: {},
+			shareRecordsWith: { p2: true },
+			copyPeerLogFrom: {},
+		})
+	})
+
+	test('forgetting an unregistered personId is a no-op', () => {
+		const t = tables()
+		forgetContact(t, 'p9')
+		expect(t).toEqual(tables())
 	})
 })
 

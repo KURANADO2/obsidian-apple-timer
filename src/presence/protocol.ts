@@ -419,6 +419,26 @@ export function mergeMemberRoster(
 		.sort((a, b) => a.name.localeCompare(b.name))
 }
 
+/**
+ * Forget a registered contact: drop them from the contacts roster and reset
+ * every per-pair opt-in (title, records both directions). Discovered-but-
+ * unregistered peers are untouched — they live in the room, not in settings.
+ */
+export function forgetContact(
+	tables: {
+		knownContacts: Record<string, string>
+		shareTitleWith: Record<string, boolean>
+		shareRecordsWith: Record<string, boolean>
+		copyPeerLogFrom: Record<string, boolean>
+	},
+	personId: string
+): void {
+	delete tables.knownContacts[personId]
+	delete tables.shareTitleWith[personId]
+	delete tables.shareRecordsWith[personId]
+	delete tables.copyPeerLogFrom[personId]
+}
+
 // ---- device suffix (design §9.2 / §14.7) ----
 
 export interface KeyValueStore {
