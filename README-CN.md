@@ -117,7 +117,7 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Sound | Enable sound | 开 |
 | Sound | Alert sound | Chime（5 种内置 + 库内音频文件） |
 | Sound | Volume | 70% |
-| Sound | Repeat | 1 (alert plays 1–5 times, 1.5s gap) |
+| Sound | Repeat | 1 (alert plays 1–5 times, 0.5s gap) |
 | Sound | Also alert on break end | 开 |
 | Sound | System notification | 关（仅桌面端；启用时请求权限） |
 | Appearance | Show status bar timer | 开 |

@@ -6,7 +6,7 @@
 
 export const REPEAT_MIN = 1
 export const REPEAT_MAX = 5
-export const REPEAT_GAP_SEC = 1.5
+export const REPEAT_GAP_SEC = 0.5
 
 /** sanitize the persisted repeat count: legacy data may miss the field entirely */
 export function clampRepeat(n: number): number {

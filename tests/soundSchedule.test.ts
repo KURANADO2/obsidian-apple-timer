@@ -7,7 +7,7 @@ import {
 test('repeat bound constants', () => {
 	expect(REPEAT_MIN).toBe(1)
 	expect(REPEAT_MAX).toBe(5)
-	expect(REPEAT_GAP_SEC).toBe(1.5)
+	expect(REPEAT_GAP_SEC).toBe(0.5)
 })
 
 describe('clampRepeat', () => {
@@ -48,10 +48,10 @@ describe('repeatOffsets', () => {
 		expect(repeatOffsets(1.25, REPEAT_GAP_SEC, 1)).toEqual([0])
 	})
 	test('three plays spaced by duration + gap', () => {
-		expect(repeatOffsets(1.25, REPEAT_GAP_SEC, 3)).toEqual([0, 2.75, 5.5])
+		expect(repeatOffsets(1.25, REPEAT_GAP_SEC, 3)).toEqual([0, 1.75, 3.5])
 	})
 	test('long custom file uses real duration (Review Focus 3)', () => {
-		expect(repeatOffsets(30, REPEAT_GAP_SEC, 2)).toEqual([0, 31.5])
+		expect(repeatOffsets(30, REPEAT_GAP_SEC, 2)).toEqual([0, 30.5])
 	})
 	test('count clamps to REPEAT_MAX', () => {
 		expect(repeatOffsets(1, REPEAT_GAP_SEC, 99)).toHaveLength(REPEAT_MAX)
