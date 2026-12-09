@@ -55,3 +55,19 @@ describe('todayStats', () => {
 		expect(todayStats(records, new Date(2026, 11, 2, 0, 30).getTime())).toEqual({ count: 0, minutes: 0 })
 	})
 })
+
+describe('todayStats author filter (rule A, design §5.5)', () => {
+	const NOW = new Date(2026, 11, 1, 18, 0).getTime()
+	const mine = rec({ author: 'jing', startMs: new Date(2026, 11, 1, 11, 36).getTime() })
+	const peer = rec({ author: 'xiaoming', startMs: new Date(2026, 11, 1, 12, 10).getTime() })
+	const legacyNoAuthor = rec({ author: '', startMs: new Date(2026, 11, 1, 9, 0).getTime(), durationMinutes: 15 })
+
+	test('own-author and unsigned legacy rows count; peer rows do not', () => {
+		expect(todayStats([mine, peer, legacyNoAuthor], NOW, 'jing')).toEqual({ count: 2, minutes: 25 + 15 })
+	})
+
+	test('empty ownAuthor counts only unsigned rows', () => {
+		expect(todayStats([mine, peer], NOW, '')).toEqual({ count: 0, minutes: 0 })
+		expect(todayStats([legacyNoAuthor], NOW, '')).toEqual({ count: 1, minutes: 15 })
+	})
+})

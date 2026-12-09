@@ -543,7 +543,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.statsDay = dayKey(now)
 		try {
 			const content = await this.store.readToday(now)
-			this.todayStats = computeTodayStats(parseRecordLines(content), now)
+			this.todayStats = computeTodayStats(parseRecordLines(content), now, this.settings.author)
 		} catch (e) {
 			// a broken/unreachable log must not break startup — the panel shows zeros
 			console.warn('Apple Timer: could not load today stats baseline', e)
