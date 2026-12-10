@@ -17,7 +17,7 @@
 - **声音提醒**——5 种内置 WebAudio 合成音色（不捆绑音频文件），或选用库中任意音频文件（mp3/wav/ogg/m4a/webm）；音量滑块；重复 1–5 遍不怕错过；试听按钮；可选桌面通知
 - **重启可恢复**——计时器状态持久化在 `data.json`；若 Obsidian 关闭期间专注时段已完整走完，弹窗会询问你是否已完成（不会静默丢弃，也不会重复记录）
 - **移动端友好**——不使用 Node 专属 API，`isDesktopOnly: false`；缺失的 API（Notification、AudioContext）静默降级
-- **Presence（可选启用）**——在你自建的中继上与同伴互看实时专注状态；默认关闭、按对共享标题、无遥测（[详见下文](#presence可选启用)）
+- **Presence（可选启用）**——在你自建的中继上与同伴互看实时专注状态；默认关闭、按对共享标题、可选互抄结算记录、无遥测（[详见下文](#presence可选启用)）
 
 ## 安装
 
@@ -50,29 +50,27 @@
 **记录行**（每时段一行；可选字段为空时省略；字段以空格分隔）：
 
 ```markdown
-- 🍎 (title:: Write the design doc) (start:: 2026-12-01 10:00) (end:: 2026-12-01 10:25) (dur:: 25) (status:: done) (kind:: focus) (interruptions:: 1) (anchor:: [[ProjectX#^apple-a1b2c3]]) (author:: jing)
+- 🍎 (title:: Write the design doc) (start:: 2026-12-01T10:00:00+08:00) (end:: 2026-12-01T10:25:00+08:00) (dur:: 25) (status:: done) (kind:: focus) (interruptions:: 1) (anchor:: [[ProjectX#^apple-a1b2c3]]) (author:: jing)
 ```
 
-每个值都是 dataview 内联字段，阅读视图会把整行渲染成统一的字段块：`🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done focus …`。无标题的行跳过标题块、直接以时间块开头——🍎 后的间距两种情况完全一致
+每个值都是 dataview 内联字段，阅读视图会把整行渲染成统一的字段块：`🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done focus …`。无标题的行跳过标题块、直接以时间块开头——🍎 后的间距两种情况完全一致。**一次性 dataview 配置**：时间戳是带秒和 UTC 偏移的 ISO-8601，dataview 会解析为日期对象；请把 Dataview → General → **Date + Time Format** 配为 `yyyy-MM-dd HH:mm`，字段块才会像上例那样干净（用 dataview 默认格式会渲染成 `10:00 AM - December 01, 2026`）
 
 休息行以 🍏 开头并携带 `(kind:: break)`；每行都写 `kind`，因此所有行共享相同的列前缀，查询可直接按它过滤。旧版本写出的无 `kind` 历史行会经 🍎 标记解析为专注行，下方代码片段通过 `i.kind !== "break"` 继续将其计入。面板的今日小结**只统计专注行**
 
 ```markdown
-- 🍏 (start:: 2026-12-01 10:25) (end:: 2026-12-01 10:30) (dur:: 5) (status:: done) (kind:: break)
+- 🍏 (start:: 2026-12-01T10:25:00+08:00) (end:: 2026-12-01T10:30:00+08:00) (dur:: 5) (status:: done) (kind:: break)
 ```
 
 | 字段 | 含义 |
 |---|---|
 | `title` | 内联字段，无标题时省略；已做净化：`::` → `: `、半角括号 → 全角括号，字段值既不会被误读也不会提前终止 |
 | `kind` | `focus` 或 `break`，新行必写——dataview 看不到 🍎/🍏 标记，这是可查询的时段类型 |
-| `start` / `end` | 本地时间 `YYYY-MM-DD HH:mm`，刻意保持人类可读：dataview 将其索引为字符串，原样即按时间顺序排序；日期运算用 `date(substr(start, 0, 10))`。字段以空格分隔，因为实测发现相邻括号会让 dataview 隔一个丢一个字段 |
+| `start` / `end` | 绝对时刻 `YYYY-MM-DDTHH:mm:ss±HH:mm`（写入方本地墙钟 + UTC 偏移、真实秒数）。dataview 解析为日期对象：排序与比较按真时刻、跨时区正确；阅读视图按**观看者本地时区**渲染。dataviewjs/dateformat 里直接做日期运算（`dateformat(start, "yyyy-MM-dd")`、`start >= date(...)`）——旧的 `date(substr(start, 0, 10))` 字符串写法不再适用。字段以空格分隔，因为实测发现相邻括号会让 dataview 隔一个丢一个字段 |
 | `dur` | 整分钟数（数字，可直接 SUM）；放弃的时段记录实际经过分钟数 |
 | `status` | `done` 或 `abandoned` |
 | `interruptions` | 仅大于 0 时写入 |
-| `anchor` | 指向锚定笔记的 wikilink，任务级锚点带 `#^apple-…` 块（取名 `anchor` 是因为 dataview 在列表项上保留了 `task` 键名） |
-| `author` | 仅在设置中填写后写入（为 v2 多库场景预留） |
-
-早期实验版本写出的行（ISO-T 时间或旧 `task::` 键名）仍可正常参与统计与查询
+| `anchor` | 指向锚定笔记的 wikilink，任务级锚点带 `#^apple-…` 块（取名 `anchor` 是因为 dataview 在列表项上保留了 `task` 键名）；从对方抄来的行不带 anchor |
+| `author` | 仅在设置中填写后写入；从对方抄来的行带对方的 author，面板今日小结只统计自己 author（或无 author）的行。房间信任模型下的例外：某 peer 的 author 与你的 Author 同名时，其抄来行会计入你的今日小结 |
 
 **任务子行**（时段完成后写在锚定任务下方，Tab 缩进，放弃的时段不写；可关闭）：
 
@@ -128,7 +126,7 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Presence | Display name | 空 → 回落到 Author name → “Anonymous” |
 | Presence | Let peers see my status / Show peers in my panel | 开 / 开——两个独立开关 |
 | Presence | Poll interval | 3 秒（2/3/5/10） |
-| Presence | Room members | 按对勾选 “Share my title with them”；复制/粘贴配对串；测试连接 |
+| Presence | Room members | 按人 opt-in（标签 `share my title` / `share my records` / `copy their records`）：共享标题、共享结算记录、抄收对方结算记录；行上 ✕ = 重置该人（清登记 + 全部 opt-in 关）；复制/粘贴配对串；测试连接 |
 
 时长修改对后续阶段生效——运行中的时段保持原计划
 
@@ -136,7 +134,7 @@ dv.table(["Anchor", "🍎", "Minutes"],
 
 看到与你一起专注的人此刻是否专注——面板里实时显示对方的阶段、倒计时和今日 🍎 数，跨库、跨设备。Presence **默认关闭**，需要一个极小的自建中继（零依赖、纯内存），房间里所有人连到它；没有官方服务器
 
-**会发送什么**（仅在启用后、仅发往*你的*中继）：显示名、阶段、运行标志、剩余时间、循环位置、今日次数与分钟数、设备类型。你的时段**标题与任务文本**只发给 设置 → Presence → Room members 里你明确勾选的人——绝不发给整个房间；笔记路径永远不离开你的库
+**会发送什么**（仅在启用后、仅发往*你的*中继）：显示名、阶段、运行标志、剩余时间、循环位置、今日次数与分钟数、设备类型。你的时段**标题与任务文本**只发给 设置 → Presence → Room members 里你明确勾选的人——绝不发给整个房间；笔记路径永远不离开你的库。已完成时段的**记录**（起止/时长/状态/中断数，标题仅对标题勾选者附带）走同一条按人通道，只发给勾了 *share my records* 的人
 
 **3 步建好一个房间：**
 
@@ -146,6 +144,10 @@ dv.table(["Anchor", "🍎", "Minutes"],
 
 **邀请他人：** *Copy pairing string* → 通过任意私密渠道发给对方 → 对方 *Paste pairing string*。配对串会自动填好中继设置并把你加入对方的成员列表（不会改动对方的显示名）。随后各自勾选 *Share my title with them*，完成按对标题共享。*Test connection* 可检测中继连通性
 
+**配对串何时点、何时不用点**：每个客户端填好 relay URL + room token 就足以进房间互见——如果所有客户端都是你自己配置（自己的测试库、自己的多台机器），这两个按钮一次都不用点。配对串服务于两个人异步交接的场景：它把 relay URL、room token、发送方 id 与显示名打包成一行，免去手抄 64 位十六进制 token（错一个字符就是静默 404），并且粘贴时会**把发送方登记为联系人——离线也在你的成员列表里**，这是在他首次上线前就勾好 opt-in 的唯一途径。每邀请一个人点一次 *Copy pairing string*，经私密渠道发给他（串内含房间 token）；每收到一条串点一次 *Paste pairing string*。粘贴自己的串会被当场拒绝
+
+**结算记录互抄（默认关、双向逐人勾选）**：在 设置 → Presence → Room members 里，*share my records* 把你已完成/放弃的专注与休息行只发给勾选的那个人；*copy their records* 把收到的行按对方 author 写进你自己的日志文件。一条记录落盘需要**双方互相勾选**，且只在新鲜期内：记录随广播捎带 3 分钟、接收方只接受槽龄 3 分钟内的槽位，因此一个时段最迟在结算后约 6 分钟出现在对方日志里；更旧的（对方离线、你离线、presence 关）按设计永不补抄。抄来的行不带 `anchor`（任务路径永不出对方的库），也永不计入你的今日小结。升级顺序要紧：先升 relay，再升两端插件——旧 relay 会静默丢弃记录通道
+
 **安全：** 中继运营者能看到房间内的全部流量（自建 = 自信任）；房间 token 即全部权限——持有者可读取房间内容，包括共享给其他成员的标题。房间只适合彼此信任的人；中继跨越你不信任的网络时，用 Tailscale 或 HTTPS 反向代理
 
 **无遥测、无官方中继服务器、默认关闭——总开关关闭时插件发出零网络请求**
@@ -153,12 +155,13 @@ dv.table(["Anchor", "🍎", "Minutes"],
 ## 已知限制
 
 - 记录行格式固定（v1 无 Templater/模板引擎）；定制需求用 dataview 查询覆盖
-- `start`/`end` 以**本地时间**存储；从其他时区编辑记录文件不会做时区转换
+- `start`/`end` 以带 UTC 偏移的绝对时刻存储；dataview 按观看者本地时区渲染（需一次性配置 Dataview → General → Date + Time Format 才有干净字段块）；裸文本（源码视图/git diff）显示写入方墙钟，跨时区抄来的同一时段在源码视图里读着不同、但指同一时刻
 - 恰好在 0:00 暂停的休息与尚未开始的休息在快照中无法区分——仅影响外观（按钮文案）
 - 时段中途重启后，放弃时段的活跃分钟数按当前配置的专注时长计算（原始时长未持久化）
 - 面板的今日计数在启动和跨日时从记录文件重新播种；当天由其他机器新增的记录要在重载后才出现
 - 移动端的 Presence：被看到仅在 Obsidian 处于前台时有效——iOS/Android 会挂起后台 JS，离开应用约 15 秒后对方看到你转为过期状态
 - Presence 房间没有按人凭证：持有房间 token 的人可以读取共享给任意成员的标题——房间只对信任的人开放
+- 同一 vault 在两台设备同时在线时，同步时差窗口内 peer 记录可能重复落行（去重键经 data.json 同步，但运行中的实例不热重载对方写入的键）——已接受的限制
 
 ## 开发
 
