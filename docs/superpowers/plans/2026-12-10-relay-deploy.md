@@ -90,8 +90,8 @@ git commit -m "feat(relay): one-shot systemd installer script"
 - 仓库内无新文件（运维操作）；改动主检出区的本地配置 `data.json`（gitignored，不属于提交物）
 
 **Interfaces:**
-- Consumes: Task 1 的 `relay/install.sh` 及其环境变量契约；现有 token（主检出 `data.json` 的 `roomToken`，当前值 `a904ee…9fc1`，执行时以文件实际值为准）
-- Produces: 运行中的服务器 relay `http://100.84.64.88:8787`（同一 token）；**安装脚本的真实完整输出**（Task 3 事实核对用）；Mac 本地 relay 已停、插件已指向服务器
+- Consumes: Task 1 的 `relay/install.sh` 及其环境变量契约；现有 token（主检出 `data.json` 的 `roomToken`，执行时以文件实际值为准）
+- Produces: 运行中的服务器 relay `http://100.x.y.z:8787`（同一 token）；**安装脚本的真实完整输出**（Task 3 事实核对用）；Mac 本地 relay 已停、插件已指向服务器
 
 - [ ] **Step 1: 记录 Mac 现状（回滚依据）**
 
@@ -100,8 +100,8 @@ Expected: 记下 PID 与完整命令行（含 RELAY_TOKEN/RELAY_PORT 环境变�
 
 - [ ] **Step 2: 确认 ssh 可达与服务器环境**
 
-Run: `ssh ubuntu.tail28c408.ts.net 'lsb_release -ds; command -v node && node -v; systemctl --version | head -1; sudo -n true 2>&1' `
-Expected: 拿到 Ubuntu 版本号、node 现状、sudo 是否免密。主机名不通则依次试 `ubuntu@100.84.64.88`、`root@100.84.64.88`；全部失败问用户 ssh 方式。sudo 需要密码时后续步骤改用 `ssh -t`
+Run: `ssh <server> 'lsb_release -ds; command -v node && node -v; systemctl --version | head -1; sudo -n true 2>&1' `
+Expected: 拿到 Ubuntu 版本号、node 现状、sudo 是否免密。主机名不通则依次试 `ubuntu@100.x.y.z`、`root@100.x.y.z`；全部失败问用户 ssh 方式。sudo 需要密码时后续步骤改用 `ssh -t`
 
 - [ ] **Step 3: 上传三个文件（scp，不依赖 git push）**
 
@@ -135,7 +135,7 @@ Expected: inactive 则跳过；active 则 `sudo ufw allow in on tailscale0 to an
 
 - [ ] **Step 9: Mac 端跨网验证**
 
-Run: `curl -s -o /dev/null -w "%{http_code}\n" http://100.84.64.88:8787/apple-presence/v1/room` 及带 token 版本
+Run: `curl -s -o /dev/null -w "%{http_code}\n" http://100.x.y.z:8787/apple-presence/v1/room` 及带 token 版本
 Expected: `404` 与 `200` JSON——tailscale 链路通
 
 - [ ] **Step 10: 停 Mac 本地 relay**
@@ -145,7 +145,7 @@ Expected: 无输出（端口已释放）。回滚命令写进交付汇报
 
 - [ ] **Step 11: 改插件指向**
 
-在主检出区（非工作树）：`grep -rl '"relayUrl"' ~/Code/GitHub/obsidian-apple-timer --include=data.json`（排除 node_modules），把命中的每个 data.json 的 `relayUrl` 改为 `http://100.84.64.88:8787`（token 不变）。Obsidian 若在运行，提醒用户重载插件（或设置面板里直接改 URL）后再验证
+在主检出区（非工作树）：`grep -rl '"relayUrl"' ~/Code/GitHub/obsidian-apple-timer --include=data.json`（排除 node_modules），把命中的每个 data.json 的 `relayUrl` 改为 `http://100.x.y.z:8787`（token 不变）。Obsidian 若在运行，提醒用户重载插件（或设置面板里直接改 URL）后再验证
 
 - [ ] **Step 12: 用户验收**
 

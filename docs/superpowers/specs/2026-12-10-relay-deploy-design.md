@@ -6,7 +6,7 @@
 
 ## 1. 意图与动机
 
-中继服务目前由用户手动在本地 Mac 起进程（插件指向 `http://127.0.0.1:8799`），Mac 非常驻、关机即房间消失。用户要把它迁到自己的 Ubuntu 服务器（Tailscale 内，`100.84.64.88`）常驻并开机自启。同时站在插件其他用户的角度：装完插件后部署中继的门槛要尽可能低——README 给出清晰部署步骤，最好一行命令装完，服务随机器重启自动拉起。
+中继服务目前由用户手动在本地 Mac 起进程（插件指向 `http://127.0.0.1:8799`），Mac 非常驻、关机即房间消失。用户要把它迁到自己的 Ubuntu 服务器（Tailscale 内）常驻并开机自启。同时站在插件其他用户的角度：装完插件后部署中继的门槛要尽可能低——README 给出清晰部署步骤，最好一行命令装完，服务随机器重启自动拉起。
 
 ## 2. 目标 / 非目标 / 反目标
 
@@ -62,7 +62,7 @@
 1. Node 检测逻辑：`command -v node` + 版本比较 ≥18；缺失/过旧时走 NodeSource（`curl -fsSL https://deb.nodesource.com/setup_22.x | bash -` + `apt-get install -y nodejs`），仅限 Debian/Ubuntu 系，其他发行版报错退出并提示手动装 Node
 2. 文件来源判定：脚本同目录存在两个 `.mjs` → 本地拷贝；否则从 raw.githubusercontent.com 下载（版本跟随 main 分支）
 3. 三语 README presence 节文案与 relay/README.md 重排的具体措辞
-4. 迁移操作序列：ssh ubuntu → 上传 relay 文件与脚本（scp，不依赖 push）→ `RELAY_TOKEN=<现有 token> sudo -E bash install.sh` → 找到并停掉 Mac 上的 relay 进程 → 改插件 data.json 的 relayUrl 为 `http://100.84.64.88:8787` → 插件 Test connection 验证 → 房间成员可见性验证
+4. 迁移操作序列：ssh ubuntu → 上传 relay 文件与脚本（scp，不依赖 push）→ `RELAY_TOKEN=<现有 token> sudo -E bash install.sh` → 找到并停掉 Mac 上的 relay 进程 → 改插件 data.json 的 relayUrl 为 `http://100.x.y.z:8787` → 插件 Test connection 验证 → 房间成员可见性验证
 
 ## 7. 验收标准
 
