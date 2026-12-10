@@ -2,8 +2,12 @@ name: Release
 
 on:
   push:
+    # Tags must be the bare manifest version — `1.3.0`, NOT `v1.3.0`. The
+    # Obsidian community directory looks up the release by the literal version
+    # string in manifest.json, so a v-prefixed tag is never found and the plugin
+    # is rejected with "No release matches your manifest version".
     tags:
-      - 'v*'
+      - '[0-9]*'
 
 permissions:
   contents: write
@@ -31,13 +35,19 @@ jobs:
 
       - name: Verify tag matches manifest version
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
+          TAG="$GITHUB_REF_NAME"
           VERSION="$(node -p "require('./manifest.json').version")"
+          case "$TAG" in
+            v*)
+              echo "::error::tag '$TAG' carries a 'v' prefix. The Obsidian directory looks releases up by the bare manifest version ('$VERSION'), so a v-prefixed tag can never be matched. Retag as '$VERSION'."
+              exit 1
+              ;;
+          esac
           if [ "$TAG" != "$VERSION" ]; then
-            echo "::error::tag v$TAG does not match manifest version $VERSION"
+            echo "::error::tag '$TAG' does not match manifest version '$VERSION'"
             exit 1
           fi
-          echo "Tag v$TAG matches manifest version $VERSION"
+          echo "Tag '$TAG' matches manifest version"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
