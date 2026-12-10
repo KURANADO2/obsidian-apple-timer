@@ -20,3 +20,16 @@
 - 测试环境 obsidian 包由 tests/obsidian-stub.ts 经 vitest alias 顶替（npm 包无运行时代码）
 - GUI 自动化验证工具链在 /tmp/at-gui/cdp.mjs（Obsidian --remote-debugging-port=9222 + 原生 CDP）；用完必须让用户以普通方式重启 Obsidian 关闭端口
 - 用户级约定（工作树、合并入 main 不 push、followups 登记簿等）见 ~/.claude/CLAUDE.md
+
+## 发布约定（社区插件市场，2026-12-10 首次上架实测）
+
+- **发布 tag 用裸版本号，禁止 `v` 前缀**：目录按 `manifest.json` 的 version 字面值去找同名 tag 的 Release，`v1.3.0` 永远匹配不上 `1.3.0`，自动审查直接报「No release matches your manifest version」并挡住上架。`.github/workflows/release.yml` 的触发 glob 已改为 `[0-9]*`，verify 步骤会显式拒绝带 `v` 的 tag 并提示重打——不要改回 `v*`
+- 发版三处版本号必须同步：`manifest.json`、`package.json`、`versions.json` 补一行 `"<version>": "<minAppVersion>"`（tests/versionMeta.test.ts 守着第三处）
+- Release 一律由 CI 产出（tag 触发 → build + test + 校验 tag 与 manifest 一致 → 挂 main.js / manifest.json / styles.css），不要手动建 Release
+- **本地测试通过 ≠ CI 通过**：CI runner 是 UTC，开发机在东八区。凡涉及时区、本地化、locale 的断言必须在 `TZ=UTC npm test` 下复跑。vitest.config.ts 已钉 `env.TZ = 'Asia/Shanghai'` 保证确定性，别删——记录行契约断言里的字面量 `+08:00` 与三语 README 示例对齐，靠的就是它
+- workflow 只在 tag push 时触发，**合并入 main 没有任何 CI 把关**，问题要等到打 tag 才暴露；推 tag 前务必本地跑一遍 `npm test && npm run build`
+- 提交入口是 https://community.obsidian.md （Obsidian 账号登录 → 关联 GitHub → 认领 id），**不是**往 obsidianmd/obsidian-releases 提 PR（老流程已废）。只有首个版本要手动提交，之后发新 Release 客户端自动拉取；自动审查报错时修复必须发**更高版本号**的新 Release，不能改已发布的 tag
+- 上架后改 README **不需要发新版本**：目录渲染的是默认分支 HEAD 的 `README.md`，提交推送即生效
+- **README 里所有链接必须用绝对 URL**：目录只重写图片的相对路径，普通相对链接（`../../releases`、`README-CN.md`、`LICENSE`）会解析到 community.obsidian.md 域名下并 404
+- 插件 id `apple-timer` 已在目录认领范围内确认唯一（2026-12-10 比对全量 11456 个插件）；id 不可改，改了等于换插件
+- **命令 ID 不要带 `apple-timer-` 前缀**：Obsidian 会自动把命令挂在插件 id 下，前缀重复会变成 `apple-timer:apple-timer-toggle`。上架后改命令 ID 会静默清掉所有用户已绑的快捷键，属破坏性变更
