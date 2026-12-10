@@ -184,7 +184,6 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				slider
 					.setLimits(focusSpec.min, focusSpec.max, focusSpec.step)
 					.setValue(minutesToSlider(this.s.secondsMode, this.s.focusMinutes))
-					.setDynamicTooltip()
 					.onChange(async (value) => {
 						this.s.focusMinutes = sliderToMinutes(this.s.secondsMode, value)
 						await this.save()
@@ -199,7 +198,6 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				slider
 					.setLimits(breakSpec.min, breakSpec.max, breakSpec.step)
 					.setValue(minutesToSlider(this.s.secondsMode, this.s.shortBreakMinutes))
-					.setDynamicTooltip()
 					.onChange(async (value) => {
 						this.s.shortBreakMinutes = sliderToMinutes(this.s.secondsMode, value)
 						await this.save()
@@ -213,7 +211,6 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				slider
 					.setLimits(breakSpec.min, breakSpec.max, breakSpec.step)
 					.setValue(minutesToSlider(this.s.secondsMode, this.s.longBreakMinutes))
-					.setDynamicTooltip()
 					.onChange(async (value) => {
 						this.s.longBreakMinutes = sliderToMinutes(this.s.secondsMode, value)
 						await this.save()
@@ -227,7 +224,6 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				slider
 					.setLimits(2, 8, 1)
 					.setValue(this.s.longBreakInterval)
-					.setDynamicTooltip()
 					.onChange(async (value) => {
 						this.s.longBreakInterval = value
 						await this.save()
@@ -372,7 +368,6 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				slider
 					.setLimits(0, 100, 1)
 					.setValue(this.s.volume)
-					.setDynamicTooltip()
 					.onChange(async (value) => {
 						this.s.volume = value
 						await this.save()
@@ -386,7 +381,6 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				slider
 					.setLimits(REPEAT_MIN, REPEAT_MAX, 1)
 					.setValue(clampRepeat(this.s.soundRepeat))
-					.setDynamicTooltip()
 					.onChange(async (value) => {
 						this.s.soundRepeat = value
 						await this.save()
@@ -400,7 +394,6 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				slider
 					.setLimits(GAP_MIN_SEC, GAP_MAX_SEC, 0.1)
 					.setValue(clampGap(this.s.soundGapSec))
-					.setDynamicTooltip()
 					.onChange(async (value) => {
 						this.s.soundGapSec = value
 						await this.save()

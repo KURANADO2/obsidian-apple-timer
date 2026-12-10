@@ -108,7 +108,7 @@ export class SnapshotPersistence {
 	rulingPending = false
 	private lastJson = ''
 	private lastSaveMs = 0
-	private trailingTimer: ReturnType<typeof setTimeout> | null = null
+	private trailingTimer: number | null = null
 
 	constructor(
 		private readState: () => TimerSnapshot | null,
@@ -132,7 +132,7 @@ export class SnapshotPersistence {
 
 	private scheduleTrailing(): void {
 		if (this.trailingTimer !== null) return
-		this.trailingTimer = setTimeout(() => {
+		this.trailingTimer = window.setTimeout(() => {
 			this.trailingTimer = null
 			void this.save(true)
 		}, this.throttleMs)
@@ -140,7 +140,7 @@ export class SnapshotPersistence {
 
 	dispose(): void {
 		if (this.trailingTimer !== null) {
-			clearTimeout(this.trailingTimer)
+			window.clearTimeout(this.trailingTimer)
 			this.trailingTimer = null
 		}
 	}

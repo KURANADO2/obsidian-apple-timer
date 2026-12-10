@@ -11,6 +11,9 @@ export default defineConfig({
 	test: {
 		environment: 'node',
 		include: ['tests/**/*.test.ts'],
+		// src/ uses window.setTimeout and window.activeDocument; the node
+		// environment has no window, so shim it before test files load.
+		setupFiles: ['./tests/setupBrowserGlobals.ts'],
 		// record-format fixtures build instants from local wall-clock components
 		// (`new Date(2026, 11, 1, 10, 0)`), and formatRecordLine renders them back
 		// in the writer's local zone — which is the intended contract, since the

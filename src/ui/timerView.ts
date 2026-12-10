@@ -238,7 +238,10 @@ export class TimerView extends ItemView {
 
 		// title input: editable in idle and focus only
 		this.titleInputEl.disabled = snap.phase !== 'idle' && snap.phase !== 'focus'
-		if (document.activeElement !== this.titleInputEl && this.titleInputEl.value !== snap.title) {
+		// activeDocument, not document: this view can live in a popout window,
+		// where the global document is the main window's and activeElement would
+		// never match the title input (declared as a global by the obsidian typings)
+		if (activeDocument.activeElement !== this.titleInputEl && this.titleInputEl.value !== snap.title) {
 			this.titleInputEl.value = snap.title
 		}
 
