@@ -44,10 +44,14 @@ node_major() {
 if ! command -v node >/dev/null 2>&1 || [[ "$(node_major)" -lt 18 ]]; then
 	if command -v apt-get >/dev/null 2>&1; then
 		echo "==> Installing Node.js 22 LTS via NodeSource (missing or older than 18) ..."
-		curl -fsSL https://deb.nodesource.com/setup_22.x -o /tmp/nodesource_setup.sh
-		bash /tmp/nodesource_setup.sh
+		# mktemp, never a fixed path in world-writable /tmp (CWE-377); trap cleans up even on failure
+		NS_SETUP="$(mktemp)"
+		trap 'rm -f "$NS_SETUP"' EXIT
+		curl -fsSL https://deb.nodesource.com/setup_22.x -o "$NS_SETUP" || die "failed to download the NodeSource setup script"
+		bash "$NS_SETUP"
 		apt-get install -y nodejs
-		rm -f /tmp/nodesource_setup.sh
+		rm -f "$NS_SETUP"
+		trap - EXIT
 		hash -r
 	else
 		die "Node.js >= 18 is required and this is not an apt-based system — install Node.js manually, then re-run this script"
@@ -141,6 +145,10 @@ systemctl restart "$SERVICE"
 PROBE_HOST="$BIND"
 if [[ "$BIND" == "0.0.0.0" || "$BIND" == "::" ]]; then
 	PROBE_HOST=127.0.0.1
+fi
+if [[ "$PROBE_HOST" == *:* ]]; then
+	# IPv6 literals must be bracketed inside a URL: http://[::1]:8787/...
+	PROBE_HOST="[$PROBE_HOST]"
 fi
 URL="http://$PROBE_HOST:$PORT/apple-presence/v1/room"
 echo "==> Health-checking $URL ..."
