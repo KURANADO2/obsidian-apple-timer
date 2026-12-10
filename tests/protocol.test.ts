@@ -234,7 +234,7 @@ describe('stale math', () => {
 
 describe('pairing string', () => {
 	test('round-trip incl. unicode name', () => {
-		const payload = { url: 'http://100.68.1.2:8787', token: 'abc123', personId: 'p-9', name: '静🍎' }
+		const payload = { url: 'http://203.0.113.2:8787', token: 'abc123', personId: 'p-9', name: '静🍎' }
 		const formatted = formatPairingString(payload)
 		expect(formatted.startsWith(PAIRING_PREFIX)).toBe(true)
 		expect(parsePairingString(formatted)).toEqual(payload)
