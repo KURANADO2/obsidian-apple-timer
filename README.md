@@ -124,7 +124,7 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Appearance | Show status bar timer | on |
 | Author | Author name | empty (field omitted when empty) |
 | Presence | Enable presence | **off** — master switch; OFF = zero network requests |
-| Presence | Relay URL / Room token | empty — your self-hosted relay ([relay/README.md](relay/README.md)) |
+| Presence | Relay URL / Room token | empty — your self-hosted relay ([relay/README.md](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/relay/README.md)) |
 | Presence | Display name | empty → falls back to Author name → "Anonymous" |
 | Presence | Let peers see my status / Show peers in my panel | on / on — independent switches |
 | Presence | Poll interval | 3 s (2/3/5/10) |
@@ -140,7 +140,7 @@ See when the people you focus with are focusing — live phase, countdown and to
 
 **Set up a room in 3 steps:**
 
-1. On any always-on Linux machine: `curl -fsSL https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/relay/install.sh | sudo bash` — one command installs the relay as a systemd service that auto-starts on boot (manual, Docker and non-Linux options: [relay/README.md → Deployment](relay/README.md#deployment))
+1. On any always-on Linux machine: `curl -fsSL https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/relay/install.sh | sudo bash` — one command installs the relay as a systemd service that auto-starts on boot (manual, Docker and non-Linux options: [relay/README.md → Deployment](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/relay/README.md#deployment))
 2. The installer prints your **Relay URL** and **room token**
 3. In Obsidian → Settings → Apple Timer → Presence: enable it, set the Relay URL (e.g. `http://100.x.y.z:8787`), paste the token
 
@@ -190,8 +190,7 @@ relay/               self-hosted presence relay (Node ≥18, zero deps — NOT p
 - `npm test` — vitest unit suite
 - `npm run lint` — eslint (obsidianmd plugin rules)
 - Manual testing: `dev-vault/` (gitignored) symlinks the plugin into a scratch vault
-- Design doc & implementation plan: `docs/superpowers/`
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/LICENSE).

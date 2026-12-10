@@ -122,7 +122,7 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Appearance | Show status bar timer | オン |
 | Author | Author name | 空（空ならフィールド省略） |
 | Presence | Enable presence | **オフ**——マスタースイッチ。オフ = ネットワークリクエストゼロ |
-| Presence | Relay URL / Room token | 空——自作リレー（[relay/README.md](relay/README.md)） |
+| Presence | Relay URL / Room token | 空——自作リレー（[relay/README.md](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/relay/README.md)） |
 | Presence | Display name | 空 → Author name にフォールバック → 「Anonymous」 |
 | Presence | Let peers see my status / Show peers in my panel | オン / オン——独立スイッチ |
 | Presence | Poll interval | 3 秒（2/3/5/10） |
@@ -138,7 +138,7 @@ dv.table(["Anchor", "🍎", "Minutes"],
 
 **3 ステップで部屋をセットアップ：**
 
-1. 常時稼働の Linux マシンで：`curl -fsSL https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/relay/install.sh | sudo bash`——リレーを起動時自動開始の systemd サービスとしてインストールする 1 行コマンド（手動・Docker・非 Linux の方法は [relay/README.md → Deployment](relay/README.md#deployment)）
+1. 常時稼働の Linux マシンで：`curl -fsSL https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/relay/install.sh | sudo bash`——リレーを起動時自動開始の systemd サービスとしてインストールする 1 行コマンド（手動・Docker・非 Linux の方法は [relay/README.md → Deployment](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/relay/README.md#deployment)）
 2. インストーラーが **Relay URL** と**ルームトークン**を表示します
 3. Obsidian → 設定 → Apple Timer → Presence：有効化して Relay URL を設定（例 `http://100.x.y.z:8787`）、トークンをペースト
 
@@ -188,8 +188,7 @@ relay/               自前 Presence リレー（Node ≥18、依存ゼロ——
 - `npm test`——vitest ユニットスイート
 - `npm run lint`——eslint（obsidianmd プラグインルール）
 - 手動テスト：`dev-vault/`（gitignore 済み）がスクラッチ Vault にプラグインを symlink
-- 設計ドキュメントと実装計画：`docs/superpowers/`
 
 ## ライセンス
 
-MIT——[LICENSE](LICENSE) を参照。
+MIT——[LICENSE](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/LICENSE) を参照。

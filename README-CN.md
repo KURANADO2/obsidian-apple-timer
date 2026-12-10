@@ -122,7 +122,7 @@ dv.table(["Anchor", "🍎", "Minutes"],
 | Appearance | Show status bar timer | 开 |
 | Author | Author name | 空（为空时省略该字段） |
 | Presence | Enable presence | **关**——总开关；关闭 = 零网络请求 |
-| Presence | Relay URL / Room token | 空——你自建的中继（[relay/README.md](relay/README.md)） |
+| Presence | Relay URL / Room token | 空——你自建的中继（[relay/README.md](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/relay/README.md)） |
 | Presence | Display name | 空 → 回落到 Author name → “Anonymous” |
 | Presence | Let peers see my status / Show peers in my panel | 开 / 开——两个独立开关 |
 | Presence | Poll interval | 3 秒（2/3/5/10） |
@@ -138,7 +138,7 @@ dv.table(["Anchor", "🍎", "Minutes"],
 
 **3 步建好一个房间：**
 
-1. 在任意常开的 Linux 机器上：`curl -fsSL https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/relay/install.sh | sudo bash`——一条命令把中继装成开机自启的 systemd 服务（手动、Docker 与非 Linux 方式见 [relay/README.md → Deployment](relay/README.md#deployment)）
+1. 在任意常开的 Linux 机器上：`curl -fsSL https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/relay/install.sh | sudo bash`——一条命令把中继装成开机自启的 systemd 服务（手动、Docker 与非 Linux 方式见 [relay/README.md → Deployment](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/relay/README.md#deployment)）
 2. 安装脚本会打印你的 **Relay URL** 和 **room token**
 3. 在 Obsidian → 设置 → Apple Timer → Presence：启用、填 Relay URL（如 `http://100.x.y.z:8787`）、粘贴 token
 
@@ -188,8 +188,7 @@ relay/               自建 Presence 中继（Node ≥18，零依赖——不属
 - `npm test`——vitest 单元测试套件
 - `npm run lint`——eslint（obsidianmd 插件规则）
 - 手动测试：`dev-vault/`（已 gitignore）通过软链把插件挂进一个临时库
-- 设计文档与实现计划：`docs/superpowers/`
 
 ## 许可
 
-MIT——见 [LICENSE](LICENSE)
+MIT——见 [LICENSE](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/LICENSE)
