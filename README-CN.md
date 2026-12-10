@@ -1,6 +1,6 @@
 # 苹果钟（Apple Timer）
 
-**语言**：[English](README.md) · 简体中文 · [日本語](README-JP.md)
+**语言**：[English](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/README.md) · 简体中文 · [日本語](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/README-JP.md)
 
 一款精美的 Obsidian 番茄工作法计时插件——侧边栏环形进度面板、声音提醒、可选的专注标题、dataview 友好的 Markdown 记录、任务锚点关联。开始第一个专注时段无需任何配置：标题可不填，完全离线运行，不收集任何遥测
 
@@ -21,13 +21,13 @@
 
 ## 安装
 
-尚未上架社区插件市场（提交审核中）。在此之前：
+尚未上架社区插件市场。手动安装：
 
-1. 从最新 [GitHub Release](../../releases) 下载 `main.js`、`manifest.json`、`styles.css`
+1. 从最新 [GitHub Release](https://github.com/KURANADO2/obsidian-apple-timer/releases) 下载 `main.js`、`manifest.json`、`styles.css`
 2. 创建文件夹 `<你的库>/.obsidian/plugins/apple-timer/`，把三个文件放进去
 3. 在 Obsidian 中：设置 → 第三方插件 → 启用 **Apple Timer**
 
-需要 Obsidian 1.7.2 或更新版本。本仓库公开后，[BRAT](https://github.com/TfTHacker/obsidian42-brat) 用户也可以直接添加仓库 URL 安装
+需要 Obsidian 1.7.2 或更新版本。[BRAT](https://github.com/TfTHacker/obsidian42-brat) 用户也可以直接添加仓库 URL 安装
 
 ## 使用
 

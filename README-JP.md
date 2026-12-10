@@ -1,6 +1,6 @@
 # Apple Timer
 
-**言語**：[English](README.md) · [简体中文](README-CN.md) · 日本語
+**言語**：[English](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/README.md) · [简体中文](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/README-CN.md) · 日本語
 
 Obsidian 向けの美しいポモドーロ・テクニックタイマー——リング進捗のサイドバーパネル、サウンド通知、任意入力のセッションタイトル、dataview フレンドリーな Markdown ログ、タスクアンカー。最初のセッションはゼロ設定で始められます：タイトルは任意、完全オフライン動作、テレメトリ収集なし。
 
@@ -21,13 +21,13 @@ Obsidian 向けの美しいポモドーロ・テクニックタイマー——�
 
 ## インストール
 
-まだコミュニティプラグインディレクトリには未登録です（申請中）。それまでは：
+まだコミュニティプラグインディレクトリには未登録です。手動でインストールしてください：
 
-1. 最新の [GitHub Release](../../releases) から `main.js`、`manifest.json`、`styles.css` をダウンロード
+1. 最新の [GitHub Release](https://github.com/KURANADO2/obsidian-apple-timer/releases) から `main.js`、`manifest.json`、`styles.css` をダウンロード
 2. フォルダ `<あなたの Vault>/.obsidian/plugins/apple-timer/` を作成し、3 ファイルを配置
 3. Obsidian で：設定 → コミュニティプラグイン → **Apple Timer** を有効化
 
-Obsidian 1.7.2 以降が必要です。このリポジトリが公開されたら、[BRAT](https://github.com/TfTHacker/obsidian42-brat) ユーザーはリポジトリ URL を追加してインストールすることもできます。
+Obsidian 1.7.2 以降が必要です。[BRAT](https://github.com/TfTHacker/obsidian42-brat) ユーザーはリポジトリ URL を追加してインストールすることもできます。
 
 ## 使い方
 

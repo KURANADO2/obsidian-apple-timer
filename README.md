@@ -1,6 +1,6 @@
 # Apple Timer
 
-**Languages**: English · [简体中文](README-CN.md) · [日本語](README-JP.md)
+**Languages**: English · [简体中文](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/README-CN.md) · [日本語](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/README-JP.md)
 
 A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar panel, sound alerts, optional session titles, dataview-friendly Markdown logs, and task anchors. Zero configuration needed to start your first session: the title is optional, everything works offline, and no telemetry is collected.
 
@@ -23,13 +23,13 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 
 ## Installation
 
-Not yet in the community plugin directory (submission pending). Until then:
+Not yet in the community plugin directory. Install it manually:
 
-1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](../../releases)
+1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/KURANADO2/obsidian-apple-timer/releases)
 2. Create the folder `<your vault>/.obsidian/plugins/apple-timer/` and put the three files in it
 3. In Obsidian: Settings → Community plugins → enable **Apple Timer**
 
-Requires Obsidian 1.7.2 or newer. Once this repository is public, [BRAT](https://github.com/TfTHacker/obsidian42-brat) users can also install it by adding the repository URL.
+Requires Obsidian 1.7.2 or newer. [BRAT](https://github.com/TfTHacker/obsidian42-brat) users can also install it by adding the repository URL.
 
 ## Usage
 
