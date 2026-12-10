@@ -586,18 +586,25 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						await this.save()
 					})
 			)
-			// only registered contacts can be forgotten; discovered peers live in
-			// the room, not in settings — uncheck their toggles instead
-			if (this.s.knownContacts[member.personId] !== undefined) {
+			// reset button: visible only when there is something to reset (a
+			// contact registration or any opt-in). Discovered peers with no state
+			// stay button-free — there is nothing to clear. Resetting a peer who
+			// is live in the room leaves their row, fully unchecked (2026-12-10)
+			const hasState =
+				this.s.knownContacts[member.personId] !== undefined
+				|| this.s.shareTitleWith[member.personId] === true
+				|| this.s.shareRecordsWith[member.personId] === true
+				|| this.s.copyPeerLogFrom[member.personId] === true
+			if (hasState) {
 				row.addButton((button) =>
 					button
 						.setIcon('x')
-						.setTooltip('Remove this contact and reset all sharing choices with them')
+						.setTooltip('Reset this person: drop the contact registration and turn every sharing choice off')
 						.onClick(() => {
 							new ConfirmModal(
 								this.app,
-								`Forget ${label}? They leave your contacts and every sharing choice with them is reset. If they are currently in the room, they reappear as an unchecked peer.`,
-								{ yes: 'Forget', no: 'Keep' },
+								`Reset ${label}? The contact registration and every sharing choice with them are cleared. If they are currently in the room, their row stays with all choices off.`,
+								{ yes: 'Reset', no: 'Cancel' },
 								() => {
 									forgetContact(this.s, member.personId)
 									void this.save().then(() => this.display())
