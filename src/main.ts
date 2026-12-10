@@ -289,7 +289,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		)
 
 		this.addCommand({
-			id: 'apple-timer-start-task',
+			id: 'start-task',
 			name: 'Start a focus session for the current task',
 			editorCallback: (editor) => {
 				this.startTaskSession(editor)
@@ -297,7 +297,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		})
 
 		this.addCommand({
-			id: 'apple-timer-open-panel',
+			id: 'open-panel',
 			name: 'Open timer panel',
 			callback: () => {
 				void activateTimerView(this.app).then(() => {
@@ -309,7 +309,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		})
 
 		this.addCommand({
-			id: 'apple-timer-toggle',
+			id: 'toggle',
 			name: 'Start or pause',
 			callback: () => {
 				const snap = this.engine.getSnapshot()
@@ -326,7 +326,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		})
 
 		this.addCommand({
-			id: 'apple-timer-abandon',
+			id: 'abandon',
 			name: 'Abandon current session',
 			callback: () => {
 				this.engine.abandon()
@@ -334,7 +334,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		})
 
 		this.addCommand({
-			id: 'apple-timer-skip-break',
+			id: 'skip-break',
 			name: 'Skip break',
 			callback: () => {
 				this.engine.skipBreak()
@@ -703,7 +703,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 	// ---- snapshot persistence lives in SnapshotPersistence (see above) ----
 
-	/** shared logic of context-menu click and apple-timer-start-task command */
+	/** shared logic of context-menu click and the `start-task` command */
 	private startTaskSession(editor: Editor): void {
 		// availability first — never touch the user's note when the engine would
 		// refuse the session anyway (review I1)
