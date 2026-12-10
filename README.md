@@ -140,8 +140,8 @@ See when the people you focus with are focusing — live phase, countdown and to
 
 **Set up a room in 3 steps:**
 
-1. On any always-on machine: `node relay/apple-presence-relay.mjs --gen-token`
-2. Start the relay: `RELAY_TOKEN=<token> node relay/apple-presence-relay.mjs` — systemd/Docker/tailscale recipes in [relay/README.md](relay/README.md)
+1. On any always-on Linux machine: `curl -fsSL https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/relay/install.sh | sudo bash` — one command installs the relay as a systemd service that auto-starts on boot (manual, Docker and non-Linux options: [relay/README.md → Deployment](relay/README.md#deployment))
+2. The installer prints your **Relay URL** and **room token**
 3. In Obsidian → Settings → Apple Timer → Presence: enable it, set the Relay URL (e.g. `http://100.x.y.z:8787`), paste the token
 
 **Invite someone:** *Copy pairing string* → send it over any private channel → they *Paste pairing string*. It fills in the relay settings and adds you to their member list (it never changes their display name). Each side then ticks *Share my title with them* for per-pair title sharing. *Test connection* checks the relay.

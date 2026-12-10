@@ -138,8 +138,8 @@ dv.table(["Anchor", "🍎", "Minutes"],
 
 **3 步建好一个房间：**
 
-1. 在任意常开机器上：`node relay/apple-presence-relay.mjs --gen-token`
-2. 启动中继：`RELAY_TOKEN=<token> node relay/apple-presence-relay.mjs`——systemd/Docker/tailscale 部署示例见 [relay/README.md](relay/README.md)
+1. 在任意常开的 Linux 机器上：`curl -fsSL https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/relay/install.sh | sudo bash`——一条命令把中继装成开机自启的 systemd 服务（手动、Docker 与非 Linux 方式见 [relay/README.md → Deployment](relay/README.md#deployment)）
+2. 安装脚本会打印你的 **Relay URL** 和 **room token**
 3. 在 Obsidian → 设置 → Apple Timer → Presence：启用、填 Relay URL（如 `http://100.x.y.z:8787`）、粘贴 token
 
 **邀请他人：** *Copy pairing string* → 通过任意私密渠道发给对方 → 对方 *Paste pairing string*。配对串会自动填好中继设置并把你加入对方的成员列表（不会改动对方的显示名）。随后各自勾选 *Share my title with them*，完成按对标题共享。*Test connection* 可检测中继连通性

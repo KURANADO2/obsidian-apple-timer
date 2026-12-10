@@ -138,8 +138,8 @@ dv.table(["Anchor", "🍎", "Minutes"],
 
 **3 ステップで部屋をセットアップ：**
 
-1. 常時稼働マシンで：`node relay/apple-presence-relay.mjs --gen-token`
-2. リレーを起動：`RELAY_TOKEN=<token> node relay/apple-presence-relay.mjs`——systemd/Docker/tailscale のレシピは [relay/README.md](relay/README.md)
+1. 常時稼働の Linux マシンで：`curl -fsSL https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/relay/install.sh | sudo bash`——リレーを起動時自動開始の systemd サービスとしてインストールする 1 行コマンド（手動・Docker・非 Linux の方法は [relay/README.md → Deployment](relay/README.md#deployment)）
+2. インストーラーが **Relay URL** と**ルームトークン**を表示します
 3. Obsidian → 設定 → Apple Timer → Presence：有効化して Relay URL を設定（例 `http://100.x.y.z:8787`）、トークンをペースト
 
 **招待：** *Copy pairing string* → 任意のプライベートな経路で送信 → 相手が *Paste pairing string*。リレー設定が自動入力され、あなたが相手のメンバーリストに追加されます（相手の表示名は変更しません）。その後、各自が *Share my title with them* をチェックしてペアごとのタイトル共有を有効化します。*Test connection* はリレーの疎通確認です。
