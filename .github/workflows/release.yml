@@ -10,7 +10,9 @@ on:
       - '[0-9]*'
 
 permissions:
-  contents: write
+  contents: write       # create the GitHub Release
+  id-token: write       # mint the OIDC token for a Sigstore signing certificate
+  attestations: write   # persist the attestation
 
 jobs:
   release:
@@ -49,9 +51,26 @@ jobs:
           fi
           echo "Tag '$TAG' matches manifest version"
 
+      # The directory recommends attestations so users can cryptographically
+      # verify the published assets came from this repository. Default mode is
+      # a SLSA build provenance attestation, which is what it asks for.
+      # artifact-metadata: write is deliberately absent - that permission is for
+      # the artifact storage record used by registry/container flows.
+      - name: Attest release assets
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          # The directory flags a release with no description. Generate the
+          # notes from the commits since the previous tag; Obsidian itself
+          # ignores the field, but users browsing the repo do not.
+          generate_release_notes: true
           files: |
             main.js
             manifest.json
