@@ -249,6 +249,11 @@ body.theme-dark .at-root {
 	margin-top: 16px;
 }
 
+/* pairing-string modals: full-width textarea (class, not inline style, so themes can override) */
+.at-modal-textarea {
+	width: 100%;
+}
+
 /* ---- status bar mini timer ---- */
 
 .at-statusbar {

@@ -23,7 +23,7 @@ describe('record settings deep-copy guard (applied in main.ts onload, Task 8)', 
 	test('Object.assign shares record references — the deep copy must break the sharing', () => {
 		// this is exactly what onload does: shallow-merge defaults, then re-copy
 		// the record fields so writes never land on DEFAULT_SETTINGS itself
-		const merged = Object.assign({}, DEFAULT_SETTINGS, {}) as Settings
+		const merged: Settings = Object.assign({}, DEFAULT_SETTINGS, {})
 		merged.shareTitleWith = { ...merged.shareTitleWith }
 		merged.knownContacts = { ...merged.knownContacts }
 		merged.shareRecordsWith = { ...merged.shareRecordsWith }
@@ -41,7 +41,7 @@ describe('record settings deep-copy guard (applied in main.ts onload, Task 8)', 
 	})
 
 	test('without the deep copy the pollution WOULD happen (documents the hazard)', () => {
-		const merged = Object.assign({}, DEFAULT_SETTINGS, {}) as Settings
+		const merged: Settings = Object.assign({}, DEFAULT_SETTINGS, {})
 		// no re-copy here: merged.shareTitleWith IS DEFAULT_SETTINGS.shareTitleWith
 		expect(merged.shareTitleWith).toBe(DEFAULT_SETTINGS.shareTitleWith)
 	})

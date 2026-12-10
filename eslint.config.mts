@@ -33,6 +33,11 @@ export default defineConfig(
 			// the plugin talks to the Obsidian DOM/Vault APIs; console.warn is the
 			// sanctioned channel for non-fatal playback/IO warnings
 			'no-console': ['error', { allow: ['warn'] }],
+			// UI copy deliberately keeps the brand's capitals ("Apple Timer") and
+			// proper nouns naming other settings/sections ("Author name", "Peers").
+			// The rule wants "Apple timer" / "author name" and offers no allowlist,
+			// so it is off project-wide rather than suppressed line by line.
+			'obsidianmd/ui/sentence-case': 'off',
 		},
 	},
 	{

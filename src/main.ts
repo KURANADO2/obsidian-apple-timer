@@ -821,7 +821,7 @@ class TextDisplayModal extends Modal {
 		const area = this.contentEl.createEl('textarea')
 		area.value = this.text
 		area.rows = 4
-		area.style.width = '100%'
+		area.addClass('at-modal-textarea')
 		area.readOnly = true
 		const row = this.contentEl.createDiv({ cls: 'at-modal-buttons' })
 		const close = row.createEl('button', { text: 'Close' })
@@ -849,7 +849,7 @@ class PromptTextModal extends Modal {
 		this.titleEl.setText(this.heading)
 		const area = this.contentEl.createEl('textarea')
 		area.rows = 4
-		area.style.width = '100%'
+		area.addClass('at-modal-textarea')
 		area.placeholder = 'apple-presence:v1:…'
 		const row = this.contentEl.createDiv({ cls: 'at-modal-buttons' })
 		const ok = row.createEl('button', { text: 'OK' })
