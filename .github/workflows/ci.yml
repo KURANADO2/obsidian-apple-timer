@@ -1,0 +1,79 @@
+name: CI
+
+# The Release workflow only runs on tag push, so nothing used to check a merge
+# to main: both defects that blocked the 1.3.0 listing reached the tag
+# unchecked. The timezone-sensitive assertions in tests/recordFormat.test.ts
+# would have failed right here, because GitHub runners are UTC while
+# development happens in UTC+8.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Superseded PR runs are cancelled; runs on main are always allowed to finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Warnings are advisory (the obsidianmd ruleset reports several the project
+      # deliberately keeps); only errors fail the build.
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build (type-check + production bundle)
+        run: npm run build
+
+      # The directory reads manifest.json at the default branch HEAD and installs
+      # from the release tagged with that exact version, so the three version
+      # fields have to agree before a tag is cut. versions.json coverage is also
+      # asserted by tests/versionMeta.test.ts; package.json sync is only checked
+      # here.
+      - name: Version fields agree
+        run: |
+          M=$(node -p "require('./manifest.json').version")
+          A=$(node -p "require('./manifest.json').minAppVersion")
+          P=$(node -p "require('./package.json').version")
+          V=$(node -p "require('./versions.json')['$M'] ?? 'MISSING'")
+          echo "manifest.version=$M  manifest.minAppVersion=$A  package.version=$P  versions.json[$M]=$V"
+          fail=0
+          case "$M" in
+            v*)
+              echo "::error::manifest version '$M' carries a 'v' prefix; the directory matches it against a bare-version tag"
+              fail=1
+              ;;
+          esac
+          if ! printf '%s' "$M" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::manifest version '$M' is not strictly x.y.z, the only format the directory accepts (a shell glob would let '1.3.0-beta.1' through)"
+            fail=1
+          fi
+          if [ "$P" != "$M" ]; then
+            echo "::error::package.json version '$P' does not match manifest version '$M'"
+            fail=1
+          fi
+          if [ "$V" != "$A" ]; then
+            echo "::error::versions.json needs the entry \"$M\": \"$A\""
+            fail=1
+          fi
+          exit $fail
