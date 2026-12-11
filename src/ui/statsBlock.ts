@@ -135,8 +135,8 @@ function renderStatsDom(
 	const body = root.createDiv({ cls: 'at-stats-body' })
 	const days = body.createDiv({ cls: 'at-stats-days' })
 	for (let i = 0; i < 7; i++) {
-		// sparse weekday labels, GitHub style (Mon/Wed/Fri)
-		days.createSpan({ text: i % 2 === 0 ? DAY_LABELS[i] : '' })
+		// sparse weekday labels, GitHub style: only Mon/Wed/Fri rows
+		days.createSpan({ text: i === 0 || i === 2 || i === 4 ? DAY_LABELS[i] : '' })
 	}
 
 	const scroll = body.createDiv({ cls: 'at-stats-scroll' })
