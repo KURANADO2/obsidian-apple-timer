@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { DEFAULT_SETTINGS, durationSliderSpec, minutesToSlider, sliderToMinutes } from '../src/settings'
+import { DEFAULT_SETTINGS, durationSliderSpec, minutesToSlider, resetToDefaults, sliderToMinutes } from '../src/settings'
+import type { Settings } from '../src/settings'
 
 test('defaults match spec section 9', () => {
 	expect(DEFAULT_SETTINGS).toMatchObject({
@@ -26,5 +27,60 @@ describe('seconds testing mode', () => {
 		expect(minutesToSlider(true, 1.5)).toBe(90)
 		expect(sliderToMinutes(false, 25)).toBe(25)
 		expect(minutesToSlider(false, 25)).toBe(25)
+	})
+})
+
+describe('resetToDefaults', () => {
+	const customized = (): Settings => ({
+		...DEFAULT_SETTINGS,
+		focusMinutes: 50, shortBreakMinutes: 10, longBreakMinutes: 30, longBreakInterval: 6,
+		secondsMode: true, autoStartBreak: true, enableSound: false, volume: 20,
+		recordFolder: 'MyLogs', rotation: 'daily', showStatusBar: false,
+		enablePresence: true, pollIntervalSec: 10,
+		author: 'Jing', presenceName: '阿晶', relayUrl: 'https://relay.example.ts.net', roomToken: 'tok',
+		knownContacts: { p1: 'Peer' }, shareTitleWith: { p1: true },
+		shareRecordsWith: { p1: true }, copyPeerLogFrom: { p1: true },
+	})
+
+	test('behavior fields return to defaults', () => {
+		const result = resetToDefaults(customized())
+		expect(result).toMatchObject({
+			focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, longBreakInterval: 4,
+			secondsMode: false, autoStartBreak: false, enableSound: true, volume: 70,
+			recordFolder: 'Apple', rotation: 'monthly', showStatusBar: true,
+			enablePresence: false, pollIntervalSec: 3,
+		})
+	})
+
+	test('identity and pairing fields are kept', () => {
+		const current = customized()
+		const result = resetToDefaults(current)
+		expect(result.author).toBe('Jing')
+		expect(result.presenceName).toBe('阿晶')
+		expect(result.relayUrl).toBe('https://relay.example.ts.net')
+		expect(result.roomToken).toBe('tok')
+		expect(result.knownContacts).toEqual({ p1: 'Peer' })
+		expect(result.shareTitleWith).toEqual({ p1: true })
+		expect(result.shareRecordsWith).toEqual({ p1: true })
+		expect(result.copyPeerLogFrom).toEqual({ p1: true })
+	})
+
+	test('does not mutate the input', () => {
+		const current = customized()
+		const before = structuredClone(current)
+		resetToDefaults(current)
+		expect(current).toEqual(before)
+	})
+
+	test('shares no mutable object with DEFAULT_SETTINGS or the input', () => {
+		const current = customized()
+		const result = resetToDefaults(current)
+		for (const key of ['knownContacts', 'shareTitleWith', 'shareRecordsWith', 'copyPeerLogFrom'] as const) {
+			expect(result[key]).not.toBe(DEFAULT_SETTINGS[key])
+			expect(result[key]).not.toBe(current[key])
+		}
+		result.knownContacts.p2 = 'Other'
+		expect(DEFAULT_SETTINGS.knownContacts).toEqual({})
+		expect(current.knownContacts).toEqual({ p1: 'Peer' })
 	})
 })

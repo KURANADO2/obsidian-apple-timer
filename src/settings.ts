@@ -121,6 +121,25 @@ export const DEFAULT_SETTINGS: Settings = {
 	knownContacts: {},
 }
 
+/**
+ * Factory reset for behavior settings only. Identity and pairing data
+ * (author, presence name, relay config, contacts and sharing choices)
+ * survives — wiping those would tear down every pairing (design 2026-12-11).
+ */
+export function resetToDefaults(current: Settings): Settings {
+	return {
+		...DEFAULT_SETTINGS,
+		author: current.author,
+		presenceName: current.presenceName,
+		relayUrl: current.relayUrl,
+		roomToken: current.roomToken,
+		knownContacts: { ...current.knownContacts },
+		shareTitleWith: { ...current.shareTitleWith },
+		shareRecordsWith: { ...current.shareRecordsWith },
+		copyPeerLogFrom: { ...current.copyPeerLogFrom },
+	}
+}
+
 // AUDIO_EXTENSIONS / listAudioFiles now live in sound.ts and are re-exported above.
 
 /**
