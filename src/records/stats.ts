@@ -1,11 +1,21 @@
 import { dayKey } from '../format/time'
 import type { SessionRecord } from '../types'
 
-/** count and total minutes of `done` FOCUS records that started on the same
- *  local day as nowMs — break rows (🍏) never count toward the focus summary.
- *  Rule A (design §5.5): with peer-copied rows sharing the log file, only
- *  unsigned legacy rows and rows carrying `ownAuthor` count toward my today
- *  summary; a peer's copied rows carry their own author and stay out. */
+/**
+ * Shared "counts toward my focus summary" predicate (apple-stats design §6.4):
+ * `done` FOCUS rows only — break rows (🍏) never count — under Rule A
+ * (design §5.5): with peer-copied rows sharing the log file, only unsigned
+ * legacy rows and rows carrying `ownAuthor` are mine; a peer's copied rows
+ * carry their own author and stay out. todayStats and the apple-stats heatmap
+ * aggregate through this one function, so the panel's today summary and the
+ * heatmap can never drift apart on which rows count.
+ */
+export function isOwnDoneFocus(r: SessionRecord, ownAuthor: string): boolean {
+	return r.kind === 'focus' && r.status === 'done' && (r.author === '' || r.author === ownAuthor)
+}
+
+/** count and total minutes of my `done` FOCUS records that started on the same
+ *  local day as nowMs (see isOwnDoneFocus for the row filter). */
 export function todayStats(
 	records: SessionRecord[],
 	nowMs: number,
@@ -15,8 +25,7 @@ export function todayStats(
 	let count = 0
 	let minutes = 0
 	for (const r of records) {
-		if (r.author !== '' && r.author !== ownAuthor) continue
-		if (r.kind === 'focus' && r.status === 'done' && dayKey(r.startMs) === key) {
+		if (isOwnDoneFocus(r, ownAuthor) && dayKey(r.startMs) === key) {
 			count++
 			minutes += r.durationMinutes
 		}

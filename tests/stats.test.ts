@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { todayStats } from '../src/records/stats'
+import { isOwnDoneFocus, todayStats } from '../src/records/stats'
 import type { SessionRecord } from '../src/types'
 
 function rec(over: Partial<SessionRecord> = {}): SessionRecord {
@@ -69,5 +69,15 @@ describe('todayStats author filter (rule A, design §5.5)', () => {
 	test('empty ownAuthor counts only unsigned rows', () => {
 		expect(todayStats([mine, peer], NOW, '')).toEqual({ count: 0, minutes: 0 })
 		expect(todayStats([legacyNoAuthor], NOW, '')).toEqual({ count: 1, minutes: 15 })
+	})
+})
+
+describe('isOwnDoneFocus', () => {
+	test('own and legacy unsigned done focus rows count; everything else does not', () => {
+		expect(isOwnDoneFocus(rec(), '')).toBe(true)                       // legacy 空 author
+		expect(isOwnDoneFocus(rec({ author: 'me' }), 'me')).toBe(true)
+		expect(isOwnDoneFocus(rec({ author: 'peer' }), 'me')).toBe(false)  // 规则 A：peer 行不计
+		expect(isOwnDoneFocus(rec({ kind: 'break' }), '')).toBe(false)
+		expect(isOwnDoneFocus(rec({ status: 'abandoned' }), '')).toBe(false)
 	})
 })
