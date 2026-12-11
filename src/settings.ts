@@ -655,5 +655,33 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				})()
 			})
 		)
+
+		// ---- Reset ----
+		new Setting(containerEl)
+			.setName('Restore default settings')
+			.setDesc(
+				'Reset timers, automation, logging, task linking, sound, appearance and presence switches to their defaults. '
+				+ 'Author name, display name, relay URL, room token, contacts and sharing choices are kept'
+			)
+			.addButton((button) =>
+				button
+					.setButtonText('Restore defaults')
+					.setWarning()
+					.onClick(() => {
+						new ConfirmModal(
+							this.app,
+							'Restore all behavior settings to their defaults? Identity and pairing data (names, relay URL, room token, contacts, sharing choices) are not affected. Presence is turned off but its configuration is kept.',
+							{ yes: 'Restore defaults', no: 'Cancel' },
+							() => {
+								// in-place assign keeps the plugin.settings object identity
+								Object.assign(this.s, resetToDefaults(this.s))
+								void this.save().then(() => {
+									this.display()
+									new Notice('Settings restored to defaults — identity and pairing kept')
+								})
+							}
+						).open()
+					})
+			)
 	}
 }
