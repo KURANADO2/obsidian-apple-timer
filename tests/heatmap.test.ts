@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'vitest'
-import { parseStatsBlockParams } from '../src/records/heatmap'
+import {
+	buildHeatmapModel,
+	formatHeatmapTotal,
+	heatmapCellTooltip,
+	parseStatsBlockParams,
+} from '../src/records/heatmap'
+import type { HeatmapCell, HeatmapModel, HeatmapSettings } from '../src/records/heatmap'
+import type { IndexedRecord } from '../src/records/index'
 
 describe('parseStatsBlockParams', () => {
 	test('empty source → defaults without warnings', () => {
@@ -51,5 +58,178 @@ describe('parseStatsBlockParams', () => {
 
 	test('duplicate keys: last wins', () => {
 		expect(parseStatsBlockParams('range: 10d\nrange: 20d').rangeDays).toBe(20)
+	})
+})
+
+// ---- model fixtures: NOW is Friday 2026-12-11 15:00 local ----
+
+const NOW = new Date(2026, 11, 11, 15, 0).getTime()
+
+function at(day: number, hour = 10, minute = 0): number {
+	return new Date(2026, 11, day, hour, minute).getTime()
+}
+
+function irec(over: Partial<IndexedRecord> = {}): IndexedRecord {
+	return {
+		kind: 'focus',
+		title: '',
+		startMs: at(11),
+		endMs: at(11) + 25 * 60_000,
+		durationMinutes: 25,
+		status: 'done',
+		interruptions: 0,
+		taskPath: null,
+		taskBlockId: null,
+		author: '',
+		sourcePath: 'Apple/2026-12.md',
+		...over,
+	}
+}
+
+function model(
+	rangeDays: number,
+	records: IndexedRecord[] = [],
+	settings: Partial<HeatmapSettings> = {},
+	warnings: string[] = []
+): HeatmapModel {
+	return buildHeatmapModel(
+		{ view: 'heatmap', rangeDays, warnings },
+		records,
+		{ focusMinutes: 25, author: '', ...settings },
+		NOW
+	)
+}
+
+function cellOf(m: HeatmapModel, key: string): HeatmapCell {
+	const found = m.weeks.flat().find((c) => c.dayKey === key)
+	if (!found) throw new Error(`no cell for ${key}`)
+	return found
+}
+
+describe('buildHeatmapModel', () => {
+	test('grid geometry: 7d ending Friday 2026-12-11', () => {
+		const m = model(7)
+		expect(m.weeks.length).toBe(2)
+		for (const w of m.weeks) expect(w.length).toBe(7)
+		// 2026-12-05 is a Saturday → Monday-first leading pad = 5
+		expect(m.weeks[0].slice(0, 5).every((c) => !c.inRange && c.dateMs === null && c.dayKey === null)).toBe(true)
+		expect(m.weeks[0][5]).toMatchObject({ dayKey: '2026-12-05', inRange: true })
+		expect(m.weeks[1][4]).toMatchObject({ dayKey: '2026-12-11', inRange: true })
+		expect(m.weeks[1][5].inRange).toBe(false)
+		expect(m.weeks[1][6].inRange).toBe(false)
+		expect(m.weeks.flat().filter((c) => c.inRange).length).toBe(7)
+	})
+
+	test('excludes breaks, abandoned and peer rows; includes legacy unsigned rows', () => {
+		const m = model(7, [
+			irec({ startMs: at(11) }),                                       // counts
+			irec({ kind: 'break', startMs: at(11, 12), durationMinutes: 5 }), // never counts
+			irec({ status: 'abandoned', startMs: at(11, 13), durationMinutes: 10 }),
+			irec({ author: 'peer', startMs: at(11, 14) }),                   // Rule A
+		])
+		expect(cellOf(m, '2026-12-11')).toMatchObject({ count: 1, minutes: 25 })
+
+		const mine = model(
+			7,
+			[
+				irec({ author: 'me', startMs: at(11) }),
+				irec({ author: '', startMs: at(11, 9) }),   // legacy unsigned counts for me
+				irec({ author: 'peer', startMs: at(11, 8) }),
+			],
+			{ author: 'me' }
+		)
+		expect(cellOf(mine, '2026-12-11').count).toBe(2)
+	})
+
+	test('excludes records before range start and in the future', () => {
+		const m = model(7, [irec({ startMs: at(1) }), irec({ startMs: at(12) })])
+		expect(m.empty).toBe(true)
+		expect(m.weeks.flat().filter((c) => c.inRange).every((c) => c.count === 0)).toBe(true)
+	})
+
+	test('buckets same-day records, sourcePath from the first', () => {
+		const m = model(7, [
+			irec({ startMs: at(11, 9), durationMinutes: 25, sourcePath: 'Apple/a.md' }),
+			irec({ startMs: at(11, 14), durationMinutes: 25, sourcePath: 'Apple/b.md' }),
+		])
+		expect(cellOf(m, '2026-12-11')).toMatchObject({
+			count: 2,
+			minutes: 50,
+			level: 2,
+			sourcePath: 'Apple/a.md',
+		})
+	})
+
+	test.each([
+		[25, 1],
+		[26, 2],
+		[75, 3],
+		[100, 4],
+		[1000, 4],
+	])('level boundaries: %i minutes → level %i', (minutes, level) => {
+		const m = model(7, [irec({ startMs: at(11), durationMinutes: minutes })])
+		expect(cellOf(m, '2026-12-11').level).toBe(level)
+	})
+
+	test('fractional focusMinutes (seconds mode)', () => {
+		const m = model(7, [irec({ startMs: at(11), durationMinutes: 1 })], { focusMinutes: 5 / 60 })
+		expect(cellOf(m, '2026-12-11').level).toBe(4)
+	})
+
+	test.each([0, NaN])('corrupt focusMinutes %s never yields NaN levels', (fm) => {
+		const m = model(7, [irec({ startMs: at(11), durationMinutes: 25 })], { focusMinutes: fm })
+		const level = cellOf(m, '2026-12-11').level
+		expect(Number.isFinite(level)).toBe(true)
+		expect(level).toBeGreaterThanOrEqual(1)
+		expect(level).toBeLessThanOrEqual(4)
+	})
+
+	test('midnight boundary buckets into adjacent days', () => {
+		const m = model(7, [irec({ startMs: at(10, 23, 59) }), irec({ startMs: at(11, 0, 0) })])
+		expect(cellOf(m, '2026-12-10').count).toBe(1)
+		expect(cellOf(m, '2026-12-11').count).toBe(1)
+	})
+
+	test('month labels for 30d ending 2026-12-11', () => {
+		const m = model(30)
+		expect(m.weeks.length).toBe(5) // start Thu 2026-11-12 → 3 leading + 30 + 2 trailing = 35
+		expect(m.monthLabels).toEqual([
+			{ weekIndex: 0, label: 'Nov' },
+			{ weekIndex: 3, label: 'Dec' },
+		])
+		expect(m.weeks[3].some((c) => c.dayKey === '2026-12-01')).toBe(true)
+	})
+
+	test('summary text', () => {
+		const m = model(7, [irec({ startMs: at(9) }), irec({ startMs: at(10) }), irec({ startMs: at(11) })])
+		expect(m.summaryText).toBe('Last 7 days · 3 🍎 · 1h 15m')
+		expect(model(1).summaryText.startsWith('Last 1 day ·')).toBe(true)
+		expect(formatHeatmapTotal(45)).toBe('45m')
+		expect(formatHeatmapTotal(60)).toBe('1h')
+		expect(formatHeatmapTotal(90)).toBe('1h 30m')
+		expect(formatHeatmapTotal(0)).toBe('0m')
+	})
+
+	test('empty model keeps full grid', () => {
+		const m = model(7)
+		expect(m.empty).toBe(true)
+		expect(m.summaryText).toContain('0 🍎')
+		expect(m.weeks.flat().length).toBe(14)
+	})
+
+	test('warnings pass through', () => {
+		expect(model(7, [], {}, ['Range capped at 730 days']).warnings).toEqual(['Range capped at 730 days'])
+	})
+})
+
+describe('heatmapCellTooltip', () => {
+	test('counted day, empty day, out cell', () => {
+		const m = model(7, [
+			irec({ startMs: at(11, 9), durationMinutes: 25 }),
+			irec({ startMs: at(11, 14), durationMinutes: 25 }),
+		])
+		expect(heatmapCellTooltip(cellOf(m, '2026-12-11'))).toBe('2026-12-11 · 🍎 2 · 50 min')
+		expect(heatmapCellTooltip(cellOf(m, '2026-12-05'))).toBe('2026-12-05 · no sessions')
+		expect(heatmapCellTooltip(m.weeks[0][0])).toBeNull()
 	})
 })
