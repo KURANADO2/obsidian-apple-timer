@@ -159,6 +159,18 @@ export class Component {
 	detach(): void { /* noop */ }
 }
 
+/** src/ui/statsBlock.ts extends this at module load — tests that import
+ *  src/main.ts pull the whole chain in, so the stub must provide it. */
+export class MarkdownRenderChild extends Component {
+	containerEl: any
+	constructor(containerEl?: any) {
+		super()
+		this.containerEl = containerEl
+	}
+	onload(): void { /* noop */ }
+	onunload(): void { /* noop */ }
+}
+
 export class ItemView extends Component {
 	leaf: any
 	app: any = new App()
