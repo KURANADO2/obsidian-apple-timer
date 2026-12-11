@@ -16,6 +16,7 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 - **Full session discipline** — pause/resume, abandon (recorded with actual elapsed minutes), skip break, `Interrupted +1` counter (the running count shows on the button and lands in the record's `interruptions` field), long break every N focus sessions
 - **Task anchors** — right-click any `- [ ]` task line to start an anchored focus session; a `^apple-xxxxxx` block reference is appended (reused on later sessions; older `^pomo-…` references keep working) and a summary child line is written under the task when the session completes. Your task text itself is never modified
 - **Markdown log** — every completed focus session is appended as a dataview-friendly list item in `Apple/YYYY-MM.md` (rotation: none/daily/monthly/yearly); completed breaks are logged too, marked 🍏 instead of 🍎; append-only writes, safe for iCloud/git-synced vaults
+- **Stats code block** — a GitHub-style heatmap of your focus history right inside any note via an `apple-stats` code block, zero dependencies (no Dataview needed); see [Stats code block](#stats-code-block)
 - **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; repeat 1–5 times so you don't miss it; preview button; optional desktop notification
 - **Survives restarts** — timer state persists in `data.json`; if a focus session fully elapsed while Obsidian was closed, a dialog asks whether you completed it (nothing is silently dropped or double-recorded)
 - **Mobile-friendly** — no Node-only APIs, `isDesktopOnly: false`; missing APIs (Notification, AudioContext) degrade silently
@@ -99,6 +100,29 @@ dv.table(["Anchor", "🍎", "Minutes"],
 ```
 
 > The 🍎 key replaces the 🍅 convention used by some community snippets — if you copied such a snippet before, change the emoji in its code once.
+
+## Stats code block
+
+Paste an `apple-stats` code block in any note to see your focus history as a heatmap — no Dataview or any other plugin required:
+
+````markdown
+```apple-stats
+```
+````
+
+Parameters (one `key: value` per line, all optional):
+
+````markdown
+```apple-stats
+view: heatmap
+range: 30d
+```
+````
+
+1. `view` — only `heatmap` for now; unknown values fall back to it with a note in the block
+2. `range` — `90d` (default), `12w`, or a bare day count; capped at 730 days
+
+What the heatmap counts: your own **completed** focus sessions — abandoned sessions, 🍏 break rows and rows copied from peers are excluded. Each filled cell's shade steps up once per session-length of focus minutes under your current focus duration, capped at four steps. Hover a cell for its date, session count and minutes; click a filled cell to open that day's log file (when the current rotation layout has no file for that day, the file the records actually live in is opened instead). The block refreshes itself when a session completes, when log files change on disk, and when the day rolls over.
 
 ## Settings
 
