@@ -14,6 +14,10 @@ export interface VaultIO {
 	append(path: string, text: string): Promise<void>
 	read(path: string): Promise<string | null> // null = does not exist
 	modify(path: string, fn: (content: string) => string): Promise<boolean> // false = file does not exist
+	/** every descendant `.md` file under folder, lexicographically sorted; [] when folder is missing */
+	list(folder: string): Promise<string[]>
+	/** `{ mtimeMs }` of a file, or null when it does not exist — the RecordIndex cache key */
+	stat(path: string): Promise<{ mtimeMs: number } | null>
 }
 
 export function obsidianVaultIO(vault: Vault): VaultIO {
@@ -36,6 +40,31 @@ export function obsidianVaultIO(vault: Vault): VaultIO {
 			const content = await vault.read(file)
 			await vault.modify(file, fn(content))
 			return true
+		},
+		async list(folder) {
+			// adapter.list returns direct children only — walk the folder tree
+			// with a queue; a missing/unreadable folder yields [] (the heatmap
+			// must survive a vault where recordFolder was never created)
+			const out: string[] = []
+			const queue = [folder]
+			try {
+				while (queue.length > 0) {
+					const dir = queue.shift()
+					if (dir === undefined) break
+					const listed = await vault.adapter.list(dir)
+					for (const f of listed.files) {
+						if (f.endsWith('.md')) out.push(f)
+					}
+					queue.push(...listed.folders)
+				}
+			} catch {
+				return []
+			}
+			return out.sort()
+		},
+		async stat(path) {
+			const st = await vault.adapter.stat(path)
+			return st ? { mtimeMs: st.mtime } : null
 		},
 	}
 }

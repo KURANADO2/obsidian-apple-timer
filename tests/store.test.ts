@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { DEFAULT_SETTINGS, Settings } from '../src/settings'
-import { RecordStore, VaultIO } from '../src/records/store'
+import { RecordStore, VaultIO, obsidianVaultIO } from '../src/records/store'
 import { formatRecordLine } from '../src/records/format'
 import type { SessionRecord } from '../src/types'
 
@@ -10,6 +10,7 @@ class FakeIO implements VaultIO {
 	dirs = new Set<string>()
 	calls: string[] = []
 	appendError: Error | null = null
+	mtimes = new Map<string, number>()
 
 	async exists(path: string): Promise<boolean> {
 		this.calls.push(`exists:${path}`)
@@ -38,6 +39,17 @@ class FakeIO implements VaultIO {
 		if (current === undefined) return false
 		this.files.set(path, fn(current))
 		return true
+	}
+
+	async list(folder: string): Promise<string[]> {
+		return [...this.files.keys()]
+			.filter((p) => p.startsWith(`${folder}/`) && p.endsWith('.md'))
+			.sort()
+	}
+
+	async stat(path: string): Promise<{ mtimeMs: number } | null> {
+		if (!this.files.has(path)) return null
+		return { mtimeMs: this.mtimes.get(path) ?? 1 }
 	}
 }
 
@@ -219,5 +231,40 @@ describe('readToday', () => {
 	test('missing file → empty string', async () => {
 		const content = await storeWith().readToday(start)
 		expect(content).toBe('')
+	})
+})
+
+describe('obsidianVaultIO list/stat', () => {
+	const tree: Record<string, { files: string[]; folders: string[] }> = {
+		'Apple': { files: ['Apple/2026-12.md', 'Apple/notes.txt'], folders: ['Apple/old'] },
+		'Apple/old': { files: ['Apple/old/2026-01.md'], folders: [] },
+	}
+	const fakeVault = {
+		adapter: {
+			async list(p: string): Promise<{ files: string[]; folders: string[] }> {
+				const entry = tree[p]
+				if (!entry) throw new Error(`ENOENT: ${p}`) // Obsidian 对不存在目录的行为
+				return entry
+			},
+			async stat(p: string): Promise<{ type: string; ctime: number; mtime: number; size: number } | null> {
+				return p === 'Apple/2026-12.md'
+					? { type: 'file', ctime: 0, mtime: 1765000000000, size: 10 }
+					: null
+			},
+		},
+	}
+	const io = obsidianVaultIO(fakeVault as never)
+
+	test('list walks nested folders, keeps only .md, sorts', async () => {
+		expect(await io.list('Apple')).toEqual(['Apple/2026-12.md', 'Apple/old/2026-01.md'])
+	})
+
+	test('list on a missing folder returns []', async () => {
+		expect(await io.list('Nope')).toEqual([])
+	})
+
+	test('stat returns mtimeMs, null when missing', async () => {
+		expect(await io.stat('Apple/2026-12.md')).toEqual({ mtimeMs: 1765000000000 })
+		expect(await io.stat('gone.md')).toBeNull()
 	})
 })
