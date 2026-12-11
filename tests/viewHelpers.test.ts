@@ -1,5 +1,26 @@
 import { describe, expect, test } from 'vitest'
-import { appleRow, interruptButtonLabel, RING_CIRCUMFERENCE, ringDashOffset } from '../src/ui/viewHelpers'
+import { appleRow, interruptButtonLabel, msToNextSecondBoundary, RING_CIRCUMFERENCE, ringDashOffset } from '../src/ui/viewHelpers'
+
+describe('msToNextSecondBoundary', () => {
+	test('fractional remainder → delay is exactly the fractional part (tick lands on the flip)', () => {
+		expect(msToNextSecondBoundary(23_400)).toBe(400)
+		expect(msToNextSecondBoundary(500)).toBe(500)
+		expect(msToNextSecondBoundary(4_500_999)).toBe(999)
+	})
+
+	test('exactly on a boundary → a full second, never 0 (no tight re-render loop)', () => {
+		expect(msToNextSecondBoundary(23_000)).toBe(1000)
+		expect(msToNextSecondBoundary(60_000)).toBe(1000)
+	})
+
+	test('zero remaining → a full second (completion is the engine event\'s job)', () => {
+		expect(msToNextSecondBoundary(0)).toBe(1000)
+	})
+
+	test('negative remaining (clock past the end) → clamped, a full second', () => {
+		expect(msToNextSecondBoundary(-500)).toBe(1000)
+	})
+})
 
 describe('ringDashOffset', () => {
 	test('full remaining → offset 0 (complete ring)', () => {

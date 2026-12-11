@@ -5,7 +5,7 @@ import type { Settings } from '../settings'
 import type { SoundPlayer } from '../sound/sound'
 import type { TimerEngine } from '../timer/engine'
 import type { Anchor, Phase, TimerSnapshot } from '../types'
-import { appleRow, interruptButtonLabel, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset } from './viewHelpers'
+import { appleRow, interruptButtonLabel, msToNextSecondBoundary, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset } from './viewHelpers'
 
 export const VIEW_TYPE = 'apple-timer-view'
 
@@ -66,6 +66,8 @@ export class TimerView extends ItemView {
 	private rootEl!: HTMLElement
 
 	private unsubscribe: (() => void) | null = null
+	/** pending aligned countdown refresh (setTimeout chain, not a fixed-phase interval) */
+	private clockTickId: number | null = null
 	/** anchor picked while idle — consumed by the next Start */
 	private pendingAnchor: Anchor | null = null
 
@@ -89,14 +91,39 @@ export class TimerView extends ItemView {
 	async onOpen(): Promise<void> {
 		this.buildSkeleton()
 		this.unsubscribe = this.ctx.engine.on(() => this.render())
-		// per-second refresh for the countdown; engine events refresh immediately
-		this.registerInterval(window.setInterval(() => this.render(), 1000))
+		// countdown refresh aligned to the whole-second boundaries of the remaining
+		// time, so the digit flips on the boundary and stray renders (presence
+		// polls, engine events) can never advance it early; engine events still
+		// refresh immediately
+		this.scheduleClockTick()
+		this.register(() => this.clearClockTick())
 		this.render()
 	}
 
 	async onClose(): Promise<void> {
+		this.clearClockTick()
 		this.unsubscribe?.()
 		this.unsubscribe = null
+	}
+
+	private clearClockTick(): void {
+		if (this.clockTickId !== null) {
+			window.clearTimeout(this.clockTickId)
+			this.clockTickId = null
+		}
+	}
+
+	/** self-rescheduling tick: each fire lands on the next MM:SS flip boundary */
+	private scheduleClockTick(): void {
+		const snap = this.ctx.engine.getSnapshot()
+		const delay = snap.running && snap.endsAtMs !== null
+			? msToNextSecondBoundary(snap.endsAtMs - Date.now())
+			: 1000 // idle/paused: nothing flips, keep the cheap 1s cadence
+		this.clockTickId = window.setTimeout(() => {
+			this.clockTickId = null
+			this.render()
+			this.scheduleClockTick()
+		}, delay)
 	}
 
 	/** Task 11 wiring calls this after engine/persistence events */
