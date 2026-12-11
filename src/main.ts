@@ -31,6 +31,7 @@ import { ConfirmModal } from './ui/confirmModal'
 import { StatusBarDisplay } from './ui/statusBar'
 import { pickTaskAnchorViaModal } from './ui/taskPicker'
 import { activateTimerView, TimerView, VIEW_TYPE } from './ui/timerView'
+import { msToNextSecondBoundary } from './ui/viewHelpers'
 import type {
 	RestartResolution,
 	SessionRecord,
@@ -152,6 +153,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	sound!: SoundPlayer
 	statusBar!: StatusBarDisplay
 	store!: RecordStore
+	/** pending aligned heartbeat (setTimeout chain, not a fixed-phase interval) */
+	private heartbeatTimerId: number | null = null
 
 	/** in-memory today counters, seeded from the log file at startup and on day change */
 	todayStats = { count: 0, minutes: 0 }
@@ -258,14 +261,17 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.statusBar.setVisible(this.settings.showStatusBar)
 
 		// one heartbeat drives the state machine, status bar and snapshot
-		// persistence; the panel subscribes to engine events on its own
-		this.registerInterval(
-			window.setInterval(() => {
-				this.engine.tick()
-				this.statusBar.update()
-				void this.snapshots.save()
-			}, 1000)
-		)
+		// persistence; the panel subscribes to engine events on its own.
+		// Aligned to the countdown's whole-second boundaries (same fix as the
+		// panel clock) so the status bar digit flips on the boundary, and the
+		// phase completes right at endsAtMs instead of up to a second late
+		this.scheduleHeartbeat()
+		this.register(() => {
+			if (this.heartbeatTimerId !== null) {
+				window.clearTimeout(this.heartbeatTimerId)
+				this.heartbeatTimerId = null
+			}
+		})
 
 		// presence client exists ONLY while the master switch is on (design §8.6:
 		// off = zero packets, zero timers — there is nothing to stop, it was never built)
@@ -699,6 +705,21 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
 			if (leaf.view instanceof TimerView) leaf.view.requestRender()
 		}
+	}
+
+	/** self-rescheduling heartbeat: each fire lands on the next MM:SS flip boundary */
+	private scheduleHeartbeat(): void {
+		const snap = this.engine.getSnapshot()
+		const delay = snap.running && snap.endsAtMs !== null
+			? msToNextSecondBoundary(snap.endsAtMs - Date.now())
+			: 1000 // idle/paused: nothing flips, keep the cheap 1s cadence
+		this.heartbeatTimerId = window.setTimeout(() => {
+			this.heartbeatTimerId = null
+			this.engine.tick()
+			this.statusBar.update()
+			void this.snapshots.save()
+			this.scheduleHeartbeat()
+		}, delay)
 	}
 
 	// ---- snapshot persistence lives in SnapshotPersistence (see above) ----

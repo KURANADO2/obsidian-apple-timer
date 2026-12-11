@@ -15,6 +15,20 @@ export function ringDashOffset(remainingMs: number, totalMs: number): number {
 	return RING_CIRCUMFERENCE * (1 - fraction)
 }
 
+/**
+ * delay until the countdown's floor-displayed MM:SS next flips: the fractional
+ * part of the remaining milliseconds. Scheduling the refresh with this delay
+ * (instead of a fixed-phase 1s interval) makes the digit flip land on the
+ * whole-second boundary, so stray renders (presence polls, engine events)
+ * between boundaries can never advance the digit early — the uneven
+ * "long second, short second" alternation disappears.
+ * Exactly on a boundary (or past the end) → a full second, never 0.
+ */
+export function msToNextSecondBoundary(remainingMs: number): number {
+	if (remainingMs <= 0) return 1000
+	return remainingMs % 1000 || 1000
+}
+
 export interface AppleRowState {
 	/** how many apples are filled (completed focuses in the current cycle) */
 	filled: number
