@@ -21,6 +21,7 @@ import {
 } from './presence/protocol'
 import { executePlan, planCopies, pruneCopiedKeys } from './presence/peerCopy'
 import { parseRecordLines } from './records/format'
+import { RecordIndex } from './records/index'
 import { todayStats as computeTodayStats } from './records/stats'
 import { obsidianVaultIO, RecordStore } from './records/store'
 import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from './settings'
@@ -29,6 +30,7 @@ import { TimerEngine } from './timer/engine'
 import { ExpiredSessionModal } from './ui/restartModal'
 import { ConfirmModal } from './ui/confirmModal'
 import { StatusBarDisplay } from './ui/statusBar'
+import { StatsBlockRegistry } from './ui/statsBlock'
 import { pickTaskAnchorViaModal } from './ui/taskPicker'
 import { activateTimerView, TimerView, VIEW_TYPE } from './ui/timerView'
 import { msToNextSecondBoundary } from './ui/viewHelpers'
@@ -153,6 +155,11 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	sound!: SoundPlayer
 	statusBar!: StatusBarDisplay
 	store!: RecordStore
+	/** whole-folder record index behind the apple-stats blocks (design §7.2) */
+	private recordIndex!: RecordIndex
+	private statsBlocks!: StatsBlockRegistry
+	/** last dayKey seen by the heartbeat — a midnight rollover re-renders mounted stats blocks */
+	private heatmapDay = ''
 	/** pending aligned heartbeat (setTimeout chain, not a fixed-phase interval) */
 	private heartbeatTimerId: number | null = null
 
@@ -204,6 +211,19 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 		this.sound = new SoundPlayer(this.app)
 		this.store = new RecordStore(obsidianVaultIO(this.app.vault), () => this.settings)
+
+		// apple-stats code blocks (design §9): one shared index feeds every
+		// mounted block; the registry debounces re-renders on dirty
+		this.recordIndex = new RecordIndex(obsidianVaultIO(this.app.vault), () => this.settings)
+		this.statsBlocks = new StatsBlockRegistry({
+			app: this.app,
+			index: this.recordIndex,
+			getSettings: () => this.settings,
+		})
+		this.heatmapDay = dayKey(Date.now())
+		this.registerMarkdownCodeBlockProcessor('apple-stats', (source, el, ctx) => {
+			ctx.addChild(this.statsBlocks.mount(source, el))
+		})
 
 		// restart resolution: restore (or rule on) a snapshot that outlived the app
 		const restored = TimerEngine.restore(
@@ -294,6 +314,34 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			})
 		)
 
+		// apple-stats refresh: external changes inside the log folder (sync,
+		// manual edits, deletions) dirty the mounted blocks; the plugin's own
+		// writes dirty them explicitly at the write site
+		const inRecordFolder = (path: string): boolean => {
+			const folder = this.settings.recordFolder.replace(/\/+$/, '')
+			return path.startsWith(`${folder}/`) && path.endsWith('.md')
+		}
+		this.registerEvent(
+			this.app.vault.on('create', (file) => {
+				if (inRecordFolder(file.path)) this.statsBlocks.markDirty()
+			})
+		)
+		this.registerEvent(
+			this.app.vault.on('modify', (file) => {
+				if (inRecordFolder(file.path)) this.statsBlocks.markDirty()
+			})
+		)
+		this.registerEvent(
+			this.app.vault.on('delete', (file) => {
+				if (inRecordFolder(file.path)) this.statsBlocks.markDirty()
+			})
+		)
+		this.registerEvent(
+			this.app.vault.on('rename', (file, oldPath) => {
+				if (inRecordFolder(file.path) || inRecordFolder(oldPath)) this.statsBlocks.markDirty()
+			})
+		)
+
 		this.addCommand({
 			id: 'start-task',
 			name: 'Start a focus session for the current task',
@@ -356,6 +404,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	onunload(): void {
 		this.stopPresence()
 		this.snapshots?.dispose()
+		this.statsBlocks?.dispose()
 		this.sound.stop()
 	}
 
@@ -366,6 +415,10 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	async saveSettings(): Promise<void> {
 		this.data.settings = this.settings
 		await this.saveData(this.data)
+		// recordFolder / rotation / author / focusMinutes may all have changed —
+		// the index cache and every mounted block follow (design §7.3)
+		this.recordIndex?.invalidateAll()
+		this.statsBlocks?.markDirty()
 		// duration/automation changes apply to subsequent phases immediately
 		this.engine?.setConfig(settingsToTimerConfig(this.settings))
 		this.statusBar?.setVisible(this.settings.showStatusBar)
@@ -598,6 +651,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			write: async (record) => {
 				try {
 					await this.store.write(record)
+					this.statsBlocks.markDirty()
 				} catch (e) {
 					new Notice(`Apple Timer: failed to save record — ${errMsg(e)}`)
 				}
@@ -651,6 +705,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 					if (s.enableLogging) this.presence?.noteSettledRecord(recordToWire(record))
 					try {
 						await this.store.write(record)
+						this.statsBlocks.markDirty()
 					} catch (e) {
 						// IO failures surface to the user, never swallowed (Review Focus 3)
 						new Notice(`Apple Timer: failed to save record — ${errMsg(e)}`)
@@ -673,6 +728,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 					if (s.enableLogging) this.presence?.noteSettledRecord(recordToWire(event.record))
 					try {
 						await this.store.write(event.record)
+						this.statsBlocks.markDirty()
 					} catch (e) {
 						new Notice(`Apple Timer: failed to save record — ${errMsg(e)}`)
 					}
@@ -718,6 +774,13 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			this.engine.tick()
 			this.statusBar.update()
 			void this.snapshots.save()
+			// midnight rollover: mounted apple-stats blocks must re-anchor their
+			// "today" cell (design §7.3) — the panel's own day-change lives in getTodayStats
+			const dk = dayKey(Date.now())
+			if (dk !== this.heatmapDay) {
+				this.heatmapDay = dk
+				this.statsBlocks.markDirty()
+			}
 			this.scheduleHeartbeat()
 		}, delay)
 	}
