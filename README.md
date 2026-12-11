@@ -74,7 +74,7 @@ Break rows start with 🍏 and carry `(kind:: break)`; every row writes `kind`, 
 | `anchor` | wikilink to the anchored note, `#^apple-…` block for task-level anchors (named `anchor` because dataview reserves `task` on list items); rows copied from peers never carry an anchor |
 | `author` | only when set in Settings; rows copied from peers carry the peer's author, and the panel's today summary counts only rows with your own author (or no author at all). Exception under the room trust model: a peer whose author name equals yours has their copied rows counted as yours |
 
-**Task child line** (written under the anchored task on completion, tab-indented, never on abandoned sessions; can be disabled):
+**Task child line** (written under the anchored task on completion, indented one level deeper than the task line and matching its tab/space style, never on abandoned sessions; can be disabled):
 
 ```markdown
 - [ ] Finish the feature ^apple-a1b2c3

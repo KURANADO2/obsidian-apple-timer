@@ -174,6 +174,28 @@ describe('insertTaskChildLine', () => {
 		)
 	})
 
+	test('space-indented parent: child line follows the parent indent plus one space step', async () => {
+		const content = '- [ ] Top\n  - [ ] Mid\n        - [ ] Deep ^apple-uwl29p\n'
+		io.files.set(TASK_FILE, content)
+		const ok = await storeWith().insertTaskChildLine(TASK_FILE, 'apple-uwl29p', CHILD_LINE)
+		expect(ok).toBe(true)
+		expect(io.files.get(TASK_FILE)).toBe(
+			'- [ ] Top\n  - [ ] Mid\n        - [ ] Deep ^apple-uwl29p\n'
+			+ '          - [🍎:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)\n'
+		)
+	})
+
+	test('tab-indented parent: child line gets one more tab', async () => {
+		const content = '- [ ] Top\n\t- [ ] Mid ^apple-abc123\n'
+		io.files.set(TASK_FILE, content)
+		const ok = await storeWith().insertTaskChildLine(TASK_FILE, 'apple-abc123', CHILD_LINE)
+		expect(ok).toBe(true)
+		expect(io.files.get(TASK_FILE)).toBe(
+			'- [ ] Top\n\t- [ ] Mid ^apple-abc123\n'
+			+ '\t\t- [🍎:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)\n'
+		)
+	})
+
 	test('miss: block reference absent → content unchanged, returns false (no throw)', async () => {
 		io.files.set(TASK_FILE, TASK_CONTENT)
 		const ok = await storeWith().insertTaskChildLine(TASK_FILE, 'pomo-doesnotexist', CHILD_LINE)

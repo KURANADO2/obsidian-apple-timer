@@ -71,6 +71,34 @@ export function newBlockId(rng: () => number = Math.random): string {
 	return `apple-${id}`
 }
 
+const SPACE_INDENT_LIST_RE = /^( *)(?:[-*+]|\d+[.)])\s/
+
+/**
+ * Indent for a child line inserted under `taskLine`: the parent's own indent
+ * plus one level. Tab-style parents get one more tab; space-style parents get
+ * the note's space step (smallest positive space indent among list lines
+ * outside code fences). With no indent evidence anywhere, falls back to a
+ * single tab (the historical convention for top-level tasks).
+ */
+export function childIndentFor(taskLine: string, content: string): string {
+	const parentIndent = /^[ \t]*/.exec(taskLine)?.[0] ?? ''
+	if (parentIndent.includes('\t')) return `${parentIndent}\t`
+	let step = 0
+	let fences = 0
+	for (const line of content.split('\n')) {
+		if (isFenceLine(line)) {
+			fences++
+			continue
+		}
+		if (fences % 2 === 1) continue
+		const m = SPACE_INDENT_LIST_RE.exec(line)
+		if (m && m[1].length > 0 && (step === 0 || m[1].length < step)) {
+			step = m[1].length
+		}
+	}
+	return parentIndent + (step > 0 ? ' '.repeat(step) : '\t')
+}
+
 /**
  * Ensure the task line carries a block reference, appending ` ^<genId()>` when
  * it has none. Lines with an existing reference (pomo or foreign) are returned

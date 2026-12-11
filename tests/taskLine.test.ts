@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { collectTaskLines, ensureBlockId, isInsideCodeFence, newBlockId, parseTaskLine } from '../src/anchor/taskLine'
+import { childIndentFor, collectTaskLines, ensureBlockId, isInsideCodeFence, newBlockId, parseTaskLine } from '../src/anchor/taskLine'
 
 describe('parseTaskLine', () => {
 	test('standard unchecked task', () => {
@@ -159,5 +159,47 @@ describe('collectTaskLines (review I4: single pass, O(n))', () => {
 			.filter(({ line, i }) => !isInsideCodeFence(lines.slice(0, i)) && parseTaskLine(line))
 			.map(({ i }) => i)
 		expect(collected.map((c) => c.lineNo)).toEqual(reference)
+	})
+})
+
+describe('childIndentFor', () => {
+	test('top-level task in a tab-style note → one tab (existing convention)', () => {
+		const content = '- [ ] Parent ^apple-abc123\n\t- [ ] Child\n'
+		expect(childIndentFor('- [ ] Parent ^apple-abc123', content)).toBe('\t')
+	})
+
+	test('space-indented task nests one level deeper, following the note’s space step', () => {
+		const content = [
+			'- [ ] Top',
+			'  - [ ] Mid',
+			'        - [ ] Deep ^apple-uwl29p',
+		].join('\n')
+		expect(childIndentFor('        - [ ] Deep ^apple-uwl29p', content)).toBe('          ')
+	})
+
+	test('tab-indented task gets one more tab, not spaces', () => {
+		const content = '- [ ] Top\n\t- [ ] Mid ^apple-abc123\n'
+		expect(childIndentFor('\t- [ ] Mid ^apple-abc123', content)).toBe('\t\t')
+	})
+
+	test('top-level task in a space-style note follows the note’s space step', () => {
+		const content = '- [ ] Top ^apple-abc123\n  - [ ] Child\n'
+		expect(childIndentFor('- [ ] Top ^apple-abc123', content)).toBe('  ')
+	})
+
+	test('no indent evidence anywhere → falls back to one tab', () => {
+		const content = '# Heading\n\n- [ ] Only task ^apple-abc123\n'
+		expect(childIndentFor('- [ ] Only task ^apple-abc123', content)).toBe('\t')
+	})
+
+	test('list-like lines inside code fences do not pollute the space step', () => {
+		const content = [
+			'- [ ] Top',
+			'    - [ ] Real child ^apple-abc123',
+			'```',
+			' - [ ] fake indented task',
+			'```',
+		].join('\n')
+		expect(childIndentFor('    - [ ] Real child ^apple-abc123', content)).toBe('        ')
 	})
 })

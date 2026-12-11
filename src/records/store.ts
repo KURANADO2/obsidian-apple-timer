@@ -1,4 +1,5 @@
 import { TFile, Vault } from 'obsidian'
+import { childIndentFor } from '../anchor/taskLine'
 import type { Settings } from '../settings'
 import type { SessionRecord } from '../types'
 import { fileHeaderLine, formatRecordLine, formatTaskChildLine, rotationFilePath } from './format'
@@ -78,16 +79,23 @@ export class RecordStore {
 	}
 
 	/**
-	 * Insert `childLine` directly under the task line carrying `^blockId`.
-	 * Returns false (never throws) when the file or the block reference is absent.
+	 * Insert `childLine` directly under the task line carrying `^blockId`,
+	 * re-indented to nest one level below that task line (the caller's leading
+	 * whitespace is replaced). Returns false (never throws) when the file or
+	 * the block reference is absent.
 	 */
 	async insertTaskChildLine(taskPath: string, blockId: string, childLine: string): Promise<boolean> {
-		const re = new RegExp(`^(.*\\^${blockId})\\s*$`, 'm')
+		// [ \t]* not \s*: \s would swallow the trailing newline when the task is
+		// the file's last line, silently dropping the file-final newline
+		const re = new RegExp(`^(.*\\^${blockId})[ \\t]*$`, 'm')
+		const body = childLine.replace(/^[ \t]+/, '')
 		let found = false
 		const modified = await this.io.modify(taskPath, (content) => {
 			if (!re.test(content)) return content
 			found = true
-			return content.replace(re, (_match, taskLine: string) => `${taskLine}\n${childLine}`)
+			return content.replace(re, (_match, taskLine: string) =>
+				`${taskLine}\n${childIndentFor(taskLine, content)}${body}`
+			)
 		})
 		return modified && found
 	}

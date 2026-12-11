@@ -143,7 +143,11 @@ export function formatRecordLine(r: SessionRecord): string {
 	return line
 }
 
-/** the child line inserted under an anchored task (tab-indented per markdown convention) */
+/**
+ * The child line inserted under an anchored task. The leading tab is the
+ * default for top-level tasks; RecordStore re-indents it to nest one level
+ * below the actual parent task line (childIndentFor).
+ */
 export function formatTaskChildLine(r: SessionRecord): string {
 	return `\t- [🍎:: ${r.durationMinutes}m] (from:: ${formatDateTime(r.startMs)}) - (to:: ${formatDateTime(r.endMs)})`
 }
