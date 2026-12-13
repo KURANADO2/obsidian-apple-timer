@@ -121,10 +121,29 @@ range: 30d
 ```
 ````
 
-1. `view` — only `heatmap` for now; unknown values fall back to it with a note in the block
-2. `range` — `90d` (default), `12w`, or a bare day count; capped at 730 days
+1. `view` — `heatmap` (default) or `orchard` (the year tree below); unknown values fall back to heatmap with a note in the block
+2. `range` — `90d` (default), `12w`, or a bare day count; capped at 730 days; ignored when `view: orchard`
 
 What the heatmap counts: your own **completed** focus sessions — abandoned sessions, 🍏 break rows and rows copied from peers are excluded. Each filled cell's shade steps up once per session-length of focus minutes under your current focus duration, capped at four steps. Hover a cell for its date, session count and minutes; click a filled cell to open that day's log file (when the current rotation layout has no file for that day, the file the records actually live in is opened instead). The block refreshes itself when a session completes, when log files change on disk, and when the day rolls over.
+
+## Orchard year view
+
+The same block can grow a whole-year apple tree instead of a heatmap:
+
+````markdown
+```apple-stats
+view: orchard
+year: 2026
+```
+````
+
+1. `year` — the calendar year to render; defaults to the current year
+2. Every own **completed** focus session in that year hangs one apple on the tree; own **abandoned** sessions lie on the grass as fallen fruit. The tree keeps growing either way — fallen fruit never punishes
+3. Past 120 apples in a year the tree aggregates: each apple stands for ×k sessions (k is stated in the summary and on hover), while the summary always shows the true total
+4. The tree's size is its age: four growth stages (sapling → young → mature → lush) driven by your **all-time** completed sessions, so an old user's January never regresses to a sapling; the apples hanging on it are the selected year's
+5. Hover an apple or a fallen fruit for its date(s) and count; click to open that day's log. A fruit that appears while the note is open fades in; existing fruit never replays
+
+Counting matches the heatmap: only your own completed focus sessions become apples and only your own abandoned focus sessions become fallen fruit — rows copied from peers never enter your orchard.
 
 ## Attention badges
 
