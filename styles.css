@@ -531,3 +531,22 @@ body.theme-dark .at-stats {
 	white-space: nowrap;
 	overflow: visible;
 }
+
+/* ---- attention badges (design 2026-12-13) ---- */
+
+/* rename-safe title badge: pseudo-content never enters the contenteditable
+   title's text, so committing a rename cannot pick up the badge (spike-proven) */
+body.at-badges-on .inline-title::after {
+	content: var(--at-badge-content, "");
+	color: var(--text-accent);
+	font-size: 0.6em;
+	margin-left: 0.6em;
+	vertical-align: middle;
+}
+
+.at-badge-task {
+	color: var(--text-muted);
+	font-size: 0.75em;
+	margin-left: 0.5em;
+	white-space: nowrap;
+}

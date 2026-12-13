@@ -29,9 +29,7 @@ class BadgeWidget extends WidgetType {
 	constructor(private text: string, private tooltip: string) { super() }
 
 	toDOM(): HTMLElement {
-		const span = document.createElement('span')
-		span.className = 'at-badge-task'
-		span.textContent = this.text
+		const span = createSpan({ cls: 'at-badge-task', text: this.text })
 		span.setAttribute('title', this.tooltip)
 		return span
 	}

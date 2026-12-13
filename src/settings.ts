@@ -67,6 +67,8 @@ export interface Settings {
 	systemNotification: boolean
 	// Appearance / multi-user reserve
 	showStatusBar: boolean
+	/** attention badges: cumulative focus beside note titles, apple counts at task line ends (design 2026-12-13) */
+	showAttentionBadges: boolean
 	author: string
 	// Presence (design §10) — all network activity is gated by enablePresence
 	enablePresence: boolean
@@ -107,6 +109,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	notifyBreakEnd: true,
 	systemNotification: false,
 	showStatusBar: true,
+	showAttentionBadges: true,
 	author: '',
 	enablePresence: false,
 	relayUrl: '',
