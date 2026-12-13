@@ -829,8 +829,13 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	private startTaskSession(editor: Editor): void {
 		// availability first — never touch the user's note when the engine would
 		// refuse the session anyway (review I1)
-		if (this.engine.getSnapshot().phase !== 'idle') {
-			new Notice('Apple Timer: a session is already running — finish or abandon it first')
+		// a pending or running break yields to an explicit new focus: implicit
+		// skip (no record, no dialog); a focus phase still refuses (polish 2026-12-13)
+		const phase = this.engine.getSnapshot().phase
+		if (phase === 'shortBreak' || phase === 'longBreak') {
+			this.engine.skipBreak(false)
+		} else if (phase !== 'idle') {
+			new Notice('Apple Timer: a focus session is already running — finish or abandon it first')
 			return
 		}
 		const ctx = getTaskContextAtCursor(editor)

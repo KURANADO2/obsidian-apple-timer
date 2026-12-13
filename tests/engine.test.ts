@@ -421,6 +421,18 @@ describe('behavior 5: skipBreak', () => {
 		expect(types(events)).toEqual(['focus-started', 'focus-completed', 'break-skipped'])
 	})
 
+	test('skipBreak(false) suppresses auto-start so a new anchored focus can start', () => {
+		const { engine } = engineWith({ autoStartFocus: true })
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick()
+		engine.skipBreak(false)
+		expect(engine.getSnapshot().phase).toBe('idle')
+		engine.startFocus({ anchor: { kind: 'note', path: 'X.md', display: 'X' } })
+		expect(engine.getSnapshot().phase).toBe('focus')
+		expect(engine.getSnapshot().anchor?.path).toBe('X.md')
+	})
+
 	test('on running long break resets cycleIndex', () => {
 		const { engine } = engineWith({ longBreakInterval: 2 })
 		for (let i = 0; i < 2; i++) {

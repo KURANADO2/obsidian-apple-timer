@@ -83,15 +83,17 @@ describe('startTaskSession availability guard', () => {
 		expect(engine.getSnapshot().startedAtMs).toBe(T0)
 	})
 
-	test('during a break the note is NOT touched either', () => {
+	test('during a break the task focus starts via implicit skip (polish 2026-12-13)', () => {
 		const engine = engineInPhase(breakSnapshot, T0)
 		const plugin = makePlugin(engine)
 
 		const lines = ['- [ ] Task']
 		callStartTaskPomodoro(plugin, fakeEditor(lines))
 
-		expect(lines[0]).toBe('- [ ] Task')
-		expect(engine.getSnapshot().phase).toBe('shortBreak')
+		expect(lines[0]).toMatch(/^- \[ \] Task \^apple-[a-z0-9]{6}$/)
+		const snapshot = engine.getSnapshot()
+		expect(snapshot.phase).toBe('focus')
+		expect(snapshot.anchor).toMatchObject({ kind: 'task', path: 'Notes/N.md', display: 'Task' })
 	})
 
 	test('idle positive control: appends the block reference and starts the anchored focus', () => {

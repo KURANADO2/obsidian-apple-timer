@@ -104,13 +104,15 @@ export class TimerEngine {
 		this.emit('focus-abandoned', record)
 	}
 
-	skipBreak(): void {
+	skipBreak(autoStart = true): void {
 		if (this.phase !== 'shortBreak' && this.phase !== 'longBreak') return
 		const wasLong = this.phase === 'longBreak'
 		this.resetToIdle()
 		if (wasLong) this.cycleIndex = 0
 		this.emit('break-skipped')
-		this.autoStartFocusIfEnabled()
+		// an immediate anchored start (right-click during a break) suppresses
+		// the inherited auto-start, which would steal the new session
+		if (autoStart) this.autoStartFocusIfEnabled()
 	}
 
 	registerInterruption(): void {
