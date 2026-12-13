@@ -46,6 +46,7 @@ Requires Obsidian 1.7.2 or newer. [BRAT](https://github.com/TfTHacker/obsidian42
 | Start a focus session for the current task | Anchor to the task line under the cursor |
 | Abandon current session | Record as `abandoned` with elapsed minutes |
 | Skip break | End the current break immediately |
+| Start a focus session for this task (during a break) | Implicitly skips the pending or running break and starts the anchored focus — no dialog, no break record |
 
 ## Data format
 
@@ -132,7 +133,7 @@ Notes with anchored focus sessions show where your attention went:
 1. **Title badge** — beside the note title, the cumulative focus time spent on that note (note-level and task-level anchors both count), e.g. `🍎 3h 20m`; hover for the session count and total
 2. **Task line badge** — at the end of a task line carrying a `^apple-…` block reference, the cumulative number of completed focus sessions for that task, e.g. `🍎 3`; older `^pomo-…` references count too
 
-Both badges appear in reading view and live preview, and recompute when a session completes, when log files change on disk, and when settings are saved. The counting rule matches the heatmap: only your own **completed** focus sessions count; notes and tasks without records show nothing. Badges are read-only decorations — they never modify note text, block references or the cursor, and the title badge cannot leak into file renames. Toggle: **Show attention badges** (on by default).
+Both badges appear in reading view and live preview, and recompute when a session completes, when log files change on disk, and when settings are saved. The counting rule matches the heatmap: only your own **completed** focus sessions count; notes and tasks without records show nothing. Badges are read-only decorations — they never modify note text, block references or the cursor, and the title badge cannot leak into file renames. Toggle: **Show attention badges** (on by default). The task count can be turned off independently (**Show apple counts on task lines**) and drawn either as a multiplier (`🍎×3`, default) or as one apple per session (**Task apple style** → Repeated apples); a long apple row wraps instead of overflowing.
 
 ## Settings
 
@@ -157,6 +158,8 @@ Both badges appear in reading view and live preview, and recompute when a sessio
 | Sound | System notification | off (desktop only; asks for permission when enabled) |
 | Appearance | Show status bar timer | on |
 | Appearance | Show attention badges | on |
+| Appearance | Show apple counts on task lines | on |
+| Appearance | Task apple style | multiplier |
 | Author | Author name | empty (field omitted when empty) |
 | Presence | Enable presence | **off** — master switch; OFF = zero network requests |
 | Presence | Relay URL / Room token | empty — your self-hosted relay ([relay/README.md](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/relay/README.md)) |

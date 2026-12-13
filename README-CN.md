@@ -44,6 +44,7 @@
 | Start a focus session for the current task | 锚定到光标所在的任务行 |
 | Abandon current session | 以 `abandoned` 状态记录，写入实际经过分钟数 |
 | Skip break | 立即结束当前休息 |
+| 休息中右键 Start a focus session for this task | 隐式跳过待开始或进行中的休息并启动锚点专注——不弹框、不写休息记录 |
 
 ## 数据格式
 
@@ -130,7 +131,7 @@ range: 30d
 1. **标题徽章**——笔记标题旁显示这篇笔记累计吃掉的专注时长（笔记级与任务级锚点都计入），如 `🍎 3h 20m`；hover 显示会话数与总时长
 2. **任务行尾徽章**——带 `^apple-…` 块引用的任务行尾显示该任务累计完成的专注颗数，如 `🍎 3`；历史 `^pomo-…` 引用同样计入
 
-两枚徽章在阅读视图与实时预览都显示，并在会话完成、磁盘日志变化、设置保存后自动重算。口径与热力图一致：只计自己**完成的**专注会话；无记录的笔记与任务不显示任何东西。徽章是只读装饰——不修改笔记文本、块引用与光标，标题徽章也不会混入改名后的文件名。开关：**Show attention badges**（默认开）
+两枚徽章在阅读视图与实时预览都显示，并在会话完成、磁盘日志变化、设置保存后自动重算。口径与热力图一致：只计自己**完成的**专注会话；无记录的笔记与任务不显示任何东西。徽章是只读装饰——不修改笔记文本、块引用与光标，标题徽章也不会混入改名后的文件名。开关：**Show attention badges**（默认开）。任务计数可独立关闭（**Show apple counts on task lines**），形态可选乘号（`🍎×3`，默认）或每会话一颗苹果（**Task apple style** → Repeated apples）；长苹果行换行不溢出
 
 ## 设置
 
@@ -155,6 +156,8 @@ range: 30d
 | Sound | System notification | 关（仅桌面端；启用时请求权限） |
 | Appearance | Show status bar timer | 开 |
 | Appearance | Show attention badges | 开 |
+| Appearance | Show apple counts on task lines | 开 |
+| Appearance | Task apple style | multiplier |
 | Author | Author name | 空（为空时省略该字段） |
 | Presence | Enable presence | **关**——总开关；关闭 = 零网络请求 |
 | Presence | Relay URL / Room token | 空——你自建的中继（[relay/README.md](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/relay/README.md)） |

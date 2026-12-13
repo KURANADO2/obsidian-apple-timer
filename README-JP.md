@@ -44,6 +44,7 @@ Obsidian 1.7.2 以降が必要です。[BRAT](https://github.com/TfTHacker/obsid
 | Start a focus session for the current task | カーソル下のタスク行にアンカー |
 | Abandon current session | 経過分数を添えて `abandoned` として記録 |
 | Skip break | 現在の休憩を即終了 |
+| 休憩中にタスクを右クリックして Start a focus session for this task | 待機中または実行中の休憩を暗黙的にスキップしてアンカー付き集中を開始——ダイアログなし・休憩記録なし |
 
 ## データ形式
 
@@ -130,7 +131,7 @@ range: 30d
 1. **タイトルバッジ**——ノートタイトル横に、そのノートへ費やした累計集中時間（ノートレベルとタスクレベルのアンカーを両方計上）。例 `🍎 3h 20m`。ホバーでセッション数と合計を表示
 2. **タスク行末バッジ**——`^apple-…` ブロック参照を持つタスク行の末尾に、そのタスクの完了集中セッション累計数。例 `🍎 3`。過去の `^pomo-…` 参照も計上
 
-両バッジはリーディングビューとライブプレビューの両方に表示され、セッション完了・ディスク上のログ変更・設定保存後に自動再計算されます。計上ルールはヒートマップと同一：自分自身の**完了した**集中セッションのみ。記録のないノートとタスクには何も表示しません。バッジは読み取り専用の装飾です——ノート本文・ブロック参照・カーソルを変更せず、タイトルバッジがリネーム後のファイル名に混入することもありません。トグル：**Show attention badges**（デフォルトオン）
+両バッジはリーディングビューとライブプレビューの両方に表示され、セッション完了・ディスク上のログ変更・設定保存後に自動再計算されます。計上ルールはヒートマップと同一：自分自身の**完了した**集中セッションのみ。記録のないノートとタスクには何も表示しません。バッジは読み取り専用の装飾です——ノート本文・ブロック参照・カーソルを変更せず、タイトルバッジがリネーム後のファイル名に混入することもありません。トグル：**Show attention badges**（デフォルトオン）。タスクのカウントは独立してオフにでき（**Show apple counts on task lines**）、形態は乗数（`🍎×3`、デフォルト）かセッションごとに1個のリンゴ（**Task apple style** → Repeated apples）を選択可能。長いリンゴ行は溢れずに折り返されます
 
 ## 設定
 
@@ -155,6 +156,8 @@ range: 30d
 | Sound | System notification | オフ（デスクトップのみ。有効化時に許可を求めます） |
 | Appearance | Show status bar timer | オン |
 | Appearance | Show attention badges | オン |
+| Appearance | Show apple counts on task lines | オン |
+| Appearance | Task apple style | multiplier |
 | Author | Author name | 空（空ならフィールド省略） |
 | Presence | Enable presence | **オフ**——マスタースイッチ。オフ = ネットワークリクエストゼロ |
 | Presence | Relay URL / Room token | 空——自作リレー（[relay/README.md](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/relay/README.md)） |
