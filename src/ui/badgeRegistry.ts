@@ -6,6 +6,7 @@ import type { RecordIndex } from '../records/index'
 import type { Settings } from '../settings'
 import { badgeRefreshEffect } from './badgeEditor'
 import type { BadgeViewRegistry } from './badgeEditor'
+import { readingPass, removeReadingBadges } from './badgeReading'
 
 export interface BadgeRegistryDeps {
 	app: App
@@ -77,6 +78,7 @@ export class BadgeRegistry implements BadgeViewRegistry {
 			const it = view.containerEl.querySelector<HTMLElement>('.inline-title')
 			it?.style.removeProperty(TITLE_VAR)
 			it?.removeAttribute('title')
+			removeReadingBadges(view.containerEl)
 		}
 		for (const view of [...this.views]) {
 			view.dispatch({ effects: badgeRefreshEffect.of(null) })
@@ -99,6 +101,7 @@ export class BadgeRegistry implements BadgeViewRegistry {
 			for (const view of [...this.views]) {
 				view.dispatch({ effects: badgeRefreshEffect.of(effective) })
 			}
+			await readingPass(this.deps.app, model, this.enabled())
 			this.titlePass()
 		} catch (e) {
 			// a broken log folder must not take the editor down with it
