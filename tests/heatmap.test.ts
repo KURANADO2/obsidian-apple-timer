@@ -9,8 +9,10 @@ import type { HeatmapCell, HeatmapModel, HeatmapSettings } from '../src/records/
 import type { IndexedRecord } from '../src/records/index'
 
 describe('parseStatsBlockParams', () => {
+	const CURRENT_YEAR = new Date().getFullYear()
+
 	test('empty source → defaults without warnings', () => {
-		expect(parseStatsBlockParams('')).toEqual({ view: 'heatmap', rangeDays: 90, warnings: [] })
+		expect(parseStatsBlockParams('')).toEqual({ view: 'heatmap', rangeDays: 90, year: CURRENT_YEAR, warnings: [] })
 	})
 
 	test('parses view and range, keys case-insensitive', () => {
@@ -42,10 +44,38 @@ describe('parseStatsBlockParams', () => {
 	})
 
 	test('unknown view warns, falls back to heatmap', () => {
-		const p = parseStatsBlockParams('view: orchard')
+		const p = parseStatsBlockParams('view: banana')
 		expect(p.view).toBe('heatmap')
 		expect(p.warnings.length).toBe(1)
-		expect(p.warnings[0]).toContain('Unknown view "orchard"')
+		expect(p.warnings[0]).toContain('Unknown view "banana"')
+	})
+
+	test('orchard view accepted with explicit year', () => {
+		const p = parseStatsBlockParams('view: orchard\nyear: 2025')
+		expect(p.view).toBe('orchard')
+		expect(p.year).toBe(2025)
+		expect(p.warnings).toEqual([])
+	})
+
+	test('orchard without year defaults to current local year', () => {
+		expect(parseStatsBlockParams('view: orchard').year).toBe(CURRENT_YEAR)
+	})
+
+	test.each(['abc', '123', '2200'])('invalid year %s falls back with warning', (v) => {
+		const p = parseStatsBlockParams(`view: orchard\nyear: ${v}`)
+		expect(p.year).toBe(CURRENT_YEAR)
+		expect(p.warnings.some((w) => w.includes('Invalid year'))).toBe(true)
+	})
+
+	test('orchard ignores range with a warning', () => {
+		const p = parseStatsBlockParams('view: orchard\nrange: 90d')
+		expect(p.warnings.some((w) => w.includes('range ignored for orchard'))).toBe(true)
+	})
+
+	test('heatmap keeps range and emits no orchard range warning', () => {
+		const p = parseStatsBlockParams('view: heatmap\nrange: 90d')
+		expect(p.rangeDays).toBe(90)
+		expect(p.warnings.some((w) => w.includes('range ignored for orchard'))).toBe(false)
 	})
 
 	test('unknown key warns', () => {
@@ -93,7 +123,7 @@ function model(
 	warnings: string[] = []
 ): HeatmapModel {
 	return buildHeatmapModel(
-		{ view: 'heatmap', rangeDays, warnings },
+		{ view: 'heatmap', rangeDays, year: 2026, warnings },
 		records,
 		{ focusMinutes: 25, author: '', ...settings },
 		NOW

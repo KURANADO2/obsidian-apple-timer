@@ -565,3 +565,74 @@ body.at-badges-on .inline-title::after {
 	padding-left: 2px;
 	padding-right: 2px;
 }
+
+/* ---- orchard year view (apple-stats view: orchard, design 2026-12-13) ---- */
+
+.at-orchard {
+	--at-orchard-can: #3f8f3f;
+	--at-orchard-hi: #57a84e;
+	--at-orchard-lo: #2f7030;
+	--at-orchard-line: #15251a;
+	--at-orchard-trunk: #8a5a2b;
+	--at-orchard-trunk-line: #33200e;
+	--at-orchard-grass: #7cc24a;
+	--at-orchard-sun: #ffd93b;
+	--at-orchard-apple-1: #d23b3b;
+	--at-orchard-apple-2: #b52d2d;
+	--at-orchard-apple-3: #e05038;
+	--at-orchard-hl: #ffd9c9;
+	--at-orchard-leaf: #2f7030;
+	max-width: 420px;
+	margin: 0 auto;
+}
+
+body.theme-dark .at-orchard {
+	--at-orchard-can: #357a35;
+	--at-orchard-hi: #4a9445;
+	--at-orchard-lo: #265c28;
+	--at-orchard-line: #0d1a10;
+	--at-orchard-trunk: #7a4f26;
+	--at-orchard-trunk-line: #241608;
+	--at-orchard-grass: #5d9440;
+	--at-orchard-sun: #e8c53a;
+	--at-orchard-apple-1: #c03a3a;
+	--at-orchard-apple-2: #a52f2f;
+	--at-orchard-apple-3: #cc4c36;
+	--at-orchard-hl: #f0c9b8;
+	--at-orchard-leaf: #265c28;
+}
+
+.at-orchard-head {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	margin-bottom: 4px;
+}
+
+.at-orchard-warn,
+.at-orchard-empty {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+.at-orchard-svg {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+
+/* new-fruit pop-in; only genuinely-new apples get this class (design §8.7) */
+@keyframes at-orchard-pop {
+	0% { opacity: 0; transform: scale(0); }
+	65% { opacity: 1; transform: scale(1.18); }
+	100% { opacity: 1; transform: scale(1); }
+}
+
+.at-orchard-pop {
+	animation: at-orchard-pop 0.55s cubic-bezier(0.34, 1.4, 0.44, 1) both;
+	transform-box: fill-box;
+	transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.at-orchard-pop { animation: none; }
+}

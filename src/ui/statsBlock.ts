@@ -6,8 +6,11 @@ import {
 	parseStatsBlockParams,
 } from '../records/heatmap'
 import type { HeatmapCell, HeatmapModel } from '../records/heatmap'
+import { buildOrchardModel, lruSet } from '../records/orchard'
 import type { RecordIndex } from '../records/index'
 import type { Settings } from '../settings'
+import { renderOrchardDom } from './orchardBlock'
+import type { OrchardPrev } from './orchardBlock'
 
 export interface StatsBlockDeps {
 	app: App
@@ -17,6 +20,8 @@ export interface StatsBlockDeps {
 
 /** coalesce bursts (a write fires both the explicit dirty and the vault event) */
 const DEBOUNCE_MS = 500
+/** bound the cross-mount animation cache so a long session cannot leak (design §9.4) */
+const ANIM_CACHE_MAX = 64
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 interface LiveBlock {
@@ -34,6 +39,8 @@ interface LiveBlock {
 export class StatsBlockRegistry {
 	private live = new Set<LiveBlock>()
 	private dirtyTimerId: number | null = null
+	/** per-block-source animation memory, survives CodeMirror widget remounts (design §9.4) */
+	private animCache = new Map<string, OrchardPrev>()
 
 	constructor(private deps: StatsBlockDeps) {}
 
@@ -71,6 +78,7 @@ export class StatsBlockRegistry {
 			window.clearTimeout(this.dirtyTimerId)
 			this.dirtyTimerId = null
 		}
+		this.animCache.clear()
 	}
 
 	private async render(block: LiveBlock): Promise<void> {
@@ -79,6 +87,15 @@ export class StatsBlockRegistry {
 			// the block may have unmounted while the index was reading
 			if (!block.el.isConnected) return
 			const params = parseStatsBlockParams(block.source)
+			if (params.view === 'orchard') {
+				const model = buildOrchardModel(params, records, this.deps.getSettings())
+				const prev = this.animCache.get(block.source) ?? null
+				const next = renderOrchardDom(block.el, model, prev, (dayKey, sourcePath) => {
+					void openDayLogAt(this.deps, dayKey, sourcePath)
+				})
+				lruSet(this.animCache, block.source, next, ANIM_CACHE_MAX)
+				return
+			}
 			const model = buildHeatmapModel(params, records, this.deps.getSettings(), Date.now())
 			block.el.empty()
 			renderStatsDom(block.el, model, (cell) => {
@@ -177,12 +194,22 @@ function renderStatsDom(
  * cells never respond.
  */
 async function openDayLog(deps: StatsBlockDeps, cell: HeatmapCell): Promise<void> {
-	if (!cell.inRange || cell.dateMs === null || cell.count === 0) return
+	if (!cell.inRange || cell.dateMs === null || cell.count === 0 || cell.dayKey === null) return
+	await openDayLogAt(deps, cell.dayKey, cell.sourcePath)
+}
+
+/**
+ * Open a day's log (heatmap cell click and orchard fruit click share this):
+ * the canonical rotation path first; when it is gone (mixed layouts after a
+ * rotation change), fall back to the file the records actually came from.
+ */
+async function openDayLogAt(deps: StatsBlockDeps, dayKey: string, sourcePath: string | null): Promise<void> {
 	const settings = deps.getSettings()
-	const canonical = rotationFilePath(settings.recordFolder, settings.rotation, cell.dateMs)
+	const dateMs = new Date(`${dayKey}T00:00:00`).getTime()
+	const canonical = rotationFilePath(settings.recordFolder, settings.rotation, dateMs)
 	let file = deps.app.vault.getAbstractFileByPath(canonical)
-	if (!(file instanceof TFile) && cell.sourcePath !== null) {
-		file = deps.app.vault.getAbstractFileByPath(cell.sourcePath)
+	if (!(file instanceof TFile) && sourcePath !== null) {
+		file = deps.app.vault.getAbstractFileByPath(sourcePath)
 	}
 	if (file instanceof TFile) {
 		await deps.app.workspace.getLeaf(false).openFile(file)

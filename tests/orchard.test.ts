@@ -1,0 +1,287 @@
+import { describe, expect, test } from 'vitest'
+import {
+	FALLEN_CAP,
+	ORCHARD_CAP,
+	ORCHARD_GROUND_Y,
+	buildOrchardAggregate,
+	buildOrchardModel,
+	diffNewKeys,
+	growthStage,
+	insideCanopy,
+	orchardCanopy,
+	placeApples,
+} from '../src/records/orchard'
+import type { StatsBlockParams } from '../src/records/heatmap'
+import type { IndexedRecord } from '../src/records/index'
+import type { SessionRecord } from '../src/types'
+
+function rec(over: Partial<SessionRecord> = {}, sourcePath = 'Apple/2026-12.md'): IndexedRecord {
+	return {
+		kind: 'focus' as const,
+		title: '',
+		startMs: new Date(2026, 11, 1, 10, 0).getTime(),
+		endMs: new Date(2026, 11, 1, 10, 25).getTime(),
+		durationMinutes: 25,
+		status: 'done',
+		interruptions: 0,
+		taskPath: null,
+		taskBlockId: null,
+		author: '',
+		sourcePath,
+		...over,
+	}
+}
+
+const at = (iso: string): number => new Date(iso).getTime()
+
+describe('growthStage (all-time done thresholds 20/80/200)', () => {
+	test.each([
+		[0, 0], [19, 0],
+		[20, 1], [79, 1],
+		[80, 2], [199, 2],
+		[200, 3], [5000, 3],
+	])('done=%i → stage %i', (n, stage) => {
+		expect(growthStage(n)).toBe(stage)
+	})
+})
+
+describe('buildOrchardAggregate year bucketing (local calendar year of startMs)', () => {
+	const boundary = [
+		rec({ startMs: at('2025-12-31T23:59:00+08:00'), endMs: at('2026-01-01T00:24:00+08:00') }),
+		rec({ startMs: at('2026-01-01T00:00:00+08:00'), endMs: at('2026-01-01T00:25:00+08:00') }),
+	]
+	test('a session starting 2025-12-31 belongs to 2025 even if it ends in 2026', () => {
+		expect(buildOrchardAggregate(boundary, { author: '' }, 2025).doneCount).toBe(1)
+		expect(buildOrchardAggregate(boundary, { author: '' }, 2026).doneCount).toBe(1)
+	})
+})
+
+describe('buildOrchardAggregate author filter (rule A)', () => {
+	const rows = [
+		rec({ author: 'me' }),
+		rec({ author: 'peer' }),
+		rec({ author: '' }),
+		rec({ author: 'peer', status: 'abandoned' }),
+		rec({ author: 'me', status: 'abandoned' }),
+	]
+	test('own + unsigned count; peer done and peer abandoned excluded', () => {
+		const a = buildOrchardAggregate(rows, { author: 'me' }, 2026)
+		expect(a.doneCount).toBe(2)
+		expect(a.fallenCount).toBe(1)
+	})
+	test('changing ownAuthor swaps which rows are mine', () => {
+		const a = buildOrchardAggregate(rows, { author: 'peer' }, 2026)
+		expect(a.doneCount).toBe(2) // peer + unsigned
+		expect(a.fallenCount).toBe(1) // peer abandoned
+	})
+})
+
+describe('buildOrchardAggregate counts and minutes', () => {
+	test('sums own done minutes and counts fallen separately', () => {
+		const rows = [
+			rec({ durationMinutes: 25 }),
+			rec({ durationMinutes: 15, startMs: new Date(2026, 11, 1, 12, 0).getTime() }),
+			rec({ status: 'abandoned', durationMinutes: 10 }),
+			rec({ kind: 'break', durationMinutes: 5 }),
+		]
+		const a = buildOrchardAggregate(rows, { author: '' }, 2026)
+		expect(a.doneCount).toBe(2)
+		expect(a.totalMinutes).toBe(40)
+		expect(a.fallenCount).toBe(1)
+	})
+})
+
+describe('buildOrchardAggregate aggregation buckets (cap 120 / fallen cap 60)', () => {
+	function many(n: number, status: 'done' | 'abandoned' = 'done'): IndexedRecord[] {
+		const base = at('2026-06-01T00:00:00+08:00')
+		return Array.from({ length: n }, (_, i) =>
+			rec({ status, startMs: base + i * 60_000, endMs: base + i * 60_000 + 25 * 60_000 }))
+	}
+	test('130 done → per 2, 65 buckets, summary keeps the true 130 and ×2', () => {
+		const a = buildOrchardAggregate(many(130), { author: '' }, 2026)
+		expect(a.per).toBe(2)
+		expect(a.doneBuckets.length).toBe(65)
+		expect(a.doneBuckets[0].length).toBe(2)
+		expect(a.summaryText).toContain('130 🍎')
+		expect(a.summaryText).toContain('×2')
+	})
+	test('exactly 120 done → per 1, one apple per session', () => {
+		const a = buildOrchardAggregate(many(ORCHARD_CAP), { author: '' }, 2026)
+		expect(a.per).toBe(1)
+		expect(a.doneBuckets.length).toBe(ORCHARD_CAP)
+		expect(a.summaryText).not.toContain('×')
+	})
+	test('61 fallen → fallenPer 2, 31 buckets', () => {
+		const a = buildOrchardAggregate(many(61, 'abandoned'), { author: '' }, 2026)
+		expect(a.fallenPer).toBe(2)
+		expect(a.fallenBuckets.length).toBe(31)
+		expect(a.summaryText).toContain('×2')
+	})
+	test('buckets are prefix-stable time-ordered chunks', () => {
+		const a = buildOrchardAggregate(many(130), { author: '' }, 2026)
+		const b = buildOrchardAggregate(many(131), { author: '' }, 2026)
+		expect(a.doneBuckets[0][0].startMs).toBe(b.doneBuckets[0][0].startMs)
+		expect(a.doneBuckets[64][0].startMs).toBe(b.doneBuckets[64][0].startMs)
+	})
+})
+
+describe('buildOrchardAggregate empty year vs all-time growth', () => {
+	test('a year with no own rows is empty but the tree stage still reflects all-time done', () => {
+		const old = Array.from({ length: 30 }, (_, i) =>
+			rec({ startMs: at('2025-06-01T00:00:00+08:00') + i * 60_000 }))
+		const a = buildOrchardAggregate(old, { author: '' }, 2026)
+		expect(a.empty).toBe(true)
+		expect(a.doneCount).toBe(0)
+		expect(a.doneBuckets.length).toBe(0)
+		expect(a.summaryText).toContain('0 🍎')
+		expect(a.growthCount).toBe(30)
+		expect(a.stage).toBe(1)
+	})
+	test('no records at all → sapling stage 0', () => {
+		const a = buildOrchardAggregate([], { author: '' }, 2026)
+		expect(a.empty).toBe(true)
+		expect(a.stage).toBe(0)
+	})
+})
+
+describe('constants', () => {
+	test('caps match the spec', () => {
+		expect(ORCHARD_CAP).toBe(120)
+		expect(FALLEN_CAP).toBe(60)
+	})
+})
+
+// ---- layout / assembly (Task 3) ----
+
+const PARAMS: StatsBlockParams = { view: 'orchard', rangeDays: 90, year: 2026, warnings: [] }
+
+function manyRows(n: number, status: 'done' | 'abandoned' = 'done'): IndexedRecord[] {
+	const base = at('2026-06-01T00:00:00+08:00')
+	return Array.from({ length: n }, (_, i) =>
+		rec({ status, startMs: base + i * 60_000, endMs: base + i * 60_000 + 25 * 60_000 }))
+}
+
+describe('buildOrchardModel determinism', () => {
+	test('same input twice → identical apple and fallen coordinates/variants', () => {
+		const rows = manyRows(60)
+		const a = buildOrchardModel(PARAMS, rows, { author: '' })
+		const b = buildOrchardModel(PARAMS, rows, { author: '' })
+		expect(a.apples).toEqual(b.apples)
+		expect(a.fallen).toEqual(b.fallen)
+	})
+})
+
+describe('layout never places an apple outside the canopy', () => {
+	test.each([[1, 0], [60, 1], [120, 2]])('model with %i apples (stage %i) stays inside', (n, stage) => {
+		const m = buildOrchardModel(PARAMS, manyRows(n), { author: '' })
+		expect(m.stage).toBe(stage)
+		const { blobs } = orchardCanopy(m.stage)
+		for (const a of m.apples) expect(insideCanopy(blobs, a.x, a.y, 0)).toBe(true)
+	})
+	test('adaptive path: 120 apples forced into a sapling canopy still stay inside', () => {
+		const { blobs } = orchardCanopy(0)
+		const { pts } = placeApples(blobs, 120, 7)
+		expect(pts.length).toBe(120)
+		for (const [x, y] of pts) expect(insideCanopy(blobs, x, y, 0)).toBe(true)
+	})
+	test('lush canopy with a full cap stays inside', () => {
+		const { blobs } = orchardCanopy(3)
+		const { pts } = placeApples(blobs, 120, 7)
+		for (const [x, y] of pts) expect(insideCanopy(blobs, x, y, 0)).toBe(true)
+	})
+})
+
+describe('depth perspective and variant stability', () => {
+	test('nearer apples (larger y) are never smaller than farther ones', () => {
+		const m = buildOrchardModel(PARAMS, manyRows(60), { author: '' })
+		const sorted = [...m.apples].sort((a, b) => a.y - b.y)
+		for (let i = 1; i < sorted.length; i++) {
+			expect(sorted[i].k).toBeGreaterThanOrEqual(sorted[i - 1].k - 1e-9)
+		}
+	})
+	test('variant and rotation are keyed to the record, stable across builds', () => {
+		const rows = manyRows(40)
+		const a = buildOrchardModel(PARAMS, rows, { author: '' })
+		const b = buildOrchardModel(PARAMS, rows, { author: '' })
+		expect(a.apples.map((x) => [x.key, x.variant, x.rot]))
+			.toEqual(b.apples.map((x) => [x.key, x.variant, x.rot]))
+	})
+})
+
+describe('fallen fruit two depth rows', () => {
+	test('back row is smaller and behind the ground line; front row larger and in front', () => {
+		const m = buildOrchardModel(PARAMS, manyRows(10, 'abandoned'), { author: '' })
+		const back = m.fallen.filter((f) => f.row === 'back')
+		const front = m.fallen.filter((f) => f.row === 'front')
+		expect(back.length).toBeGreaterThan(0)
+		expect(front.length).toBeGreaterThan(0)
+		for (const f of back) { expect(f.k).toBeLessThan(0.8); expect(f.y).toBeLessThan(ORCHARD_GROUND_Y) }
+		for (const f of front) { expect(f.k).toBeGreaterThanOrEqual(0.9); expect(f.y).toBeGreaterThan(ORCHARD_GROUND_Y) }
+	})
+})
+
+describe('aggregate apple keys are prefix-stable', () => {
+	test('appending one session leaves earlier bucket keys unchanged', () => {
+		const a = buildOrchardModel(PARAMS, manyRows(130), { author: '' })
+		const b = buildOrchardModel(PARAMS, manyRows(131), { author: '' })
+		expect(a.apples.length).toBe(65)
+		expect(b.apples.length).toBe(66)
+		expect(a.apples[0].key).toBe(b.apples[0].key)
+		expect(a.apples[64].key).toBe(b.apples[64].key)
+		expect(a.apples[0].represents).toBe(2)
+	})
+})
+
+describe('diffNewKeys (only genuinely-new fruit animates)', () => {
+	test('first open (no cache) animates nothing', () => {
+		expect(diffNewKeys(null, ['a', 'b'], false)).toEqual([])
+	})
+	test('a re-bucketing (per changed) animates nothing', () => {
+		expect(diffNewKeys(new Set(['a']), ['a', 'b'], true)).toEqual([])
+	})
+	test('only keys absent from the cache are new', () => {
+		expect(diffNewKeys(new Set(['a']), ['a', 'b'], false)).toEqual(['b'])
+	})
+	test('unchanged keys animate nothing', () => {
+		expect(diffNewKeys(new Set(['a']), ['a'], false)).toEqual([])
+	})
+	test('a mass re-bucketing (most keys replaced) animates nothing even if per is unchanged', () => {
+		// sync/backfill/delete/author-change re-slices buckets: nearly every key is "new"
+		expect(diffNewKeys(new Set(['a', 'b']), ['c', 'd', 'e'], false)).toEqual([])
+	})
+	test('a minority of new keys still animates', () => {
+		expect(diffNewKeys(new Set(['a', 'b']), ['a', 'b', 'c'], false)).toEqual(['c'])
+	})
+})
+
+describe('layout coordinates are stable as the year fills up', () => {
+	test('adding apples across spacing tiers never moves or resizes the existing ones', () => {
+		const { blobs } = orchardCanopy(0)
+		const base = placeApples(blobs, 50, 7)
+		for (let n = 51; n <= 90; n++) {
+			const cur = placeApples(blobs, n, 7)
+			expect(cur.pts.slice(0, 50)).toEqual(base.pts)
+			expect(cur.kFactor).toBe(base.kFactor)
+		}
+	})
+})
+
+describe('animation class carries the orchard prefix (spec §3.2)', () => {
+	test('pop class is namespaced', async () => {
+		const { ORCHARD_POP_CLASS } = await import('../src/ui/orchardBlock')
+		expect(ORCHARD_POP_CLASS.startsWith('at-orchard-')).toBe(true)
+	})
+})
+
+describe('lruSet (animation cache eviction, spec §9.4 LRU)', () => {
+	test('a hit refreshes recency so active blocks are not evicted first', async () => {
+		const { lruSet } = await import('../src/records/orchard')
+		const m = new Map<string, number>()
+		lruSet(m, 'a', 1, 2)
+		lruSet(m, 'b', 2, 2)
+		lruSet(m, 'a', 3, 2) // touch a → b becomes oldest
+		lruSet(m, 'c', 4, 2) // evicts b, not a
+		expect([...m.keys()]).toEqual(['a', 'c'])
+		expect(m.get('a')).toBe(3)
+	})
+})
