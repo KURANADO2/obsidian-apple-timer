@@ -100,15 +100,15 @@ taskPath 为 null 的行忽略；零记录的路径不出现在 map 里
 ### 6.3 标题侧（注册表内的 title pass）
 
 1. styles.css：`body.at-badges-on .inline-title::after { content: var(--at-badge-content, ""); … }`；body 类由注册表按设置开关与插件生命周期维护
-2. title pass：遍历 workspace 全部 markdown leaf（两视图），取 `containerEl.querySelector('.inline-title')`；有徽章 → `style.setProperty('--at-badge-content', JSON.stringify(文本))` + title 属性 tooltip；无徽章 → 移除变量与 title 属性
+2. title pass：遍历徽章 leaf（`badgeLeafViews`，两视图、含 popout/侧边栏、仅排除 hover 悬浮面），取 `containerEl.querySelector('.inline-title')`；有徽章 → `style.setProperty('--at-badge-content', JSON.stringify(文本))` + title 属性 tooltip；无徽章 → 移除变量与 title 属性
 3. 触发时机：flush、`active-leaf-change`、`file-open`、`layout-change`、`window-open`（事件 pass 延迟 300ms + 1200ms 双 tap，spike/GUI 实测阅读视图标题与块挂载有滞后；**同 leaf 换文件只发 file-open，不发 active-leaf-change**——漏挂会串笔记旧值）
 
 ### 6.4 阅读视图任务侧
 
 1. **种子来源 = metadataCache（GUI 2026-12-13 实测改案）**：`app.metadataCache.getFileCache(file).sections` 给出每个顶层块的起始行；阅读视图的块包装（el-ul/el-p 等）是 `.markdown-preview-sizer` 的直接子节点、与顶层块一一同序。二者 zip 即得每包装的源范围——**不依赖 post-processor**：Obsidian 的预览渲染缓存跨插件重载存活，缓存 DOM 不会重跑 post-processor，基于它的 WeakMap 种子会饿死（实测）；`previewMode.rerender(true)` 亦不可靠（留下空壳 sizer，实测弃用）
-2. 注册表 flush 与 leaf 事件 pass 的 reading pass：遍历 preview 模式 rootSplit markdown leaf，`vault.cachedRead(file)` 取源文；对每个非嵌入内层（`sizer.closest('.markdown-embed') === null`）的 sizer，块包装数与 sections 数（剔除 yaml/comment）**不等即优雅跳过该视图**（防错配计数）；逐包装：含 `.markdown-embed` 的包装跳过（嵌入块），否则以 `sections[i].position.start.line + li[data-line]` 取源行 → `parseTaskLine` → blockId → 模型计数 → 幂等 upsert/移除徽章 span（有嵌套 `:scope > ul` 时插其前否则 append）
+2. 注册表 flush 与 leaf 事件 pass 的 reading pass：遍历 preview 模式的徽章 leaf（`badgeLeafViews`：全部窗口与分屏，仅排除 hover 悬浮面），`vault.cachedRead(file)` 取源文；对每个非嵌入内层（`sizer.closest('.markdown-embed') === null`）的 sizer，块包装数与 sections 数（剔除 yaml/comment）**不等即优雅跳过该视图**（防错配计数）；逐包装：含 `.markdown-embed` 的包装跳过（嵌入块），否则以 `sections[i].position.start.line + li[data-line]` 取源行 → `parseTaskLine` → blockId → 模型计数 → 幂等 upsert/移除徽章 span（有嵌套 `:scope > ul` 时插其前否则 append）
 3. 首渲时机：sizer 的 childList MutationObserver（块包装挂载/替换即触发一次延迟 pass）；徽章 span 插在更深层，不会自触发循环
-4. 嵌入块（`![[别的笔记]]`）：post-processor 与 reading pass 跳过 sourcePath ≠ leaf 文件的 section（WeakMap 存 sourcePath 供此判定），嵌入内容两视图都无徽章（用户 2026-12-13 拍板）；leaf 遍历只取 rootSplit 下的 leaf，hover popover 排除（transient 悬浮面，徽章在其上只会闪烁；施工方评审后我拍板）
+4. 嵌入块（`![[别的笔记]]`）：reading pass 跳过嵌入内层 sizer 与含 `.markdown-embed` 的块包装，嵌入内容两视图都无徽章（用户 2026-12-13 拍板）。leaf 范围 = 全部窗口与分屏（popout、侧边栏在内），**仅排除 hover 悬浮面**（`containerEl.closest('.hover-popover')`；transient 悬浮面徽章只会闪烁）——终审 Important 1 改案：CM 扩展全局生效，若按 rootSplit 同一性过滤会把 popout/侧边栏排除成「行尾有徽章、标题/阅读无」的半缺窗口
 5. 首渲与模型投递（施工方评审后我拍板，仿 StatsBlockRegistry attach→render 先例）：注册表缓存 lastModel；layout-ready 时初次 markDirty；ViewPlugin 向注册表登记时立即 dispatch 一次 lastModel（新 leaf/新编辑器不等下一轮弄脏）
 
 ### 6.5 注册表 `src/ui/badgeRegistry.ts` 与 main.ts 接线

@@ -6,7 +6,7 @@ import type { RecordIndex } from '../records/index'
 import type { Settings } from '../settings'
 import { badgeRefreshEffect } from './badgeEditor'
 import type { BadgeViewRegistry } from './badgeEditor'
-import { readingPass, removeReadingBadges } from './badgeReading'
+import { readingPass, removeReadingBadges, badgeLeafViews } from './badgeReading'
 
 export interface BadgeRegistryDeps {
 	app: App
@@ -97,17 +97,15 @@ export class BadgeRegistry implements BadgeViewRegistry {
 	 */
 	private watchPreviews(): void {
 		const live = new Set<MarkdownView>()
-		for (const leaf of this.deps.app.workspace.getLeavesOfType('markdown')) {
-			if (leaf.getRoot() !== this.deps.app.workspace.rootSplit) continue
-			if (!(leaf.view instanceof MarkdownView)) continue
-			if (leaf.view.getMode() !== 'preview') continue
-			live.add(leaf.view)
-			if (this.observers.has(leaf.view)) continue
-			const sizer = leaf.view.containerEl.querySelector('.markdown-preview-sizer')
+		for (const view of badgeLeafViews(this.deps.app)) {
+			if (view.getMode() !== 'preview') continue
+			live.add(view)
+			if (this.observers.has(view)) continue
+			const sizer = view.containerEl.querySelector('.markdown-preview-sizer')
 			if (sizer === null) continue
 			const ob = new MutationObserver(() => this.scheduleTitlePass())
 			ob.observe(sizer, { childList: true })
-			this.observers.set(leaf.view, ob)
+			this.observers.set(view, ob)
 		}
 		for (const [view, ob] of [...this.observers]) {
 			if (!live.has(view)) {
@@ -184,14 +182,9 @@ export class BadgeRegistry implements BadgeViewRegistry {
 		return [...docs]
 	}
 
-	/** root-split markdown leaves only: hover popovers are transient surfaces */
+	/** every window and split except hover popovers (see badgeLeafViews) */
 	private markdownLeaves(): MarkdownView[] {
-		const out: MarkdownView[] = []
-		for (const leaf of this.deps.app.workspace.getLeavesOfType('markdown')) {
-			if (leaf.getRoot() !== this.deps.app.workspace.rootSplit) continue
-			if (leaf.view instanceof MarkdownView) out.push(leaf.view)
-		}
-		return out
+		return badgeLeafViews(this.deps.app)
 	}
 
 	private titlePass(): void {

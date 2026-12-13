@@ -59,11 +59,16 @@ function annotateItems(
 	})
 }
 
-function rootMarkdownViews(app: App): MarkdownView[] {
+/** markdown leaves that get badges: every window and split (popouts and
+    sidebars included — CM extensions are global, so excluding them here
+    would leave half-wired windows); only transient hover popovers are out
+    (review Important 1, 2026-12-13) */
+export function badgeLeafViews(app: App): MarkdownView[] {
 	const out: MarkdownView[] = []
 	for (const leaf of app.workspace.getLeavesOfType('markdown')) {
-		if (leaf.getRoot() !== app.workspace.rootSplit) continue // popovers excluded
-		if (leaf.view instanceof MarkdownView) out.push(leaf.view)
+		if (!(leaf.view instanceof MarkdownView)) continue
+		if (leaf.view.containerEl.closest('.hover-popover') !== null) continue
+		out.push(leaf.view)
 	}
 	return out
 }
@@ -72,7 +77,7 @@ function rootMarkdownViews(app: App): MarkdownView[] {
 const HIDDEN_SECTION_TYPES = new Set(['yaml', 'comment'])
 
 export async function readingPass(app: App, model: BadgeModel | null, enabled: boolean): Promise<void> {
-	for (const view of rootMarkdownViews(app)) {
+	for (const view of badgeLeafViews(app)) {
 		if (view.getMode() !== 'preview' || view.file === null) continue
 		if (!enabled) {
 			removeReadingBadges(view.containerEl)
