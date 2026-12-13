@@ -27,6 +27,7 @@
 3. 不改记录行格式（对外契约不动）
 4. 不改面板 todayStats 取数路径（已知边界条目保持 open，另单处置）
 5. 不打 tag、不发 release：合入 main 即止
+6. 嵌入块（`![[别的笔记]]`）与 hover 弹窗无徽章：v1 只认笔记自身文本（用户 2026-12-13 拍板口径 1），嵌入内容两视图都无徽章，口径一致
 
 ### 2.3 反目标（技术跑通也不算合格）
 
@@ -41,7 +42,7 @@
 1. 品牌规则（仓库 CLAUDE.md 最高优先）：用户可见字符串禁 pomodoro
 2. vitest 钉 `TZ=Asia/Shanghai`；CI 前 `TZ=UTC npm test` 复跑
 3. 样式进 styles.css，类名前缀 `at-badge-`；深浅主题用 Obsidian CSS 变量
-4. minAppVersion 与 versions.json 不动：`registerEditorExtension` / `registerMarkdownPostProcessor` 都是老 API；CodeMirror 包由 Obsidian 运行时提供（esbuild externals 已列全），仅需补 devDependencies 供类型
+4. minAppVersion 与 versions.json 不动：`registerEditorExtension` / `registerMarkdownPostProcessor` 都是老 API；CodeMirror 包由 Obsidian 运行时提供（esbuild externals 已列全），仅需补 devDependencies `@codemirror/state` 与 `@codemirror/view`（钉 ^6，只用 6.0 时代核心 API；不需要 @codemirror/language——跳围栏走 collectTaskLines 而非 syntaxTree）
 5. DOM 契约风险：`.inline-title`、`li.task-list-item[data-line]`、`getSectionInfo` 是 Obsidian 内部 DOM/API 约定，spike 实测于 1.15.1；缺失时优雅降级（见 §8）
 
 ## 4. 方案取舍
@@ -104,9 +105,11 @@ taskPath 为 null 的行忽略；零记录的路径不出现在 map 里
 
 ### 6.4 阅读视图任务侧
 
-1. post-processor（首渲）：`ctx.getSectionInfo(el)` 取 lineStart 与全文；对 el 内每个 `li.task-list-item` 用 `lineStart + data-line` 取源行 → `parseTaskLine` → blockId → 模型计数 → 插徽章 span（有嵌套 `:scope > ul` 时插在它前面，否则 append）；同时把 section 元素 → lineStart 记进 WeakMap
+1. post-processor（首渲）：`ctx.getSectionInfo(el)` 取 lineStart 与全文；对 el 内每个 `li.task-list-item` 用 `lineStart + data-line` 取源行 → `parseTaskLine` → blockId → 模型计数 → 插徽章 span（有嵌套 `:scope > ul` 时插在它前面，否则 append）；同时把 section 元素 → `{ lineStart, sourcePath }` 记进 WeakMap（sourcePath 供嵌入块范围判定，§6.4.4）
 2. 注册表 flush 的 reading pass：遍历 preview 模式 markdown leaf，`vault.cachedRead(file)` 取源文；对 leaf 内每个 `.markdown-preview-section` 查 WeakMap 得起始行（查不到 = post-processor 尚未跑，跳过），复算并幂等 upsert/移除徽章 span
 3. section 重渲染产生新元素时 post-processor 重跑补 WeakMap；旧条目随 WeakMap 自动回收
+4. 嵌入块（`![[别的笔记]]`）：post-processor 与 reading pass 跳过 sourcePath ≠ leaf 文件的 section（WeakMap 存 sourcePath 供此判定），嵌入内容两视图都无徽章（用户 2026-12-13 拍板）；leaf 遍历只取 rootSplit 下的 leaf，hover popover 排除（transient 悬浮面，徽章在其上只会闪烁；施工方评审后我拍板）
+5. 首渲与模型投递（施工方评审后我拍板，仿 StatsBlockRegistry attach→render 先例）：注册表缓存 lastModel；layout-ready 时初次 markDirty；ViewPlugin 向注册表登记时立即 dispatch 一次 lastModel（新 leaf/新编辑器不等下一轮弄脏）
 
 ### 6.5 注册表 `src/ui/badgeRegistry.ts` 与 main.ts 接线
 
@@ -125,15 +128,17 @@ taskPath 为 null 的行忽略；零记录的路径不出现在 map 里
 2. `tests/recordIndex.test.ts` 增 single-flight 并发用例
 3. 围栏跳过由 collectTaskLines 既有单测守着；CM 侧复用该函数故免费获得
 4. GUI（dev-vault + /tmp/at-gui/cdp.mjs）：
-   - 对账：独立 node 脚本自行解析 dev-vault/Apple/*.md 聚合（不许只信插件输出），与两视图徽章 DOM 文本比对
+   - 对账：独立 node 脚本自行解析 dev-vault/Apple/*.md 聚合（不许只信插件输出），与两视图徽章 DOM 文本比对；脚本必须复刻 RecordIndex 的跨文件去重规则（键 startMs|endMs|kind|author、路径序保留首个——dev-vault 真实存在 iCloud 冲突副本 `2026-12 2.md`，不去重必对不上）
    - 任务徽章数与该 blockId 记录行数一致；无记录任务无装饰；围栏内假任务无装饰
    - 行尾真打字光标/undo/块引用可见性 A/B；1200 行笔记打字无感知卡顿
    - 活体刷新：secondsMode 完成一次 5 秒会话后徽章 +1
    - 改名安全回归：编辑标题提交后文件名不变
    - 开关关闭后全部装饰消失；分屏双 leaf 同时更新；深浅主题截图
+   - 嵌入用例：宿主笔记嵌入含任务行的别笔记、且宿主文件同偏移恰有带 blockId 的任务行——嵌入任务两视图无徽章、宿主自身任务徽章正确
    - **验证规程：窗口被遮挡时 Chrome 节流 rAF 致预览渲染停滞——查 DOM 前先截图强制产帧**（spike 实测陷阱）
 5. `npm test` 全绿、`TZ=UTC npm test` 复跑、`npm run build`、`npm run lint` 0 error 且 warning 不超基线 2 条
 6. 验证完用户以普通方式重启 Obsidian 关闭调试端口
+7. GUI logistics（施工方评审发现）：dev-vault 只在主仓工作区、其插件符号链接指向主仓根目录；GUI 验证阶段临时把链接指向本 worktree（build 产物），验证后还原指向主仓
 
 ## 8. 已知限制与优雅降级
 
@@ -141,6 +146,7 @@ taskPath 为 null 的行忽略；零记录的路径不出现在 map 里
 2. `li[data-line]` 或 section 信息缺失（旧版 Obsidian）→ 阅读视图任务徽章静默缺席，不报错；标题 `::after` 与实时预览不受影响
 3. 阅读视图活体刷新依赖 WeakMap 中 section 映射；post-processor 未跑到的 section 跳过，下次渲染补
 4. 标题 tooltip 占用 `.inline-title` 的 title 属性：无徽章时移除（理论上可能覆盖其他插件设的同属性，概率极低，记录在案）
+5. 嵌入块与 hover 弹窗无徽章（用户 2026-12-13 拍板口径 1）：阅读视图会把 `![[项目 B]]` 的任务行渲染进宿主笔记，其行号属于被嵌入文件；v1 跳过 sourcePath ≠ leaf 文件的 section，杜绝「宿主文件同偏移恰有带 blockId 任务行时嵌入任务挂上别人家计数」的错配；嵌入内容两视图都无徽章，口径一致
 
 ## 9. 留给施工方的裁量
 
@@ -151,3 +157,5 @@ taskPath 为 null 的行忽略；零记录的路径不出现在 map 里
 1. 用户（2026-12-11）：三单顺序 1→2→3、逐单完整流程、实现方式委托
 2. 用户（2026-12-13 brainstorm）：口径选「只数完成的」（选项 1）；批准 spike 先行实测
 3. 我拍板（spike 实测支撑，随本文档请用户确认）：标题 `::after` + CSS 变量机制；阅读视图 data-line 匹配键；CM 行尾 widget + collectTaskLines 跳围栏；总开关默认开；英文文案；v1 无点击交互；single-flight 随本单加固；跨日心跳不接徽章
+4. 我拍板（施工方评审 2026-12-13 后追加，属施工方可自决项）：首渲与模型投递走 lastModel 缓存 + layout-ready 初次 markDirty + 登记即 dispatch；CM devDeps 钉 ^6（state/view 两个）；hover popover 排除；对账脚本复刻跨文件去重；dev-vault 符号链接 GUI 阶段临时指向 worktree、验证后还原
+5. 用户拍板（2026-12-13，施工方评审唯一范围级问题）：嵌入块口径 1——v1 只认笔记自身文本，嵌入内容与 hover 弹窗两视图都无徽章
