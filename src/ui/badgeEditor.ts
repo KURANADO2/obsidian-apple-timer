@@ -75,36 +75,37 @@ export function badgeEditorExtension(views: BadgeViewRegistry, getSettings: () =
 
 			build(view: EditorView): DecorationSet {
 				const builder = new RangeSetBuilder<Decoration>()
-				const settings = getSettings()
-				if (!settings.showAttentionBadges || !settings.showTaskApples) return builder.finish()
-				const model = view.state.field(badgeModelField)
-				const path = view.state.field(editorInfoField).file?.path
-				if (model === null || path === undefined) return builder.finish()
-				const style: TaskAppleStyle = settings.taskAppleStyle
+				const decos: Array<{ from: number; deco: Decoration }> = []
 				const visible = new Set<number>()
+				// child-line spacing is orthogonal to the badge switches: tag
+				// first, unconditionally (polish review Important 3)
 				for (const { from, to } of view.visibleRanges) {
 					const first = view.state.doc.lineAt(from).number
 					const last = view.state.doc.lineAt(to).number
 					for (let n = first; n <= last; n++) visible.add(n)
-				}
-				const hits = collectBadgeTasks(view.state.doc.toJSON(), model, path)
-					.filter((h) => visible.has(h.lineNo + 1))
-				const decos: Array<{ from: number; deco: Decoration }> = []
-				for (const h of hits) {
-					const pos = view.state.doc.line(h.lineNo + 1).to
-					decos.push({ from: pos, deco: Decoration.widget({
-						widget: new BadgeWidget(taskBadgeText(h.badge, style), taskBadgeTooltip(h.badge), style === 'repeat'),
-						side: 1,
-					}) })
-				}
-				// child-line class decorations interleave with widgets by position
-				for (const { from, to } of view.visibleRanges) {
 					for (let pos = from; pos <= to;) {
 						const line = view.state.doc.lineAt(pos)
 						if (isAppleChildLine(line.text)) {
 							decos.push({ from: line.from, deco: Decoration.line({ class: 'at-child-line' }) })
 						}
 						pos = line.to + 1
+					}
+				}
+				const settings = getSettings()
+				if (settings.showAttentionBadges && settings.showTaskApples) {
+					const model = view.state.field(badgeModelField)
+					const path = view.state.field(editorInfoField).file?.path
+					if (model !== null && path !== undefined) {
+						const style: TaskAppleStyle = settings.taskAppleStyle
+						const hits = collectBadgeTasks(view.state.doc.toJSON(), model, path)
+							.filter((h) => visible.has(h.lineNo + 1))
+						for (const h of hits) {
+							const pos = view.state.doc.line(h.lineNo + 1).to
+							decos.push({ from: pos, deco: Decoration.widget({
+								widget: new BadgeWidget(taskBadgeText(h.badge, style), taskBadgeTooltip(h.badge), style === 'repeat'),
+								side: 1,
+							}) })
+						}
 					}
 				}
 				decos.sort((a, b) => a.from - b.from)

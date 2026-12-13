@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
-import { Notice } from 'obsidian'
+// direct stub import: tsc parses the real obsidian.d.ts (the vitest alias is
+// runtime-only), and only the stub carries the static messages recorder
+import { Notice } from './obsidian-stub'
 import AppleTimerPlugin from '../src/main'
 import { DEFAULT_SETTINGS } from '../src/settings'
 import { TimerEngine } from '../src/timer/engine'
@@ -121,6 +123,32 @@ describe('startTaskSession availability guard', () => {
 		expect(lines[0]).toBe('- [ ] Task')
 		expect(Notice.messages.length).toBe(before + 1)
 		expect(Notice.messages[Notice.messages.length - 1]).toContain('a focus session is already running')
+	})
+
+	test('a misfired start-task during a break must NOT discard the break (review I1)', () => {
+		const engine = engineInPhase(breakSnapshot, T0)
+		const plugin = makePlugin(engine)
+		const before = Notice.messages.length
+
+		const lines = ['just a paragraph, cursor not on a task']
+		callStartTaskPomodoro(plugin, fakeEditor(lines))
+
+		expect(engine.getSnapshot().phase).toBe('shortBreak')
+		expect(lines[0]).toBe('just a paragraph, cursor not on a task')
+		expect(Notice.messages[Notice.messages.length - 1]).toContain('put the cursor on a task line first')
+		expect(Notice.messages.length).toBe(before + 1)
+	})
+
+	test('implicit skip suppresses inherited auto-start so the anchored task session wins', () => {
+		const engine = TimerEngine.restore(breakSnapshot, config({ autoStartFocus: true }), T0).engine
+		const plugin = makePlugin(engine)
+
+		const lines = ['- [ ] Task']
+		callStartTaskPomodoro(plugin, fakeEditor(lines))
+
+		const snapshot = engine.getSnapshot()
+		expect(snapshot.phase).toBe('focus')
+		expect(snapshot.anchor).toMatchObject({ kind: 'task', path: 'Notes/N.md', display: 'Task' })
 	})
 
 	test('idle positive control: appends the block reference and starts the anchored focus', () => {

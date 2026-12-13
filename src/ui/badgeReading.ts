@@ -82,10 +82,7 @@ const HIDDEN_SECTION_TYPES = new Set(['yaml', 'comment'])
 export async function readingPass(app: App, model: BadgeModel | null, enabled: boolean, style: TaskAppleStyle): Promise<void> {
 	for (const view of badgeLeafViews(app)) {
 		if (view.getMode() !== 'preview' || view.file === null) continue
-		if (!enabled) {
-			removeReadingBadges(view.containerEl)
-			continue
-		}
+		if (!enabled) removeReadingBadges(view.containerEl)
 		const file = view.file
 		const sections = (app.metadataCache.getFileCache(file)?.sections ?? [])
 			.filter((s) => !HIDDEN_SECTION_TYPES.has(s.type))
@@ -98,9 +95,9 @@ export async function readingPass(app: App, model: BadgeModel | null, enabled: b
 			wrappers.forEach((wrapper, i) => {
 				if (wrapper.querySelector('.markdown-embed') !== null) return // embed block: skip
 				const lineStart = sections[i].position.start.line
-				annotateItems(wrapper, lines, lineStart, file.path, model, enabled, style)
-				// tag apple child lines so scoped CSS can compress dataview chip
-				// padding on them only (polish design 2026-12-13 §2.4)
+				if (enabled) annotateItems(wrapper, lines, lineStart, file.path, model, enabled, style)
+				// child-line spacing is orthogonal to the badge switches: tag
+				// even when badges are off (polish review Important 3)
 				wrapper.querySelectorAll<HTMLElement>('li').forEach((li) => {
 					const dl = Number(li.dataset.line)
 					if (!Number.isFinite(dl)) return
@@ -115,4 +112,9 @@ export async function readingPass(app: App, model: BadgeModel | null, enabled: b
 
 export function removeReadingBadges(root: ParentNode): void {
 	root.querySelectorAll('.at-badge-task').forEach((el) => el.remove())
+}
+
+/** plugin unload only: drop the spacing tags together with the badges */
+export function removeChildLineTags(root: ParentNode): void {
+	root.querySelectorAll('.at-child-line').forEach((el) => el.classList.remove('at-child-line'))
 }

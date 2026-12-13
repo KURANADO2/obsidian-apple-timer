@@ -6,7 +6,7 @@ import type { RecordIndex } from '../records/index'
 import type { Settings } from '../settings'
 import { badgeRefreshEffect } from './badgeEditor'
 import type { BadgeViewRegistry } from './badgeEditor'
-import { readingPass, removeReadingBadges, badgeLeafViews } from './badgeReading'
+import { readingPass, removeReadingBadges, removeChildLineTags, badgeLeafViews } from './badgeReading'
 
 export interface BadgeRegistryDeps {
 	app: App
@@ -130,6 +130,7 @@ export class BadgeRegistry implements BadgeViewRegistry {
 			it?.style.removeProperty(TITLE_VAR)
 			it?.removeAttribute('title')
 			removeReadingBadges(view.containerEl)
+			removeChildLineTags(view.containerEl)
 		}
 		for (const [view, ob] of [...this.observers]) {
 			ob.disconnect()

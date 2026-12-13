@@ -827,8 +827,15 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 	/** shared logic of context-menu click and the `start-task` command */
 	private startTaskSession(editor: Editor): void {
-		// availability first — never touch the user's note when the engine would
-		// refuse the session anyway (review I1)
+		// task context first: the implicit break skip below mutates the engine,
+		// so a misfired command (cursor off-task / in a fence / no file) must
+		// bail before anything is discarded (review I1, polish review Important 2)
+		const ctx = getTaskContextAtCursor(editor)
+		const file = this.app.workspace.getActiveFile()
+		if (!ctx || !file || ctx.inCodeFence) {
+			new Notice('Apple Timer: put the cursor on a task line first')
+			return
+		}
 		// a pending or running break yields to an explicit new focus: implicit
 		// skip (no record, no dialog); a focus phase still refuses (polish 2026-12-13)
 		const phase = this.engine.getSnapshot().phase
@@ -836,12 +843,6 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			this.engine.skipBreak(false)
 		} else if (phase !== 'idle') {
 			new Notice('Apple Timer: a focus session is already running — finish or abandon it first')
-			return
-		}
-		const ctx = getTaskContextAtCursor(editor)
-		const file = this.app.workspace.getActiveFile()
-		if (!ctx || !file || ctx.inCodeFence) {
-			new Notice('Apple Timer: put the cursor on a task line first')
 			return
 		}
 		// release the AudioContext inside the user gesture
