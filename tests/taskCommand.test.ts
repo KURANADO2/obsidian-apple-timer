@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { Notice } from 'obsidian'
 import AppleTimerPlugin from '../src/main'
 import { DEFAULT_SETTINGS } from '../src/settings'
 import { TimerEngine } from '../src/timer/engine'
@@ -94,6 +95,32 @@ describe('startTaskSession availability guard', () => {
 		const snapshot = engine.getSnapshot()
 		expect(snapshot.phase).toBe('focus')
 		expect(snapshot.anchor).toMatchObject({ kind: 'task', path: 'Notes/N.md', display: 'Task' })
+	})
+
+	test('during a RUNNING break the task focus starts via implicit skip (polish 2026-12-13)', () => {
+		const runningBreak: TimerSnapshot = { ...breakSnapshot, running: true, endsAtMs: T0 + 5 * 60_000, remainingMs: null }
+		const engine = engineInPhase(runningBreak, T0)
+		const plugin = makePlugin(engine)
+
+		const lines = ['- [ ] Task']
+		callStartTaskPomodoro(plugin, fakeEditor(lines))
+
+		expect(lines[0]).toMatch(/^- \[ \] Task \^apple-[a-z0-9]{6}$/)
+		expect(engine.getSnapshot().phase).toBe('focus')
+	})
+
+	test('refusal during a running focus names the focus session (polish wording)', () => {
+		const engine = new TimerEngine(config(), () => T0)
+		engine.startFocus({ title: 'already going' })
+		const plugin = makePlugin(engine)
+		const before = Notice.messages.length
+
+		const lines = ['- [ ] Task']
+		callStartTaskPomodoro(plugin, fakeEditor(lines))
+
+		expect(lines[0]).toBe('- [ ] Task')
+		expect(Notice.messages.length).toBe(before + 1)
+		expect(Notice.messages[Notice.messages.length - 1]).toContain('a focus session is already running')
 	})
 
 	test('idle positive control: appends the block reference and starts the anchored focus', () => {

@@ -117,7 +117,10 @@ export class Vault {
 }
 
 export class Notice {
-	constructor(_message: string, _duration?: number) { /* noop */ }
+	static messages: string[] = []
+	constructor(_message: string, _duration?: number) {
+		Notice.messages.push(_message)
+	}
 }
 
 /** presence glue reads Platform for the device tag; tests default to desktop */
