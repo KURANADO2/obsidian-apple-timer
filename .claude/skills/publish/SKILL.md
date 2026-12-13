@@ -57,11 +57,11 @@ npm test && npm run build
 TZ=UTC npm test   # 项目约定：涉时区断言在 UTC 下复跑（CI runner 是 UTC）
 ```
 
-全绿后提交 `chore(release): <version>`（只挑这三个文件）。本地测试通过 ≠ CI 通过，但合并入 main 没有任何 CI 把关，所以这一步不能省。
+全绿后提交 `chore(release): <version>`（只挑这三个文件）。本地测试通过 ≠ CI 通过；ci.yml 虽在每次 push main 时把关，但它在推送之后才跑，所以这一步不能省。
 
 ## 4. 合回 main＋推送＋打 tag
 
-主仓库工作目录：
+先 ExitWorktree（**keep**）回到主仓库工作目录再执行下面的命令——harness 禁止工作树会话对主仓库执行 git 命令；且 remove 会连分支带未合并的发版提交一起删，清理必须放在合并验证之后：
 
 ```bash
 git pull origin main
@@ -69,11 +69,13 @@ git merge <分支>   # 冲突当场解决，禁止甩给用户
 npm test && npm run build   # 合并后复验（主仓库有 node_modules）；解决过冲突时尤其不可省
 ```
 
-全绿才继续推送——合并入 main 没有 CI 把关，冲突解决结果未经本地验证不得进入公开发布。
+全绿才继续推送——ci.yml 在 push main 之后才跑，冲突解决结果未经本地验证不得进入公开发布。
 
-ExitWorktree（remove）→
+清理工作树（此时分支已合并，可安全删除）→ 推送 → 打 tag：
 
 ```bash
+git worktree remove .claude/worktrees/release-<version>
+git branch -d worktree-release-<version>
 git push origin main
 git tag <version>        # 裸版本号！禁止 v 前缀
 git push origin <version>
