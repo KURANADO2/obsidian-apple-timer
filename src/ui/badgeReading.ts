@@ -1,18 +1,22 @@
 import { App, MarkdownView } from 'obsidian'
-import type { MarkdownPostProcessorContext } from 'obsidian'
 import { parseTaskLine } from '../anchor/taskLine'
 import { taskBadgeText, taskBadgeTooltip } from '../records/badges'
 import type { BadgeModel, TaskBadge } from '../records/badges'
 
 /**
- * section element → its source scope. `data-line` on a rendered task item is
- * relative to its section, while getSectionInfo().text is the WHOLE file
- * (spike 2026-12-13), so the source line = lineStart + data-line. sourcePath
- * rides along so transcluded sections (rendered inside a host note but
- * belonging to another file) can be skipped instead of borrowing the host's
- * line offsets (design §6.4, ruling 2026-12-13).
+ * Reading-view task badges (design §6.4, revised by GUI verification
+ * 2026-12-13): block wrappers (el-ul, el-p, …) are the preview sizer's direct
+ * children, one per top-level markdown block, in source order. The metadata
+ * cache's `sections` give each top-level block's start line, so zipping the
+ * two yields the source scope per wrapper — no post-processor seeding, no
+ * dependence on Obsidian's preview render cache (which survives plugin
+ * reloads and would starve a post-processor-based map).
+ *
+ * `data-line` on a rendered task item is relative to its block, so the source
+ * line = section start + data-line. A count mismatch between wrappers and
+ * sections (exotic blocks) skips the view gracefully rather than risk
+ * mis-attributed counts.
  */
-const sectionMap = new WeakMap<Element, { lineStart: number; sourcePath: string }>()
 
 /** idempotent upsert/remove of one task's badge span */
 function setTaskBadge(li: HTMLElement, badge: TaskBadge | null): void {
@@ -64,24 +68,9 @@ function rootMarkdownViews(app: App): MarkdownView[] {
 	return out
 }
 
-/** first render: post-processor hook (design §6.4.1) */
-export function annotateReadingSection(
-	el: HTMLElement,
-	ctx: MarkdownPostProcessorContext,
-	app: App,
-	model: BadgeModel | null,
-	enabled: boolean
-): void {
-	const sec = ctx.getSectionInfo(el)
-	if (sec === null) return
-	const host = rootMarkdownViews(app).find((v) => v.containerEl.contains(el))
-	if (host === undefined || host.file === null) return
-	if (ctx.sourcePath !== host.file.path) return // transclusion: not our note's text
-	sectionMap.set(el, { lineStart: sec.lineStart, sourcePath: ctx.sourcePath })
-	annotateItems(el, sec.text.split('\n'), sec.lineStart, host.file.path, model, enabled)
-}
+/** sections that render as a top-level block wrapper in reading view */
+const HIDDEN_SECTION_TYPES = new Set(['yaml', 'comment'])
 
-/** live refresh: record changes do not re-run post-processors (design §6.4.2) */
 export async function readingPass(app: App, model: BadgeModel | null, enabled: boolean): Promise<void> {
 	for (const view of rootMarkdownViews(app)) {
 		if (view.getMode() !== 'preview' || view.file === null) continue
@@ -89,11 +78,19 @@ export async function readingPass(app: App, model: BadgeModel | null, enabled: b
 			removeReadingBadges(view.containerEl)
 			continue
 		}
-		const lines = (await app.vault.cachedRead(view.file)).split('\n')
-		view.containerEl.querySelectorAll<HTMLElement>('.markdown-preview-section').forEach((section) => {
-			const info = sectionMap.get(section)
-			if (info === undefined || info.sourcePath !== view.file?.path) return
-			annotateItems(section, lines, info.lineStart, info.sourcePath, model, enabled)
+		const file = view.file
+		const sections = (app.metadataCache.getFileCache(file)?.sections ?? [])
+			.filter((s) => !HIDDEN_SECTION_TYPES.has(s.type))
+		const lines = (await app.vault.cachedRead(file)).split('\n')
+		view.containerEl.querySelectorAll<HTMLElement>('.markdown-preview-sizer').forEach((sizer) => {
+			// transcluded inner previews belong to another file: not our note's text
+			if (sizer.closest('.markdown-embed') !== null) return
+			const wrappers = Array.from(sizer.children).filter((c) => c.className.startsWith('el-'))
+			if (wrappers.length === 0 || wrappers.length !== sections.length) return
+			wrappers.forEach((wrapper, i) => {
+				if (wrapper.querySelector('.markdown-embed') !== null) return // embed block: skip
+				annotateItems(wrapper, lines, sections[i].position.start.line, file.path, model, enabled)
+			})
 		})
 	}
 }

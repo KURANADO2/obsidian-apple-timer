@@ -33,6 +33,8 @@ export class BadgeRegistry implements BadgeViewRegistry {
 	private views = new Set<EditorView>()
 	private dirtyTimerId: number | null = null
 	private titleTimerId: number | null = null
+	private titleTimer2Id: number | null = null
+	private observers = new Map<MarkdownView, MutationObserver>()
 
 	constructor(private deps: BadgeRegistryDeps) {}
 
@@ -44,10 +46,16 @@ export class BadgeRegistry implements BadgeViewRegistry {
 		}, DEBOUNCE_MS)
 	}
 
-	/** ViewPlugin lifecycle: a fresh editor gets the cached model immediately */
+	/** ViewPlugin lifecycle: a fresh editor gets the cached model immediately.
+	    The dispatch MUST be deferred: add() runs inside the ViewPlugin
+	    constructor, i.e. during a CM state update, where a reentrant dispatch
+	    throws and kills the plugin instance (GUI verification 2026-12-13) */
 	add(view: EditorView): void {
 		this.views.add(view)
-		view.dispatch({ effects: badgeRefreshEffect.of(this.enabled() ? this.lastModel : null) })
+		const model = this.enabled() ? this.lastModel : null
+		queueMicrotask(() => {
+			if (this.views.has(view)) view.dispatch({ effects: badgeRefreshEffect.of(model) })
+		})
 	}
 
 	remove(view: EditorView): void {
@@ -60,17 +68,62 @@ export class BadgeRegistry implements BadgeViewRegistry {
 
 	scheduleTitlePass(): void {
 		if (this.titleTimerId !== null) window.clearTimeout(this.titleTimerId)
+		if (this.titleTimer2Id !== null) window.clearTimeout(this.titleTimer2Id)
+		// two taps: the reading view's title and sections mount late after a
+		// leaf switch (spike 2026-12-13); the second tap catches slow renders
 		this.titleTimerId = window.setTimeout(() => {
 			this.titleTimerId = null
-			this.titlePass()
+			this.viewPass()
 		}, TITLE_DELAY_MS)
+		this.titleTimer2Id = window.setTimeout(() => {
+			this.titleTimer2Id = null
+			this.viewPass()
+		}, TITLE_DELAY_MS * 4)
+	}
+
+	/** titles + reading badges for the current leaves, without re-reading the index */
+	private viewPass(): void {
+		this.titlePass()
+		void readingPass(this.deps.app, this.lastModel, this.enabled())
+		this.watchPreviews()
+	}
+
+	/**
+	 * Reading renders mount asynchronously (occluded windows throttle rAF);
+	 * post-processor seeding and any timed pass can miss each other. A childList
+	 * observer on each preview sizer fires whenever block wrappers mount or
+	 * get replaced, guaranteeing a pass after the map is seeded. Badge spans
+	 * live deeper than the sizer's direct children, so upserts never retrigger.
+	 */
+	private watchPreviews(): void {
+		const live = new Set<MarkdownView>()
+		for (const leaf of this.deps.app.workspace.getLeavesOfType('markdown')) {
+			if (leaf.getRoot() !== this.deps.app.workspace.rootSplit) continue
+			if (!(leaf.view instanceof MarkdownView)) continue
+			if (leaf.view.getMode() !== 'preview') continue
+			live.add(leaf.view)
+			if (this.observers.has(leaf.view)) continue
+			const sizer = leaf.view.containerEl.querySelector('.markdown-preview-sizer')
+			if (sizer === null) continue
+			const ob = new MutationObserver(() => this.scheduleTitlePass())
+			ob.observe(sizer, { childList: true })
+			this.observers.set(leaf.view, ob)
+		}
+		for (const [view, ob] of [...this.observers]) {
+			if (!live.has(view)) {
+				ob.disconnect()
+				this.observers.delete(view)
+			}
+		}
 	}
 
 	dispose(): void {
 		if (this.dirtyTimerId !== null) window.clearTimeout(this.dirtyTimerId)
 		if (this.titleTimerId !== null) window.clearTimeout(this.titleTimerId)
+		if (this.titleTimer2Id !== null) window.clearTimeout(this.titleTimer2Id)
 		this.dirtyTimerId = null
 		this.titleTimerId = null
+		this.titleTimer2Id = null
 		for (const doc of this.documents()) {
 			doc.body.classList.remove(BODY_CLASS)
 		}
@@ -79,6 +132,10 @@ export class BadgeRegistry implements BadgeViewRegistry {
 			it?.style.removeProperty(TITLE_VAR)
 			it?.removeAttribute('title')
 			removeReadingBadges(view.containerEl)
+		}
+		for (const [view, ob] of [...this.observers]) {
+			ob.disconnect()
+			this.observers.delete(view)
 		}
 		for (const view of [...this.views]) {
 			view.dispatch({ effects: badgeRefreshEffect.of(null) })
@@ -103,6 +160,7 @@ export class BadgeRegistry implements BadgeViewRegistry {
 			}
 			await readingPass(this.deps.app, model, this.enabled())
 			this.titlePass()
+			this.watchPreviews()
 		} catch (e) {
 			// a broken log folder must not take the editor down with it
 			console.warn('Apple Timer: badge refresh failed', e)

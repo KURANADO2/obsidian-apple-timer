@@ -101,13 +101,13 @@ taskPath 为 null 的行忽略；零记录的路径不出现在 map 里
 
 1. styles.css：`body.at-badges-on .inline-title::after { content: var(--at-badge-content, ""); … }`；body 类由注册表按设置开关与插件生命周期维护
 2. title pass：遍历 workspace 全部 markdown leaf（两视图），取 `containerEl.querySelector('.inline-title')`；有徽章 → `style.setProperty('--at-badge-content', JSON.stringify(文本))` + title 属性 tooltip；无徽章 → 移除变量与 title 属性
-3. 触发时机：flush、`active-leaf-change`、`layout-change`（后两者延迟 300ms，spike 实测阅读视图标题元素挂载有滞后）
+3. 触发时机：flush、`active-leaf-change`、`file-open`、`layout-change`、`window-open`（事件 pass 延迟 300ms + 1200ms 双 tap，spike/GUI 实测阅读视图标题与块挂载有滞后；**同 leaf 换文件只发 file-open，不发 active-leaf-change**——漏挂会串笔记旧值）
 
 ### 6.4 阅读视图任务侧
 
-1. post-processor（首渲）：`ctx.getSectionInfo(el)` 取 lineStart 与全文；对 el 内每个 `li.task-list-item` 用 `lineStart + data-line` 取源行 → `parseTaskLine` → blockId → 模型计数 → 插徽章 span（有嵌套 `:scope > ul` 时插在它前面，否则 append）；同时把 section 元素 → `{ lineStart, sourcePath }` 记进 WeakMap（sourcePath 供嵌入块范围判定，§6.4.4）
-2. 注册表 flush 的 reading pass：遍历 preview 模式 markdown leaf，`vault.cachedRead(file)` 取源文；对 leaf 内每个 `.markdown-preview-section` 查 WeakMap 得起始行（查不到 = post-processor 尚未跑，跳过），复算并幂等 upsert/移除徽章 span
-3. section 重渲染产生新元素时 post-processor 重跑补 WeakMap；旧条目随 WeakMap 自动回收
+1. **种子来源 = metadataCache（GUI 2026-12-13 实测改案）**：`app.metadataCache.getFileCache(file).sections` 给出每个顶层块的起始行；阅读视图的块包装（el-ul/el-p 等）是 `.markdown-preview-sizer` 的直接子节点、与顶层块一一同序。二者 zip 即得每包装的源范围——**不依赖 post-processor**：Obsidian 的预览渲染缓存跨插件重载存活，缓存 DOM 不会重跑 post-processor，基于它的 WeakMap 种子会饿死（实测）；`previewMode.rerender(true)` 亦不可靠（留下空壳 sizer，实测弃用）
+2. 注册表 flush 与 leaf 事件 pass 的 reading pass：遍历 preview 模式 rootSplit markdown leaf，`vault.cachedRead(file)` 取源文；对每个非嵌入内层（`sizer.closest('.markdown-embed') === null`）的 sizer，块包装数与 sections 数（剔除 yaml/comment）**不等即优雅跳过该视图**（防错配计数）；逐包装：含 `.markdown-embed` 的包装跳过（嵌入块），否则以 `sections[i].position.start.line + li[data-line]` 取源行 → `parseTaskLine` → blockId → 模型计数 → 幂等 upsert/移除徽章 span（有嵌套 `:scope > ul` 时插其前否则 append）
+3. 首渲时机：sizer 的 childList MutationObserver（块包装挂载/替换即触发一次延迟 pass）；徽章 span 插在更深层，不会自触发循环
 4. 嵌入块（`![[别的笔记]]`）：post-processor 与 reading pass 跳过 sourcePath ≠ leaf 文件的 section（WeakMap 存 sourcePath 供此判定），嵌入内容两视图都无徽章（用户 2026-12-13 拍板）；leaf 遍历只取 rootSplit 下的 leaf，hover popover 排除（transient 悬浮面，徽章在其上只会闪烁；施工方评审后我拍板）
 5. 首渲与模型投递（施工方评审后我拍板，仿 StatsBlockRegistry attach→render 先例）：注册表缓存 lastModel；layout-ready 时初次 markDirty；ViewPlugin 向注册表登记时立即 dispatch 一次 lastModel（新 leaf/新编辑器不等下一轮弄脏）
 
@@ -135,7 +135,7 @@ taskPath 为 null 的行忽略；零记录的路径不出现在 map 里
    - 改名安全回归：编辑标题提交后文件名不变
    - 开关关闭后全部装饰消失；分屏双 leaf 同时更新；深浅主题截图
    - 嵌入用例：宿主笔记嵌入含任务行的别笔记、且宿主文件同偏移恰有带 blockId 的任务行——嵌入任务两视图无徽章、宿主自身任务徽章正确
-   - **验证规程：窗口被遮挡时 Chrome 节流 rAF 致预览渲染停滞——查 DOM 前先截图强制产帧**（spike 实测陷阱）
+   - **验证规程：dev-vault 窗口必须置前台**（多 vault 窗口时 `activate` 只提应用、dev-vault 仍被 Note 窗口遮挡 → rAF 节流致预览停滞；用 System Events AXRaise 指名提起，截图强制产帧兜底）；用户可能同时在 dev-vault 跑自己的会话——不得触碰其引擎/设置，写路径验证改 store.write 直驱
 5. `npm test` 全绿、`TZ=UTC npm test` 复跑、`npm run build`、`npm run lint` 0 error 且 warning 不超基线 2 条
 6. 验证完用户以普通方式重启 Obsidian 关闭调试端口
 7. GUI logistics（施工方评审发现）：dev-vault 只在主仓工作区、其插件符号链接指向主仓根目录；GUI 验证阶段临时把链接指向本 worktree（build 产物），验证后还原指向主仓
@@ -159,3 +159,6 @@ taskPath 为 null 的行忽略；零记录的路径不出现在 map 里
 3. 我拍板（spike 实测支撑，随本文档请用户确认）：标题 `::after` + CSS 变量机制；阅读视图 data-line 匹配键；CM 行尾 widget + collectTaskLines 跳围栏；总开关默认开；英文文案；v1 无点击交互；single-flight 随本单加固；跨日心跳不接徽章
 4. 我拍板（施工方评审 2026-12-13 后追加，属施工方可自决项）：首渲与模型投递走 lastModel 缓存 + layout-ready 初次 markDirty + 登记即 dispatch；CM devDeps 钉 ^6（state/view 两个）；hover popover 排除；对账脚本复刻跨文件去重；dev-vault 符号链接 GUI 阶段临时指向 worktree、验证后还原
 5. 用户拍板（2026-12-13，施工方评审唯一范围级问题）：嵌入块口径 1——v1 只认笔记自身文本，嵌入内容与 hover 弹窗两视图都无徽章
+6. 我拍板（Task 7 GUI 实测后追加）：WeakMap 挂块包装而非 section（sizer-section 全文件单一、行号按块）；leaf 事件延迟 pass 双 tap 300/1200ms 且顺带跑 readingPass（阅读渲染挂载滞后于 300ms）；GUI 验证期间 Obsidian 置前台消除遮挡 rAF 节流
+7. 我拍板（Task 7 GUI 实测后改案）：阅读侧种子改走 metadataCache sections 与块包装同序 zip（post-processor 被预览缓存饿死、rerender(true) 留空壳 sizer，两路实测弃用）；zip 数量不等优雅跳过；CM 注册表 add() 的 dispatch 改 queueMicrotask（ViewPlugin 构造期重入 dispatch 会炸实例）；onload 直接 markDirty（onLayoutReady 不随插件重载二次触发）；leaf 事件补 file-open（同 leaf 换文件不发 active-leaf-change，漏挂串笔记旧值）
+8. 我拍板（Task 7 验证手段）：写路径活体刷新以 `store.write` 直驱验证（用户正于 dev-vault 跑自己的会话，start-task 被引擎拒绝且不得触碰用户引擎）；store.write 会插任务子行，清理时须连子行一并移除

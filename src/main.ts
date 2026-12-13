@@ -33,7 +33,6 @@ import { StatusBarDisplay } from './ui/statusBar'
 import { StatsBlockRegistry } from './ui/statsBlock'
 import { BadgeRegistry } from './ui/badgeRegistry'
 import { badgeEditorExtension } from './ui/badgeEditor'
-import { annotateReadingSection } from './ui/badgeReading'
 import { pickTaskAnchorViaModal } from './ui/taskPicker'
 import { activateTimerView, TimerView, VIEW_TYPE } from './ui/timerView'
 import { msToNextSecondBoundary } from './ui/viewHelpers'
@@ -238,12 +237,13 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			getSettings: () => this.settings,
 		})
 		this.registerEditorExtension(badgeEditorExtension(this.badges))
-		this.registerMarkdownPostProcessor((el, ctx) => {
-			annotateReadingSection(el, ctx, this.app, this.badges.currentModel(), this.settings.showAttentionBadges)
-		})
 		this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.badges.scheduleTitlePass()))
+		this.registerEvent(this.app.workspace.on('file-open', () => this.badges.scheduleTitlePass()))
 		this.registerEvent(this.app.workspace.on('layout-change', () => this.badges.scheduleTitlePass()))
 		this.registerEvent(this.app.workspace.on('window-open', () => this.badges.scheduleTitlePass()))
+		// initial flush here too: onLayoutReady does not re-fire on plugin
+		// reload/update, which would leave badges empty until the first dirty
+		this.badges.markDirty()
 
 		// restart resolution: restore (or rule on) a snapshot that outlived the app
 		const restored = TimerEngine.restore(
