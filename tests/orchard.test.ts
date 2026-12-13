@@ -245,4 +245,43 @@ describe('diffNewKeys (only genuinely-new fruit animates)', () => {
 	test('unchanged keys animate nothing', () => {
 		expect(diffNewKeys(new Set(['a']), ['a'], false)).toEqual([])
 	})
+	test('a mass re-bucketing (most keys replaced) animates nothing even if per is unchanged', () => {
+		// sync/backfill/delete/author-change re-slices buckets: nearly every key is "new"
+		expect(diffNewKeys(new Set(['a', 'b']), ['c', 'd', 'e'], false)).toEqual([])
+	})
+	test('a minority of new keys still animates', () => {
+		expect(diffNewKeys(new Set(['a', 'b']), ['a', 'b', 'c'], false)).toEqual(['c'])
+	})
+})
+
+describe('layout coordinates are stable as the year fills up', () => {
+	test('adding apples across spacing tiers never moves or resizes the existing ones', () => {
+		const { blobs } = orchardCanopy(0)
+		const base = placeApples(blobs, 50, 7)
+		for (let n = 51; n <= 90; n++) {
+			const cur = placeApples(blobs, n, 7)
+			expect(cur.pts.slice(0, 50)).toEqual(base.pts)
+			expect(cur.kFactor).toBe(base.kFactor)
+		}
+	})
+})
+
+describe('animation class carries the orchard prefix (spec §3.2)', () => {
+	test('pop class is namespaced', async () => {
+		const { ORCHARD_POP_CLASS } = await import('../src/ui/orchardBlock')
+		expect(ORCHARD_POP_CLASS.startsWith('at-orchard-')).toBe(true)
+	})
+})
+
+describe('lruSet (animation cache eviction, spec §9.4 LRU)', () => {
+	test('a hit refreshes recency so active blocks are not evicted first', async () => {
+		const { lruSet } = await import('../src/records/orchard')
+		const m = new Map<string, number>()
+		lruSet(m, 'a', 1, 2)
+		lruSet(m, 'b', 2, 2)
+		lruSet(m, 'a', 3, 2) // touch a → b becomes oldest
+		lruSet(m, 'c', 4, 2) // evicts b, not a
+		expect([...m.keys()]).toEqual(['a', 'c'])
+		expect(m.get('a')).toBe(3)
+	})
 })

@@ -621,18 +621,18 @@ body.theme-dark .at-orchard {
 }
 
 /* new-fruit pop-in; only genuinely-new apples get this class (design §8.7) */
-@keyframes at-pop {
+@keyframes at-orchard-pop {
 	0% { opacity: 0; transform: scale(0); }
 	65% { opacity: 1; transform: scale(1.18); }
 	100% { opacity: 1; transform: scale(1); }
 }
 
-.at-pop {
-	animation: at-pop 0.55s cubic-bezier(0.34, 1.4, 0.44, 1) both;
+.at-orchard-pop {
+	animation: at-orchard-pop 0.55s cubic-bezier(0.34, 1.4, 0.44, 1) both;
 	transform-box: fill-box;
 	transform-origin: center;
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.at-pop { animation: none; }
+	.at-orchard-pop { animation: none; }
 }

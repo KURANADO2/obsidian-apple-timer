@@ -9,6 +9,8 @@ export interface OrchardPrev {
 }
 
 const NS = 'http://www.w3.org/2000/svg'
+/** namespaced per spec §3.2 so themes/plugins cannot collide with a generic name */
+export const ORCHARD_POP_CLASS = 'at-orchard-pop'
 let clipSeq = 0
 
 function mk<K extends keyof SVGElementTagNameMap>(
@@ -46,7 +48,7 @@ function appleGroup(
 	title.textContent = tooltip
 	outer.appendChild(title)
 	const g = mk('g', {}, outer)
-	if (pop) g.setAttribute('class', 'at-pop')
+	if (pop) g.setAttribute('class', ORCHARD_POP_CLASS)
 	mk('path', {
 		d: 'M0 7 C -5.5 7 -8 3 -8 -1 C -8 -5.5 -5 -8 -2.2 -8 C -1 -8 -0.3 -7.3 0 -6.6 C 0.3 -7.3 1 -8 2.2 -8 C 5 -8 8 -5.5 8 -1 C 8 3 5.5 7 0 7 Z',
 		fill: `var(--at-orchard-apple-${variant + 1})`,
@@ -92,12 +94,13 @@ export function renderOrchardDom(
 	const newApples = new Set(diffNewKeys(prev ? prev.appleKeys : null, model.apples.map((a) => a.key), perChanged))
 	const newFallen = new Set(diffNewKeys(prev ? prev.fallenKeys : null, model.fallen.map((f) => f.key), perChanged))
 
-	// grass + storybook decor
+	// grass scales with the tree; the sun stays in unscaled viewBox coords so a
+	// lush (scale>1) tree can never push it past the top edge (review Important 3)
 	mk('ellipse', { cx: 180, cy: 338, rx: 118, ry: 13, fill: 'var(--at-orchard-grass)' }, tree)
-	mk('circle', { cx: 306, cy: 46, r: 20, fill: 'var(--at-orchard-sun)' }, tree)
+	mk('circle', { cx: 306, cy: 46, r: 20, fill: 'var(--at-orchard-sun)' }, svg)
 	for (let i = 0; i < 8; i++) {
 		const a = (i / 8) * Math.PI * 2
-		mk('line', { x1: 306 + Math.cos(a) * 25, y1: 46 + Math.sin(a) * 25, x2: 306 + Math.cos(a) * 32, y2: 46 + Math.sin(a) * 32, stroke: 'var(--at-orchard-sun)', 'stroke-width': 3, 'stroke-linecap': 'round' }, tree)
+		mk('line', { x1: 306 + Math.cos(a) * 25, y1: 46 + Math.sin(a) * 25, x2: 306 + Math.cos(a) * 32, y2: 46 + Math.sin(a) * 32, stroke: 'var(--at-orchard-sun)', 'stroke-width': 3, 'stroke-linecap': 'round' }, svg)
 	}
 
 	const fallenBack = model.fallen.filter((f) => f.row === 'back')

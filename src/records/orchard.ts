@@ -200,18 +200,25 @@ export function insideCanopy(blobs: readonly Blob[], x: number, y: number, margi
 }
 
 /**
- * Place n apple centers strictly inside the canopy. Rejection sampling with
- * leaf clearance; when the canopy cannot fit them at full spacing, step down
- * spacing and size together (still inside) — never place outside (the bug the
- * user caught in the mockup). Phyllotaxis is the last resort, also inside.
+ * Place n apple centers strictly inside the canopy, with COORDINATE STABILITY:
+ * a fixed candidate pool of ORCHARD_CAP points is generated once per
+ * (canopy, seed) and the first n are taken, so growing the year never moves or
+ * resizes existing apples. The pool itself uses rejection sampling with leaf
+ * clearance, stepping spacing/size down together until CAP fits (still inside)
+ * — never outside. Phyllotaxis is the last resort, also inside.
  */
 export function placeApples(blobs: readonly Blob[], n: number, seed: number): { pts: [number, number][]; kFactor: number } {
+	const pool = canopyPool(blobs, seed)
+	return { pts: pool.pts.slice(0, n), kFactor: pool.kFactor }
+}
+
+function canopyPool(blobs: readonly Blob[], seed: number): { pts: [number, number][]; kFactor: number } {
 	const ladder: [spacing: number, kFactor: number][] = [[169, 1], [100, 0.9], [64, 0.8], [36, 0.7], [16, 0.6], [0, 0.5]]
 	for (const [spacing, kFactor] of ladder) {
 		const rnd = mulberry32(seed)
 		const pts: [number, number][] = []
 		let tries = 0
-		while (pts.length < n && tries < 20000) {
+		while (pts.length < ORCHARD_CAP && tries < 20000) {
 			tries++
 			const x = ORCHARD_CX + (rnd() - 0.5) * 2 * ORCHARD_RX
 			const y = ORCHARD_CY + (rnd() - 0.5) * 2 * ORCHARD_RY
@@ -224,13 +231,13 @@ export function placeApples(blobs: readonly Blob[], n: number, seed: number): { 
 			}
 			if (ok) pts.push([x, y])
 		}
-		if (pts.length === n) return { pts, kFactor }
+		if (pts.length === ORCHARD_CAP) return { pts, kFactor }
 	}
 	// last resort: even golden-angle spiral, pulled inside the union
 	const ga = Math.PI * (3 - Math.sqrt(5))
 	const pts: [number, number][] = []
-	for (let i = 0; i < n; i++) {
-		const r = Math.sqrt((i + 0.5) / n)
+	for (let i = 0; i < ORCHARD_CAP; i++) {
+		const r = Math.sqrt((i + 0.5) / ORCHARD_CAP)
 		const a = i * ga
 		let x = ORCHARD_CX + Math.cos(a) * r * (ORCHARD_RX - 12)
 		let y = ORCHARD_CY + Math.sin(a) * r * (ORCHARD_RY - 12)
@@ -310,5 +317,21 @@ export function buildOrchardModel(
  */
 export function diffNewKeys(prev: ReadonlySet<string> | null, next: readonly string[], perChanged: boolean): string[] {
 	if (prev === null || perChanged) return []
-	return next.filter((k) => !prev.has(k))
+	const fresh = next.filter((k) => !prev.has(k))
+	// mass turnover means the buckets were re-sliced (sync / backfill / delete /
+	// author change), not new fruit — replaying every apple would be the
+	// christmas-tree effect the design forbids
+	if (fresh.length * 2 > next.length) return []
+	return fresh
+}
+
+/** LRU insert: a hit refreshes recency so active blocks are not evicted first (design §9.4) */
+export function lruSet<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+	if (map.has(key)) map.delete(key)
+	map.set(key, value)
+	while (map.size > max) {
+		const oldest = map.keys().next().value
+		if (oldest === undefined) break
+		map.delete(oldest)
+	}
 }

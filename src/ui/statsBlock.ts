@@ -6,7 +6,7 @@ import {
 	parseStatsBlockParams,
 } from '../records/heatmap'
 import type { HeatmapCell, HeatmapModel } from '../records/heatmap'
-import { buildOrchardModel } from '../records/orchard'
+import { buildOrchardModel, lruSet } from '../records/orchard'
 import type { RecordIndex } from '../records/index'
 import type { Settings } from '../settings'
 import { renderOrchardDom } from './orchardBlock'
@@ -93,11 +93,7 @@ export class StatsBlockRegistry {
 				const next = renderOrchardDom(block.el, model, prev, (dayKey, sourcePath) => {
 					void openDayLogAt(this.deps, dayKey, sourcePath)
 				})
-				this.animCache.set(block.source, next)
-				if (this.animCache.size > ANIM_CACHE_MAX) {
-					const oldest = this.animCache.keys().next().value
-					if (oldest !== undefined) this.animCache.delete(oldest)
-				}
+				lruSet(this.animCache, block.source, next, ANIM_CACHE_MAX)
 				return
 			}
 			const model = buildHeatmapModel(params, records, this.deps.getSettings(), Date.now())
