@@ -2,9 +2,15 @@ import { describe, expect, test } from 'vitest'
 import {
 	FALLEN_CAP,
 	ORCHARD_CAP,
+	ORCHARD_GROUND_Y,
 	buildOrchardAggregate,
+	buildOrchardModel,
 	growthStage,
+	insideCanopy,
+	orchardCanopy,
+	placeApples,
 } from '../src/records/orchard'
+import type { StatsBlockParams } from '../src/records/heatmap'
 import type { IndexedRecord } from '../src/records/index'
 import type { SessionRecord } from '../src/types'
 
@@ -141,5 +147,86 @@ describe('constants', () => {
 	test('caps match the spec', () => {
 		expect(ORCHARD_CAP).toBe(120)
 		expect(FALLEN_CAP).toBe(60)
+	})
+})
+
+// ---- layout / assembly (Task 3) ----
+
+const PARAMS: StatsBlockParams = { view: 'orchard', rangeDays: 90, year: 2026, warnings: [] }
+
+function manyRows(n: number, status: 'done' | 'abandoned' = 'done'): IndexedRecord[] {
+	const base = at('2026-06-01T00:00:00+08:00')
+	return Array.from({ length: n }, (_, i) =>
+		rec({ status, startMs: base + i * 60_000, endMs: base + i * 60_000 + 25 * 60_000 }))
+}
+
+describe('buildOrchardModel determinism', () => {
+	test('same input twice → identical apple and fallen coordinates/variants', () => {
+		const rows = manyRows(60)
+		const a = buildOrchardModel(PARAMS, rows, { author: '' })
+		const b = buildOrchardModel(PARAMS, rows, { author: '' })
+		expect(a.apples).toEqual(b.apples)
+		expect(a.fallen).toEqual(b.fallen)
+	})
+})
+
+describe('layout never places an apple outside the canopy', () => {
+	test.each([[1, 0], [60, 1], [120, 2]])('model with %i apples (stage %i) stays inside', (n, stage) => {
+		const m = buildOrchardModel(PARAMS, manyRows(n), { author: '' })
+		expect(m.stage).toBe(stage)
+		const { blobs } = orchardCanopy(m.stage)
+		for (const a of m.apples) expect(insideCanopy(blobs, a.x, a.y, 0)).toBe(true)
+	})
+	test('adaptive path: 120 apples forced into a sapling canopy still stay inside', () => {
+		const { blobs } = orchardCanopy(0)
+		const { pts } = placeApples(blobs, 120, 7)
+		expect(pts.length).toBe(120)
+		for (const [x, y] of pts) expect(insideCanopy(blobs, x, y, 0)).toBe(true)
+	})
+	test('lush canopy with a full cap stays inside', () => {
+		const { blobs } = orchardCanopy(3)
+		const { pts } = placeApples(blobs, 120, 7)
+		for (const [x, y] of pts) expect(insideCanopy(blobs, x, y, 0)).toBe(true)
+	})
+})
+
+describe('depth perspective and variant stability', () => {
+	test('nearer apples (larger y) are never smaller than farther ones', () => {
+		const m = buildOrchardModel(PARAMS, manyRows(60), { author: '' })
+		const sorted = [...m.apples].sort((a, b) => a.y - b.y)
+		for (let i = 1; i < sorted.length; i++) {
+			expect(sorted[i].k).toBeGreaterThanOrEqual(sorted[i - 1].k - 1e-9)
+		}
+	})
+	test('variant and rotation are keyed to the record, stable across builds', () => {
+		const rows = manyRows(40)
+		const a = buildOrchardModel(PARAMS, rows, { author: '' })
+		const b = buildOrchardModel(PARAMS, rows, { author: '' })
+		expect(a.apples.map((x) => [x.key, x.variant, x.rot]))
+			.toEqual(b.apples.map((x) => [x.key, x.variant, x.rot]))
+	})
+})
+
+describe('fallen fruit two depth rows', () => {
+	test('back row is smaller and behind the ground line; front row larger and in front', () => {
+		const m = buildOrchardModel(PARAMS, manyRows(10, 'abandoned'), { author: '' })
+		const back = m.fallen.filter((f) => f.row === 'back')
+		const front = m.fallen.filter((f) => f.row === 'front')
+		expect(back.length).toBeGreaterThan(0)
+		expect(front.length).toBeGreaterThan(0)
+		for (const f of back) { expect(f.k).toBeLessThan(0.8); expect(f.y).toBeLessThan(ORCHARD_GROUND_Y) }
+		for (const f of front) { expect(f.k).toBeGreaterThanOrEqual(0.9); expect(f.y).toBeGreaterThan(ORCHARD_GROUND_Y) }
+	})
+})
+
+describe('aggregate apple keys are prefix-stable', () => {
+	test('appending one session leaves earlier bucket keys unchanged', () => {
+		const a = buildOrchardModel(PARAMS, manyRows(130), { author: '' })
+		const b = buildOrchardModel(PARAMS, manyRows(131), { author: '' })
+		expect(a.apples.length).toBe(65)
+		expect(b.apples.length).toBe(66)
+		expect(a.apples[0].key).toBe(b.apples[0].key)
+		expect(a.apples[64].key).toBe(b.apples[64].key)
+		expect(a.apples[0].represents).toBe(2)
 	})
 })
