@@ -123,7 +123,7 @@ function model(
 	warnings: string[] = []
 ): HeatmapModel {
 	return buildHeatmapModel(
-		{ view: 'heatmap', rangeDays, warnings },
+		{ view: 'heatmap', rangeDays, year: 2026, warnings },
 		records,
 		{ focusMinutes: 25, author: '', ...settings },
 		NOW

@@ -302,3 +302,13 @@ export function buildOrchardModel(
 	})
 	return { ...agg, apples, fallen, warnings: [...params.warnings, ...agg.warnings] }
 }
+
+/**
+ * Which fruit keys are genuinely new since the last render of this block.
+ * First open (prev null) and re-bucketing (perChanged) animate nothing — the
+ * tree appears complete / re-lays-out calmly instead of replaying every apple.
+ */
+export function diffNewKeys(prev: ReadonlySet<string> | null, next: readonly string[], perChanged: boolean): string[] {
+	if (prev === null || perChanged) return []
+	return next.filter((k) => !prev.has(k))
+}

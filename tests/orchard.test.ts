@@ -5,6 +5,7 @@ import {
 	ORCHARD_GROUND_Y,
 	buildOrchardAggregate,
 	buildOrchardModel,
+	diffNewKeys,
 	growthStage,
 	insideCanopy,
 	orchardCanopy,
@@ -228,5 +229,20 @@ describe('aggregate apple keys are prefix-stable', () => {
 		expect(a.apples[0].key).toBe(b.apples[0].key)
 		expect(a.apples[64].key).toBe(b.apples[64].key)
 		expect(a.apples[0].represents).toBe(2)
+	})
+})
+
+describe('diffNewKeys (only genuinely-new fruit animates)', () => {
+	test('first open (no cache) animates nothing', () => {
+		expect(diffNewKeys(null, ['a', 'b'], false)).toEqual([])
+	})
+	test('a re-bucketing (per changed) animates nothing', () => {
+		expect(diffNewKeys(new Set(['a']), ['a', 'b'], true)).toEqual([])
+	})
+	test('only keys absent from the cache are new', () => {
+		expect(diffNewKeys(new Set(['a']), ['a', 'b'], false)).toEqual(['b'])
+	})
+	test('unchanged keys animate nothing', () => {
+		expect(diffNewKeys(new Set(['a']), ['a'], false)).toEqual([])
 	})
 })
