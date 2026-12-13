@@ -311,17 +311,20 @@ export function parseRoomState(text: string): RoomState | null {
 }
 
 /**
- * Receiver-side countdown interpolation (design §8.1): subtract the LOCAL
- * elapsed time since arrival while running; frozen value while paused. The
- * sender's clock never takes part — immune to clock skew between machines.
+ * Receiver-side countdown interpolation (design §8.1): subtract the data's
+ * TOTAL age — the relay-clock age it already had when the response arrived
+ * (relayNow − seenAt) plus the local elapsed time since arrival, both legs
+ * computed by slotAgeMs, each on ONE clock. Subtracting only the local leg
+ * let the display jump UP whenever a poll carried an older POST than the
+ * previous one (user report 2026-12-13). The sender's clock never takes part —
+ * immune to clock skew between machines. Paused phases carry a frozen value.
  */
 export function interpolateRemaining(
 	presence: { running: boolean; remainingMs: number },
-	localArrivalMs: number,
-	localNowMs: number
+	ageMs: number
 ): number {
 	if (!presence.running) return presence.remainingMs
-	return Math.max(0, presence.remainingMs - (localNowMs - localArrivalMs))
+	return Math.max(0, presence.remainingMs - ageMs)
 }
 
 /** design §8.2: stale = max(15s, 5 × poll interval) */

@@ -153,7 +153,10 @@ export function mergeByPerson(
 			name: selected.slot.name,
 			phase: selected.slot.phase,
 			running: selected.slot.running,
-			remainingMs: interpolateRemaining(selected.slot, selected.slot.localArrivalMs, nowLocalMs),
+			remainingMs: interpolateRemaining(
+				selected.slot,
+				slotAgeMs(selected.slot.seenAt, selected.slot.relayNow, selected.slot.localArrivalMs, nowLocalMs)
+			),
 			cycleIndex: selected.slot.cycleIndex,
 			today: { ...selected.slot.today },
 			activeDeviceCount: active.length,

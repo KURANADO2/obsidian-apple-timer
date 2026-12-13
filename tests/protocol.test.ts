@@ -208,14 +208,14 @@ describe('parseRoomState', () => {
 })
 
 describe('interpolateRemaining', () => {
-	test('running → subtract local elapsed', () => {
-		expect(interpolateRemaining({ running: true, remainingMs: 60_000 }, NOW - 10_000, NOW)).toBe(50_000)
+	test('running → subtract total data age (relay leg + local leg)', () => {
+		expect(interpolateRemaining({ running: true, remainingMs: 60_000 }, 10_000)).toBe(50_000)
 	})
 	test('running past zero → clamped to 0', () => {
-		expect(interpolateRemaining({ running: true, remainingMs: 60_000 }, NOW - 70_000, NOW)).toBe(0)
+		expect(interpolateRemaining({ running: true, remainingMs: 60_000 }, 70_000)).toBe(0)
 	})
-	test('paused → frozen regardless of elapsed time', () => {
-		expect(interpolateRemaining({ running: false, remainingMs: 60_000 }, NOW - 70_000, NOW)).toBe(60_000)
+	test('paused → frozen regardless of age', () => {
+		expect(interpolateRemaining({ running: false, remainingMs: 60_000 }, 70_000)).toBe(60_000)
 	})
 })
 

@@ -114,7 +114,7 @@ describe('mergeByPerson', () => {
 		expect(p.phase).toBe('focus')
 		expect(p.running).toBe(true)
 		expect(p.activeDeviceCount).toBe(2)
-		expect(p.remainingMs).toBe(55_000) // interpolated from the ios slot's arrival
+		expect(p.remainingMs).toBe(53_000) // 60s − 2s relay-leg age − 5s local elapsed
 		expect(p.stale).toBe(false)
 	})
 
@@ -218,5 +218,53 @@ describe('mergeByPerson', () => {
 		], T, opts)
 		expect(persons[0].stale).toBe(true)
 		expect(persons[0].lastSeenAgeMs).toBe(20_000)
+	})
+})
+
+describe('countdown accuracy: data age at arrival (user report 2026-12-13)', () => {
+	const opts = { myPersonId: 'me', pollIntervalMs: 3000 }
+
+	test('running: subtracts the relay-leg age the data already had at arrival', () => {
+		// sender POSTed 2s before the relay generated the response (relayNow −
+		// seenAt = 2000); the response arrived 3s ago locally → total age 5s.
+		// Subtracting only the local 3s left the display 2s too high.
+		const persons = mergeByPerson([
+			slot({
+				phase: 'focus', running: true, remainingMs: 60_000,
+				seenAt: T - 5000, relayNow: T - 3000, localArrivalMs: T - 3000,
+			}),
+		], T, opts)
+		expect(persons[0].remainingMs).toBe(55_000)
+	})
+
+	test('regression: a poll carrying an older POST never jumps the countdown UP', () => {
+		// the reported symptom: 12:03 → 12:02 → suddenly 12:05. Both sides poll
+		// every ~3s; when the receiver's GET drifts past the sender's POST
+		// cadence, one response carries the SAME POST as the previous one —
+		// 3s older. The display must keep counting down, not jump back up.
+		const endsAt = T + 723_000 // sender's true end: 12:03 remaining at T
+		const m = member('fam.d1', 'fam', {
+			seenAt: T - 200, // sender POSTed at T−200 (one clock for both legs here)
+			presence: {
+				name: 'Fam', phase: 'focus', running: true,
+				remainingMs: endsAt - (T - 200), // value at send time
+				cycleIndex: 0, today: { count: 0, minutes: 0 },
+			},
+		})
+		// poll 1: fresh POST, arrives at T
+		let slots = upsertSlots([], room([m], T - 100), T)
+		const atT = mergeByPerson(slots, T, opts)[0].remainingMs
+		// heartbeat 2s later: smooth countdown from poll 1's anchor
+		const atT2 = mergeByPerson(slots, T + 2000, opts)[0].remainingMs
+		expect(atT2).toBeLessThan(atT)
+		// poll 2: sender's next POST was delayed, so the response still carries
+		// the T−200 POST — now 3.2s old at arrival
+		slots = upsertSlots(slots, room([m], T + 3000), T + 3100)
+		const atT31 = mergeByPerson(slots, T + 3100, opts)[0].remainingMs
+		expect(atT31).toBeLessThanOrEqual(atT2) // never jumps up
+		// and lands within one network latency of the true remaining
+		const trueRemaining = endsAt - (T + 3100)
+		expect(atT31).toBeGreaterThanOrEqual(trueRemaining)
+		expect(atT31 - trueRemaining).toBeLessThanOrEqual(100)
 	})
 })
