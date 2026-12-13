@@ -31,6 +31,9 @@ import { ExpiredSessionModal } from './ui/restartModal'
 import { ConfirmModal } from './ui/confirmModal'
 import { StatusBarDisplay } from './ui/statusBar'
 import { StatsBlockRegistry } from './ui/statsBlock'
+import { BadgeRegistry } from './ui/badgeRegistry'
+import { badgeEditorExtension } from './ui/badgeEditor'
+import { annotateReadingSection } from './ui/badgeReading'
 import { pickTaskAnchorViaModal } from './ui/taskPicker'
 import { activateTimerView, TimerView, VIEW_TYPE } from './ui/timerView'
 import { msToNextSecondBoundary } from './ui/viewHelpers'
@@ -158,6 +161,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	/** whole-folder record index behind the apple-stats blocks (design §7.2) */
 	private recordIndex!: RecordIndex
 	private statsBlocks!: StatsBlockRegistry
+	/** attention badges: titles + task line ends (design 2026-12-13) */
+	private badges!: BadgeRegistry
 	/** last dayKey seen by the heartbeat — a midnight rollover re-renders mounted stats blocks */
 	private heatmapDay = ''
 	/** pending aligned heartbeat (setTimeout chain, not a fixed-phase interval) */
@@ -224,6 +229,21 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.registerMarkdownCodeBlockProcessor('apple-stats', (source, el, ctx) => {
 			ctx.addChild(this.statsBlocks.mount(source, el))
 		})
+
+		// attention badges (design 2026-12-13 §6.5): one registry, three render
+		// paths; dirty sources mirror apple-stats minus the midnight heartbeat
+		this.badges = new BadgeRegistry({
+			app: this.app,
+			index: this.recordIndex,
+			getSettings: () => this.settings,
+		})
+		this.registerEditorExtension(badgeEditorExtension(this.badges))
+		this.registerMarkdownPostProcessor((el, ctx) => {
+			annotateReadingSection(el, ctx, this.app, this.badges.currentModel(), this.settings.showAttentionBadges)
+		})
+		this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.badges.scheduleTitlePass()))
+		this.registerEvent(this.app.workspace.on('layout-change', () => this.badges.scheduleTitlePass()))
+		this.registerEvent(this.app.workspace.on('window-open', () => this.badges.scheduleTitlePass()))
 
 		// restart resolution: restore (or rule on) a snapshot that outlived the app
 		const restored = TimerEngine.restore(
@@ -323,22 +343,34 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		}
 		this.registerEvent(
 			this.app.vault.on('create', (file) => {
-				if (inRecordFolder(file.path)) this.statsBlocks.markDirty()
+				if (inRecordFolder(file.path)) {
+					this.statsBlocks.markDirty()
+					this.badges.markDirty()
+				}
 			})
 		)
 		this.registerEvent(
 			this.app.vault.on('modify', (file) => {
-				if (inRecordFolder(file.path)) this.statsBlocks.markDirty()
+				if (inRecordFolder(file.path)) {
+					this.statsBlocks.markDirty()
+					this.badges.markDirty()
+				}
 			})
 		)
 		this.registerEvent(
 			this.app.vault.on('delete', (file) => {
-				if (inRecordFolder(file.path)) this.statsBlocks.markDirty()
+				if (inRecordFolder(file.path)) {
+					this.statsBlocks.markDirty()
+					this.badges.markDirty()
+				}
 			})
 		)
 		this.registerEvent(
 			this.app.vault.on('rename', (file, oldPath) => {
-				if (inRecordFolder(file.path) || inRecordFolder(oldPath)) this.statsBlocks.markDirty()
+				if (inRecordFolder(file.path) || inRecordFolder(oldPath)) {
+					this.statsBlocks.markDirty()
+					this.badges.markDirty()
+				}
 			})
 		)
 
@@ -397,6 +429,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 		// GUI-dependent startup steps wait for the workspace to be ready
 		this.app.workspace.onLayoutReady(() => {
+			this.badges.markDirty()
 			void this.finishStartup(restored.resolution)
 		})
 	}
@@ -405,6 +438,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.stopPresence()
 		this.snapshots?.dispose()
 		this.statsBlocks?.dispose()
+		this.badges?.dispose()
 		this.sound.stop()
 	}
 
@@ -419,6 +453,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		// the index cache and every mounted block follow (design §7.3)
 		this.recordIndex?.invalidateAll()
 		this.statsBlocks?.markDirty()
+		this.badges?.markDirty()
 		// duration/automation changes apply to subsequent phases immediately
 		this.engine?.setConfig(settingsToTimerConfig(this.settings))
 		this.statusBar?.setVisible(this.settings.showStatusBar)
@@ -652,6 +687,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				try {
 					await this.store.write(record)
 					this.statsBlocks.markDirty()
+					this.badges.markDirty()
 				} catch (e) {
 					new Notice(`Apple Timer: failed to save record — ${errMsg(e)}`)
 				}
@@ -706,6 +742,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 					try {
 						await this.store.write(record)
 						this.statsBlocks.markDirty()
+						this.badges.markDirty()
 					} catch (e) {
 						// IO failures surface to the user, never swallowed (Review Focus 3)
 						new Notice(`Apple Timer: failed to save record — ${errMsg(e)}`)
@@ -729,6 +766,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 					try {
 						await this.store.write(event.record)
 						this.statsBlocks.markDirty()
+						this.badges.markDirty()
 					} catch (e) {
 						new Notice(`Apple Timer: failed to save record — ${errMsg(e)}`)
 					}

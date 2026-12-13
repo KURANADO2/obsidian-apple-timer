@@ -457,6 +457,16 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			)
 
 		new Setting(containerEl)
+			.setName('Show attention badges')
+			.setDesc('Cumulative focus time beside note titles and apple counts at task line ends')
+			.addToggle((toggle) =>
+				toggle.setValue(this.s.showAttentionBadges).onChange(async (value) => {
+					this.s.showAttentionBadges = value
+					await this.save()
+				})
+			)
+
+		new Setting(containerEl)
 			.setName('Author name')
 			.setDesc('Optional. Written as the author field in log records (for shared-vault setups)')
 			.addText((text) =>
