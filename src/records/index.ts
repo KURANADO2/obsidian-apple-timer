@@ -26,6 +26,8 @@ export type IndexedRecord = SessionRecord & { sourcePath: string }
  */
 export class RecordIndex {
 	private cache = new Map<string, { mtimeMs: number; records: IndexedRecord[] }>()
+	/** concurrent consumers (stats blocks, badges, orchard) share one load */
+	private inflight: Promise<IndexedRecord[]> | null = null
 
 	constructor(
 		private io: VaultIO,
@@ -33,6 +35,14 @@ export class RecordIndex {
 	) {}
 
 	async getAllRecords(): Promise<IndexedRecord[]> {
+		if (this.inflight !== null) return this.inflight
+		this.inflight = this.load().finally(() => {
+			this.inflight = null
+		})
+		return this.inflight
+	}
+
+	private async load(): Promise<IndexedRecord[]> {
 		const folder = this.getSettings().recordFolder
 		const paths = await this.io.list(folder) // sorted → dedupe "keep first" is deterministic
 		const out: IndexedRecord[] = []

@@ -175,4 +175,25 @@ describe('RecordIndex', () => {
 		const records = await indexWith({ enableLogging: false }).getAllRecords()
 		expect(records.length).toBe(1)
 	})
+
+	test('shares one in-flight promise across concurrent callers', async () => {
+		io.files.set('Apple/a.md', { content: `${line()}\n`, mtimeMs: 1 })
+		const idx = indexWith()
+		const listSpy = vi.spyOn(io, 'list')
+		const [a, b] = await Promise.all([idx.getAllRecords(), idx.getAllRecords()])
+		expect(listSpy).toHaveBeenCalledTimes(1)
+		expect(a).toEqual(b)
+		listSpy.mockRestore()
+	})
+
+	test('clears the in-flight promise so serial calls list again', async () => {
+		io.files.set('Apple/a.md', { content: `${line()}\n`, mtimeMs: 1 })
+		const idx = indexWith()
+		const listSpy = vi.spyOn(io, 'list')
+		await idx.getAllRecords()
+		await idx.getAllRecords()
+		expect(listSpy).toHaveBeenCalledTimes(2)
+		expect(io.readCalls.length).toBe(1) // mtime cache semantics unchanged
+		listSpy.mockRestore()
+	})
 })
