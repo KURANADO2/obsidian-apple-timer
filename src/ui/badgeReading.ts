@@ -1,5 +1,6 @@
 import { App, MarkdownView } from 'obsidian'
 import { parseTaskLine } from '../anchor/taskLine'
+import { isAppleChildLine } from '../records/format'
 import { taskBadgeText, taskBadgeTooltip } from '../records/badges'
 import type { BadgeModel, TaskAppleStyle, TaskBadge } from '../records/badges'
 
@@ -96,7 +97,17 @@ export async function readingPass(app: App, model: BadgeModel | null, enabled: b
 			if (wrappers.length === 0 || wrappers.length !== sections.length) return
 			wrappers.forEach((wrapper, i) => {
 				if (wrapper.querySelector('.markdown-embed') !== null) return // embed block: skip
-				annotateItems(wrapper, lines, sections[i].position.start.line, file.path, model, enabled, style)
+				const lineStart = sections[i].position.start.line
+				annotateItems(wrapper, lines, lineStart, file.path, model, enabled, style)
+				// tag apple child lines so scoped CSS can compress dataview chip
+				// padding on them only (polish design 2026-12-13 §2.4)
+				wrapper.querySelectorAll<HTMLElement>('li').forEach((li) => {
+					const dl = Number(li.dataset.line)
+					if (!Number.isFinite(dl)) return
+					const src = lines[lineStart + dl]
+					if (src === undefined) return
+					li.classList.toggle('at-child-line', isAppleChildLine(src))
+				})
 			})
 		})
 	}

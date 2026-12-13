@@ -5,6 +5,7 @@ import type { DecorationSet, ViewUpdate } from '@codemirror/view'
 import { editorInfoField } from 'obsidian'
 import { collectBadgeTasks, taskBadgeText, taskBadgeTooltip } from '../records/badges'
 import type { BadgeModel, TaskAppleStyle } from '../records/badges'
+import { isAppleChildLine } from '../records/format'
 import type { Settings } from '../settings'
 
 /** registry pushes a fresh aggregation into every live editor (design §6.2) */
@@ -88,13 +89,26 @@ export function badgeEditorExtension(views: BadgeViewRegistry, getSettings: () =
 				}
 				const hits = collectBadgeTasks(view.state.doc.toJSON(), model, path)
 					.filter((h) => visible.has(h.lineNo + 1))
+				const decos: Array<{ from: number; deco: Decoration }> = []
 				for (const h of hits) {
 					const pos = view.state.doc.line(h.lineNo + 1).to
-					builder.add(pos, pos, Decoration.widget({
+					decos.push({ from: pos, deco: Decoration.widget({
 						widget: new BadgeWidget(taskBadgeText(h.badge, style), taskBadgeTooltip(h.badge), style === 'repeat'),
 						side: 1,
-					}))
+					}) })
 				}
+				// child-line class decorations interleave with widgets by position
+				for (const { from, to } of view.visibleRanges) {
+					for (let pos = from; pos <= to;) {
+						const line = view.state.doc.lineAt(pos)
+						if (isAppleChildLine(line.text)) {
+							decos.push({ from: line.from, deco: Decoration.line({ class: 'at-child-line' }) })
+						}
+						pos = line.to + 1
+					}
+				}
+				decos.sort((a, b) => a.from - b.from)
+				for (const d of decos) builder.add(d.from, d.from, d.deco)
 				return builder.finish()
 			}
 		}, { decorations: (v) => v.decorations }),

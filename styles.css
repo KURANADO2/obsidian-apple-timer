@@ -555,3 +555,13 @@ body.at-badges-on .inline-title::after {
 .at-badge-repeat {
 	white-space: normal;
 }
+
+/* apple child lines only: compress dataview's 8px chip padding so the apple
+   and the start time sit close together (polish design 2026-12-13 §2.4);
+   scoped to our tagged lines, all other dataview fields keep their look */
+.at-child-line .dataview.inline-field-key,
+.at-child-line .dataview.inline-field-value,
+.at-child-line .dataview.inline-field-standalone-value {
+	padding-left: 2px;
+	padding-right: 2px;
+}
