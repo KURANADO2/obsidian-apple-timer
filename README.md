@@ -17,6 +17,7 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 - **Task anchors** — right-click any `- [ ]` task line to start an anchored focus session; a `^apple-xxxxxx` block reference is appended (reused on later sessions; older `^pomo-…` references keep working) and a summary child line is written under the task when the session completes. Your task text itself is never modified
 - **Markdown log** — every completed focus session is appended as a dataview-friendly list item in `Apple/YYYY-MM.md` (rotation: none/daily/monthly/yearly); completed breaks are logged too, marked 🍏 instead of 🍎; append-only writes, safe for iCloud/git-synced vaults
 - **Stats code block** — a GitHub-style heatmap of your focus history right inside any note via an `apple-stats` code block, zero dependencies (no Dataview needed); see [Stats code block](#stats-code-block)
+- **Attention badges** — cumulative focus time beside note titles and 🍎 counts at anchored task line ends, in both views; read-only and live-refreshing; see [Attention badges](#attention-badges)
 - **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; repeat 1–5 times so you don't miss it; preview button; optional desktop notification
 - **Survives restarts** — timer state persists in `data.json`; if a focus session fully elapsed while Obsidian was closed, a dialog asks whether you completed it (nothing is silently dropped or double-recorded)
 - **Mobile-friendly** — no Node-only APIs, `isDesktopOnly: false`; missing APIs (Notification, AudioContext) degrade silently
@@ -124,6 +125,15 @@ range: 30d
 
 What the heatmap counts: your own **completed** focus sessions — abandoned sessions, 🍏 break rows and rows copied from peers are excluded. Each filled cell's shade steps up once per session-length of focus minutes under your current focus duration, capped at four steps. Hover a cell for its date, session count and minutes; click a filled cell to open that day's log file (when the current rotation layout has no file for that day, the file the records actually live in is opened instead). The block refreshes itself when a session completes, when log files change on disk, and when the day rolls over.
 
+## Attention badges
+
+Notes with anchored focus sessions show where your attention went:
+
+1. **Title badge** — beside the note title, the cumulative focus time spent on that note (note-level and task-level anchors both count), e.g. `🍎 3h 20m`; hover for the session count and total
+2. **Task line badge** — at the end of a task line carrying a `^apple-…` block reference, the cumulative number of completed focus sessions for that task, e.g. `🍎 3`; older `^pomo-…` references count too
+
+Both badges appear in reading view and live preview, and recompute when a session completes, when log files change on disk, and when settings are saved. The counting rule matches the heatmap: only your own **completed** focus sessions count; notes and tasks without records show nothing. Badges are read-only decorations — they never modify note text, block references or the cursor, and the title badge cannot leak into file renames. Toggle: **Show attention badges** (on by default).
+
 ## Settings
 
 | Group | Setting | Default |
@@ -146,6 +156,7 @@ What the heatmap counts: your own **completed** focus sessions — abandoned ses
 | Sound | Also alert on break end | on |
 | Sound | System notification | off (desktop only; asks for permission when enabled) |
 | Appearance | Show status bar timer | on |
+| Appearance | Show attention badges | on |
 | Author | Author name | empty (field omitted when empty) |
 | Presence | Enable presence | **off** — master switch; OFF = zero network requests |
 | Presence | Relay URL / Room token | empty — your self-hosted relay ([relay/README.md](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/relay/README.md)) |
@@ -179,6 +190,8 @@ See when the people you focus with are focusing — live phase, countdown and to
 **No telemetry, no official relay server, disabled by default — with the master switch off the plugin makes zero network requests.**
 
 ## Known limitations
+
+- Attention badges cover anchored sessions only: a session started without an anchor has no note/task home and stays invisible on the map; embedded blocks (`![[other note]]`) and hover popovers show no badges; with "Automatically update internal links" off, renaming a note leaves its anchors (and badges) at the old path
 
 - Log line format is fixed (no Templater/template engine in v1); dataview queries cover customization needs
 - `start`/`end` store absolute instants with a UTC offset; dataview renders them in each viewer's local timezone (configure Dataview → General → Date + Time Format once for clean chips); raw file text shows the writer's wall clock, so cross-timezone copies of the same session read differently in source view while meaning the same instant
