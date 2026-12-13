@@ -9,16 +9,21 @@ import type { IndexedRecord } from './index'
 import type { Settings } from '../settings'
 
 export interface StatsBlockParams {
-	/** normalized lowercase; v1 only ever yields 'heatmap' (unknown values fall back with a warning) */
+	/** normalized lowercase; 'heatmap' (default) or 'orchard'; unknown values fall back to heatmap with a warning */
 	view: string
 	rangeDays: number
+	/** orchard: the calendar year to render; defaults to the current local year */
+	year: number
 	warnings: string[]
 }
 
 const DEFAULT_RANGE_DAYS = 90
 const MAX_RANGE_DAYS = 730
+const MIN_YEAR = 1970
+const MAX_YEAR = 2100
 const LINE_RE = /^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$/
 const RANGE_RE = /^(\d+)(d|w)?$/
+const YEAR_RE = /^\d{4}$/
 
 /**
  * Lenient `key: value` line parsing (design §5): unknown keys and garbage
@@ -27,8 +32,11 @@ const RANGE_RE = /^(\d+)(d|w)?$/
  */
 export function parseStatsBlockParams(source: string): StatsBlockParams {
 	const warnings: string[] = []
+	const defaultYear = new Date().getFullYear()
 	let view = 'heatmap'
 	let rangeDays = DEFAULT_RANGE_DAYS
+	let year = defaultYear
+	let rangePresent = false
 
 	for (const rawLine of source.split(/\r?\n/)) {
 		const line = rawLine.trim()
@@ -41,11 +49,14 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 		const key = m[1].toLowerCase()
 		const value = m[2].trim().toLowerCase()
 		if (key === 'view') {
-			if (value !== '' && value !== 'heatmap') {
-				warnings.push(`Unknown view "${value}" — showing the heatmap`)
+			if (value === 'heatmap' || value === 'orchard') {
+				view = value
+			} else {
+				if (value !== '') warnings.push(`Unknown view "${value}" — showing the heatmap`)
+				view = 'heatmap'
 			}
-			view = 'heatmap'
 		} else if (key === 'range') {
+			rangePresent = true
 			const r = RANGE_RE.exec(value)
 			const n = r ? Number(r[1]) : 0
 			if (!r || n === 0) {
@@ -60,11 +71,22 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 			} else {
 				rangeDays = days
 			}
+		} else if (key === 'year') {
+			const y = Number(value)
+			if (YEAR_RE.test(value) && y >= MIN_YEAR && y <= MAX_YEAR) {
+				year = y
+			} else {
+				year = defaultYear
+				warnings.push(`Invalid year "${value}" — using ${defaultYear}`)
+			}
 		} else {
 			warnings.push(`Unknown option "${key}" — ignored`)
 		}
 	}
-	return { view, rangeDays, warnings }
+	if (view === 'orchard' && rangePresent) {
+		warnings.push('range ignored for orchard — the orchard renders a whole year')
+	}
+	return { view, rangeDays, year, warnings }
 }
 
 // ---- heatmap model (design §6, §8.1) ----

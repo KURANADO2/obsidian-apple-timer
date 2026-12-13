@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { isOwnDoneFocus, todayStats } from '../src/records/stats'
+import { isOwnAbandonedFocus, isOwnDoneFocus, todayStats } from '../src/records/stats'
 import type { SessionRecord } from '../src/types'
 
 function rec(over: Partial<SessionRecord> = {}): SessionRecord {
@@ -79,5 +79,15 @@ describe('isOwnDoneFocus', () => {
 		expect(isOwnDoneFocus(rec({ author: 'peer' }), 'me')).toBe(false)  // 规则 A：peer 行不计
 		expect(isOwnDoneFocus(rec({ kind: 'break' }), '')).toBe(false)
 		expect(isOwnDoneFocus(rec({ status: 'abandoned' }), '')).toBe(false)
+	})
+})
+
+describe('isOwnAbandonedFocus (orchard fallen fruit, rule A)', () => {
+	test('own and legacy unsigned abandoned focus rows count; everything else does not', () => {
+		expect(isOwnAbandonedFocus(rec({ status: 'abandoned' }), '')).toBe(true)
+		expect(isOwnAbandonedFocus(rec({ status: 'abandoned', author: 'me' }), 'me')).toBe(true)
+		expect(isOwnAbandonedFocus(rec({ status: 'abandoned', author: 'peer' }), 'me')).toBe(false)
+		expect(isOwnAbandonedFocus(rec({ status: 'done' }), '')).toBe(false)
+		expect(isOwnAbandonedFocus(rec({ status: 'abandoned', kind: 'break' }), '')).toBe(false)
 	})
 })
