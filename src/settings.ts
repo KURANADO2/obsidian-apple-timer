@@ -1,4 +1,5 @@
 import { App, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian'
+import type { TaskAppleStyle } from './records/badges'
 import { forgetContact } from './presence/protocol'
 import { ConfirmModal } from './ui/confirmModal'
 import {
@@ -69,6 +70,10 @@ export interface Settings {
 	showStatusBar: boolean
 	/** attention badges: cumulative focus beside note titles, apple counts at task line ends (design 2026-12-13) */
 	showAttentionBadges: boolean
+	/** task-line apple counts only; title badge stays under showAttentionBadges (polish 2026-12-13) */
+	showTaskApples: boolean
+	/** multiplier = 🍎×3, repeat = one apple per session (polish 2026-12-13) */
+	taskAppleStyle: TaskAppleStyle
 	author: string
 	// Presence (design §10) — all network activity is gated by enablePresence
 	enablePresence: boolean
@@ -110,6 +115,8 @@ export const DEFAULT_SETTINGS: Settings = {
 	systemNotification: false,
 	showStatusBar: true,
 	showAttentionBadges: true,
+	showTaskApples: true,
+	taskAppleStyle: 'multiplier',
 	author: '',
 	enablePresence: false,
 	relayUrl: '',
@@ -464,6 +471,30 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 					this.s.showAttentionBadges = value
 					await this.save()
 				})
+			)
+
+		new Setting(containerEl)
+			.setName('Show apple counts on task lines')
+			.setDesc('Cumulative completed-session apples at the end of anchored task lines')
+			.addToggle((toggle) =>
+				toggle.setValue(this.s.showTaskApples).onChange(async (value) => {
+					this.s.showTaskApples = value
+					await this.save()
+				})
+			)
+
+		new Setting(containerEl)
+			.setName('Task apple style')
+			.setDesc('How the task apple count is drawn')
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption('multiplier', 'Multiplier (🍎×3)')
+					.addOption('repeat', 'Repeated apples (🍎🍎)')
+					.setValue(this.s.taskAppleStyle)
+					.onChange(async (value) => {
+						this.s.taskAppleStyle = value as TaskAppleStyle
+						await this.save()
+					})
 			)
 
 		new Setting(containerEl)

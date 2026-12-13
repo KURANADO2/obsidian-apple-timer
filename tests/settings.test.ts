@@ -11,6 +11,7 @@ test('defaults match spec section 9', () => {
 		enableSound: true, sound: 'chime', volume: 70, soundRepeat: 1, soundGapSec: 0.5, notifyBreakEnd: true, systemNotification: false,
 		showStatusBar: true, author: '',
 		secondsMode: false,
+		showAttentionBadges: true, showTaskApples: true, taskAppleStyle: 'multiplier',
 	})
 })
 
