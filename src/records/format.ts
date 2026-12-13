@@ -151,3 +151,9 @@ export function formatRecordLine(r: SessionRecord): string {
 export function formatTaskChildLine(r: SessionRecord): string {
 	return `\t- [🍎:: ${r.durationMinutes}m] (from:: ${formatDateTime(r.startMs)}) - (to:: ${formatDateTime(r.endMs)})`
 }
+
+/** true for the apple summary child line under an anchored task (polish
+    design 2026-12-13): render-only tagging, the format contract is untouched */
+export function isAppleChildLine(line: string): boolean {
+	return /^\s*-\s+\[🍎::/.test(line)
+}

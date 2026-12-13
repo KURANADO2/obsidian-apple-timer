@@ -54,8 +54,12 @@ export function noteBadgeTooltip(b: NoteBadge): string {
 	return `${b.count} focus sessions · ${formatHeatmapTotal(b.minutes)}`
 }
 
-export function taskBadgeText(t: TaskBadge): string {
-	return `🍎 ${t.count}`
+/** how the task apple count is drawn (polish design 2026-12-13) */
+export type TaskAppleStyle = 'multiplier' | 'repeat'
+
+/** `🍎×3` (multiplier, default) or `🍎🍎` (repeat, one apple per session) */
+export function taskBadgeText(t: TaskBadge, style: TaskAppleStyle = 'multiplier'): string {
+	return style === 'repeat' ? '🍎'.repeat(t.count) : `🍎×${t.count}`
 }
 
 export function taskBadgeTooltip(t: TaskBadge): string {

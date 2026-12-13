@@ -48,8 +48,14 @@ it('formats the note badge text with the heatmap total format', () => {
 	expect(noteBadgeText({ minutes: 0, count: 1, tasks: new Map() })).toBe('🍎 0m')
 })
 
-it('formats the task badge text as an apple count', () => {
-	expect(taskBadgeText({ count: 3, minutes: 75 })).toBe('🍎 3')
+it('formats multiplier style with a times sign', () => {
+	expect(taskBadgeText({ count: 3, minutes: 75 })).toBe('🍎×3')
+	expect(taskBadgeText({ count: 3, minutes: 75 }, 'multiplier')).toBe('🍎×3')
+})
+
+it('formats repeat style as one apple per session', () => {
+	expect(taskBadgeText({ count: 3, minutes: 75 }, 'repeat')).toBe('🍎🍎🍎')
+	expect(taskBadgeText({ count: 60, minutes: 1500 }, 'repeat')).toBe('🍎'.repeat(60))
 })
 
 it('formats the note tooltip as sessions plus total', () => {

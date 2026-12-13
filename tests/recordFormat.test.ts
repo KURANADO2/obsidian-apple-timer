@@ -3,6 +3,7 @@ import {
 	fileHeaderLine,
 	formatRecordLine,
 	formatTaskChildLine,
+	isAppleChildLine,
 	parseRecordLines,
 	rotationFilePath,
 	sanitizeTitle,
@@ -181,6 +182,16 @@ describe('formatTaskChildLine', () => {
 		expect(formatTaskChildLine(rec())).toBe(
 			'\t- [🍎:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)'
 		)
+	})
+})
+
+describe('isAppleChildLine', () => {
+	test('recognizes apple child lines only', () => {
+		expect(isAppleChildLine('\t- [🍎:: 0m] (from:: 2026-12-13 10:53) - (to:: 2026-12-13 10:54)')).toBe(true)
+		expect(isAppleChildLine('- [🍎:: 25m] (from:: x) - (to:: y)')).toBe(true)
+		expect(isAppleChildLine('- 🍎 (title:: s) (start:: x) (end:: y) (dur:: 25) (status:: done) (kind:: focus)')).toBe(false)
+		expect(isAppleChildLine('- [ ] task ^apple-abc123')).toBe(false)
+		expect(isAppleChildLine('- [x] done ^apple-abc123')).toBe(false)
 	})
 })
 
