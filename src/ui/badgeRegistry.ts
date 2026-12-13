@@ -52,7 +52,7 @@ export class BadgeRegistry implements BadgeViewRegistry {
 	    throws and kills the plugin instance (GUI verification 2026-12-13) */
 	add(view: EditorView): void {
 		this.views.add(view)
-		const model = this.enabled() ? this.lastModel : null
+		const model = this.tasksEnabled() ? this.lastModel : null
 		queueMicrotask(() => {
 			if (this.views.has(view)) view.dispatch({ effects: badgeRefreshEffect.of(model) })
 		})
@@ -84,7 +84,7 @@ export class BadgeRegistry implements BadgeViewRegistry {
 	/** titles + reading badges for the current leaves, without re-reading the index */
 	private viewPass(): void {
 		this.titlePass()
-		void readingPass(this.deps.app, this.lastModel, this.enabled())
+		void readingPass(this.deps.app, this.lastModel, this.tasksEnabled(), this.deps.getSettings().taskAppleStyle)
 		this.watchPreviews()
 	}
 
@@ -146,17 +146,23 @@ export class BadgeRegistry implements BadgeViewRegistry {
 		return this.deps.getSettings().showAttentionBadges
 	}
 
+	/** task badges need both the master switch and the task switch (polish 2026-12-13) */
+	private tasksEnabled(): boolean {
+		const s = this.deps.getSettings()
+		return s.showAttentionBadges && s.showTaskApples
+	}
+
 	private async flush(): Promise<void> {
 		try {
 			const records = await this.deps.index.getAllRecords()
 			const model = buildBadgeModel(records, this.deps.getSettings().author)
 			this.lastModel = model
 			this.syncBodyClass()
-			const effective = this.enabled() ? model : null
+			const effective = this.tasksEnabled() ? model : null
 			for (const view of [...this.views]) {
 				view.dispatch({ effects: badgeRefreshEffect.of(effective) })
 			}
-			await readingPass(this.deps.app, model, this.enabled())
+			await readingPass(this.deps.app, model, this.tasksEnabled(), this.deps.getSettings().taskAppleStyle)
 			this.titlePass()
 			this.watchPreviews()
 		} catch (e) {

@@ -1,7 +1,7 @@
 import { App, MarkdownView } from 'obsidian'
 import { parseTaskLine } from '../anchor/taskLine'
 import { taskBadgeText, taskBadgeTooltip } from '../records/badges'
-import type { BadgeModel, TaskBadge } from '../records/badges'
+import type { BadgeModel, TaskAppleStyle, TaskBadge } from '../records/badges'
 
 /**
  * Reading-view task badges (design §6.4, revised by GUI verification
@@ -19,14 +19,15 @@ import type { BadgeModel, TaskBadge } from '../records/badges'
  */
 
 /** idempotent upsert/remove of one task's badge span */
-function setTaskBadge(li: HTMLElement, badge: TaskBadge | null): void {
+function setTaskBadge(li: HTMLElement, badge: TaskBadge | null, style: TaskAppleStyle): void {
 	const existing = li.querySelector<HTMLElement>(':scope > .at-badge-task')
 	if (badge === null) {
 		existing?.remove()
 		return
 	}
 	const span = existing ?? createSpan({ cls: 'at-badge-task' })
-	span.textContent = taskBadgeText(badge)
+	span.className = style === 'repeat' ? 'at-badge-task at-badge-repeat' : 'at-badge-task'
+	span.textContent = taskBadgeText(badge, style)
 	span.setAttribute('title', taskBadgeTooltip(badge))
 	if (existing === null) {
 		// before a nested child list, so the badge rides on the task's own line
@@ -42,7 +43,8 @@ function annotateItems(
 	lineStart: number,
 	path: string,
 	model: BadgeModel | null,
-	enabled: boolean
+	enabled: boolean,
+	style: TaskAppleStyle
 ): void {
 	root.querySelectorAll<HTMLElement>('li.task-list-item').forEach((li) => {
 		const dl = Number(li.dataset.line)
@@ -51,11 +53,11 @@ function annotateItems(
 		if (src === undefined) return
 		const parsed = parseTaskLine(src)
 		if (parsed === null || parsed.blockId === null) {
-			setTaskBadge(li, null)
+			setTaskBadge(li, null, style)
 			return
 		}
 		const badge = enabled ? (model?.get(path)?.tasks.get(parsed.blockId) ?? null) : null
-		setTaskBadge(li, badge)
+		setTaskBadge(li, badge, style)
 	})
 }
 
@@ -76,7 +78,7 @@ export function badgeLeafViews(app: App): MarkdownView[] {
 /** sections that render as a top-level block wrapper in reading view */
 const HIDDEN_SECTION_TYPES = new Set(['yaml', 'comment'])
 
-export async function readingPass(app: App, model: BadgeModel | null, enabled: boolean): Promise<void> {
+export async function readingPass(app: App, model: BadgeModel | null, enabled: boolean, style: TaskAppleStyle): Promise<void> {
 	for (const view of badgeLeafViews(app)) {
 		if (view.getMode() !== 'preview' || view.file === null) continue
 		if (!enabled) {
@@ -94,7 +96,7 @@ export async function readingPass(app: App, model: BadgeModel | null, enabled: b
 			if (wrappers.length === 0 || wrappers.length !== sections.length) return
 			wrappers.forEach((wrapper, i) => {
 				if (wrapper.querySelector('.markdown-embed') !== null) return // embed block: skip
-				annotateItems(wrapper, lines, sections[i].position.start.line, file.path, model, enabled)
+				annotateItems(wrapper, lines, sections[i].position.start.line, file.path, model, enabled, style)
 			})
 		})
 	}

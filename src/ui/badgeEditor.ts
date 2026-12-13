@@ -4,7 +4,8 @@ import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view
 import type { DecorationSet, ViewUpdate } from '@codemirror/view'
 import { editorInfoField } from 'obsidian'
 import { collectBadgeTasks, taskBadgeText, taskBadgeTooltip } from '../records/badges'
-import type { BadgeModel } from '../records/badges'
+import type { BadgeModel, TaskAppleStyle } from '../records/badges'
+import type { Settings } from '../settings'
 
 /** registry pushes a fresh aggregation into every live editor (design §6.2) */
 export const badgeRefreshEffect = StateEffect.define<BadgeModel | null>()
@@ -26,10 +27,10 @@ export interface BadgeViewRegistry {
 }
 
 class BadgeWidget extends WidgetType {
-	constructor(private text: string, private tooltip: string) { super() }
+	constructor(private text: string, private tooltip: string, private repeat: boolean) { super() }
 
 	toDOM(): HTMLElement {
-		const span = createSpan({ cls: 'at-badge-task', text: this.text })
+		const span = createSpan({ cls: this.repeat ? 'at-badge-task at-badge-repeat' : 'at-badge-task', text: this.text })
 		span.setAttribute('title', this.tooltip)
 		return span
 	}
@@ -37,7 +38,7 @@ class BadgeWidget extends WidgetType {
 	ignoreEvent(): boolean { return true }
 
 	eq(other: BadgeWidget): boolean {
-		return other.text === this.text && other.tooltip === this.tooltip
+		return other.text === this.text && other.tooltip === this.tooltip && other.repeat === this.repeat
 	}
 }
 
@@ -47,7 +48,7 @@ class BadgeWidget extends WidgetType {
  * visible ranges only — a 1200-line note costs sub-millisecond per update
  * (spike 2026-12-13). Reading view is served by badgeReading.ts instead.
  */
-export function badgeEditorExtension(views: BadgeViewRegistry): Extension {
+export function badgeEditorExtension(views: BadgeViewRegistry, getSettings: () => Settings): Extension {
 	return [
 		badgeModelField,
 		ViewPlugin.fromClass(class {
@@ -73,9 +74,12 @@ export function badgeEditorExtension(views: BadgeViewRegistry): Extension {
 
 			build(view: EditorView): DecorationSet {
 				const builder = new RangeSetBuilder<Decoration>()
+				const settings = getSettings()
+				if (!settings.showAttentionBadges || !settings.showTaskApples) return builder.finish()
 				const model = view.state.field(badgeModelField)
 				const path = view.state.field(editorInfoField).file?.path
 				if (model === null || path === undefined) return builder.finish()
+				const style: TaskAppleStyle = settings.taskAppleStyle
 				const visible = new Set<number>()
 				for (const { from, to } of view.visibleRanges) {
 					const first = view.state.doc.lineAt(from).number
@@ -87,7 +91,7 @@ export function badgeEditorExtension(views: BadgeViewRegistry): Extension {
 				for (const h of hits) {
 					const pos = view.state.doc.line(h.lineNo + 1).to
 					builder.add(pos, pos, Decoration.widget({
-						widget: new BadgeWidget(taskBadgeText(h.badge), taskBadgeTooltip(h.badge)),
+						widget: new BadgeWidget(taskBadgeText(h.badge, style), taskBadgeTooltip(h.badge), style === 'repeat'),
 						side: 1,
 					}))
 				}

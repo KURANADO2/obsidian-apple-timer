@@ -236,7 +236,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			index: this.recordIndex,
 			getSettings: () => this.settings,
 		})
-		this.registerEditorExtension(badgeEditorExtension(this.badges))
+		this.registerEditorExtension(badgeEditorExtension(this.badges, () => this.settings))
 		this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.badges.scheduleTitlePass()))
 		this.registerEvent(this.app.workspace.on('file-open', () => this.badges.scheduleTitlePass()))
 		this.registerEvent(this.app.workspace.on('layout-change', () => this.badges.scheduleTitlePass()))

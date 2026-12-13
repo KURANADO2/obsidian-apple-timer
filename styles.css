@@ -546,7 +546,12 @@ body.at-badges-on .inline-title::after {
 
 .at-badge-task {
 	color: var(--text-muted);
-	font-size: 0.75em;
+	font-size: 1em;
 	margin-left: 0.5em;
 	white-space: nowrap;
+}
+
+/* repeat style may wrap: a long apple row must not overflow the line */
+.at-badge-repeat {
+	white-space: normal;
 }
