@@ -10,13 +10,13 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 
 ## Features
 
-- **Ring-progress panel** — SVG countdown ring, phase label, apple row for the current cycle, today's summary (`N done · M min today`)
+- **Ring-progress panel** — SVG countdown ring, phase label, apple row for the current cycle (or a storybook twig via **Cycle display**), today's summary (`N done · M min today`)
 - **Status bar mini timer** — `🍎 12:34` while focusing, `🍏 04:32` on breaks; click to open the panel; can be turned off
 - **Optional title** — start a focus session with or without a name (the title is never mandatory)
 - **Full session discipline** — pause/resume, abandon (recorded with actual elapsed minutes), skip break, `Interrupted +1` counter (the running count shows on the button and lands in the record's `interruptions` field), long break every N focus sessions
 - **Task anchors** — right-click any `- [ ]` task line to start an anchored focus session; a `^apple-xxxxxx` block reference is appended (reused on later sessions; older `^pomo-…` references keep working) and a summary child line is written under the task when the session completes. Your task text itself is never modified
 - **Markdown log** — every completed focus session is appended as a dataview-friendly list item in `Apple/YYYY-MM.md` (rotation: none/daily/monthly/yearly); completed breaks are logged too, marked 🍏 instead of 🍎; append-only writes, safe for iCloud/git-synced vaults
-- **Stats code block** — a GitHub-style heatmap of your focus history right inside any note via an `apple-stats` code block, zero dependencies (no Dataview needed); see [Stats code block](#stats-code-block)
+- **Stats code block** — a GitHub-style heatmap, year tree or week orchard of your focus history right inside any note via an `apple-stats` code block, zero dependencies (no Dataview needed); see [Stats code block](#stats-code-block)
 - **Attention badges** — cumulative focus time beside note titles and 🍎 counts at anchored task line ends, in both views; read-only and live-refreshing; see [Attention badges](#attention-badges)
 - **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; repeat 1–5 times so you don't miss it; preview button; optional desktop notification
 - **Survives restarts** — timer state persists in `data.json`; if a focus session fully elapsed while Obsidian was closed, a dialog asks whether you completed it (nothing is silently dropped or double-recorded)
@@ -121,8 +121,8 @@ range: 30d
 ```
 ````
 
-1. `view` — `heatmap` (default) or `orchard` (the year tree below); unknown values fall back to heatmap with a note in the block
-2. `range` — `90d` (default), `12w`, or a bare day count; capped at 730 days; ignored when `view: orchard`
+1. `view` — `heatmap` (default), `orchard` (the year tree below) or `week` (the week orchard below); unknown values fall back to heatmap with a note in the block
+2. `range` — `90d` (default), `12w`, or a bare day count; capped at 730 days; ignored when `view: orchard` or `view: week`
 
 What the heatmap counts: your own **completed** focus sessions — abandoned sessions, 🍏 break rows and rows copied from peers are excluded. Each filled cell's shade steps up once per session-length of focus minutes under your current focus duration, capped at four steps. Hover a cell for its date, session count and minutes; click a filled cell to open that day's log file (when the current rotation layout has no file for that day, the file the records actually live in is opened instead). The block refreshes itself when a session completes, when log files change on disk, and when the day rolls over.
 
@@ -144,6 +144,24 @@ year: 2026
 5. Hover an apple or a fallen fruit for its date(s) and count; click to open that day's log. A fruit that appears while the note is open fades in; existing fruit never replays
 
 Counting matches the heatmap: only your own completed focus sessions become apples and only your own abandoned focus sessions become fallen fruit — rows copied from peers never enter your orchard.
+
+## Orchard week view
+
+The same block can also render the current week as a small orchard — seven day-trees in a row, sharing one ground and sun:
+
+````markdown
+```apple-stats
+view: week
+```
+````
+
+1. Always the **current calendar week**, Monday–Sunday — there is no `week` parameter; `range` and `year` are ignored, each with a warning line in the block
+2. Each tree is one day: your own **completed** focus sessions that day hang as apples, your own **abandoned** sessions lie on the grass as fallen fruit. Past 12 apples (or 4 fallen fruit) in a day the tree aggregates: each fruit stands for ×k sessions (k is stated on hover), while hover and the summary always show the true totals
+3. All seven trees are the same age, grown from your **all-time** completed sessions (the same four stages as the year tree) — rest days grow full trees without fruit, and fallen fruit never punishes
+4. Today's tree is highlighted; future days are faded placeholders. Hover a past or today tree for its date, session count and minutes; click it to open that day's log
+5. The summary shows the week's date range and the true totals; a week with no sessions still renders the trees, with a `No focus sessions this week` note
+
+Counting matches the heatmap and the year tree: only your own completed focus sessions become apples and only your own abandoned focus sessions become fallen fruit — rows copied from peers never enter your orchard. Unlike the panel's twig (a transient cycle indicator), the week orchard reads the permanent log, so every settled session stays on its day-tree.
 
 ## Attention badges
 
@@ -179,6 +197,7 @@ Both badges appear in reading view and live preview, and recompute when a sessio
 | Appearance | Show attention badges | on |
 | Appearance | Show apple counts on task lines | on |
 | Appearance | Task apple style | multiplier |
+| Appearance | Cycle display | Dots (default) — or Storybook twig (picture-book cycle row) |
 | Author | Author name | empty (field omitted when empty) |
 | Presence | Enable presence | **off** — master switch; OFF = zero network requests |
 | Presence | Relay URL / Room token | empty — your self-hosted relay ([relay/README.md](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/relay/README.md)) |
@@ -188,6 +207,8 @@ Both badges appear in reading view and live preview, and recompute when a sessio
 | Presence | Room members | per-peer opt-ins (labeled `share my title` / `share my records` / `copy their records`): share title, share settled records, copy their settled records; ✕ on a row resets that person (drops the contact registration and turns every opt-in off); Copy/Paste pairing string; Test connection |
 
 Duration changes apply to subsequent phases — a running session keeps its schedule.
+
+**Cycle display** (Settings → Appearance & author) picks how the panel draws the current cycle. **Dots (default)** keeps the existing apple row pixel-for-pixel; **Storybook twig** draws the same progress as a picture-book twig: empty slots are buds, completed sessions hang apples, the running slot pulses, and abandoned sessions drop fallen fruit onto the ground below the twig (up to 6 drawn, then a `+N` marker — hover shows the real total). Fallen fruit never punishes; the twig keeps growing. The twig is engine-driven and transient, exactly like the dots: counts reset after the long break, and restarting Obsidian during the idle window after abandoning resets the cycle counters — the permanent record lives in the log and the [week orchard](#orchard-week-view).
 
 ## Presence (opt-in)
 
