@@ -9,22 +9,13 @@ import {
 	requestSystemNotificationPermission,
 } from './sound/sound'
 import { GAP_MAX_SEC, GAP_MIN_SEC, REPEAT_MAX, REPEAT_MIN, clampGap, clampRepeat } from './sound/schedule'
+import { durationSliderSpec, type DurationSliderSpec } from './timer/duration'
 
 export { AUDIO_EXTENSIONS, listAudioFiles }
 
-export interface DurationSliderSpec {
-	min: number
-	max: number
-	step: number
-}
-
-/** slider range for a duration control, in the active unit (minutes or seconds) */
-export function durationSliderSpec(secondsMode: boolean, which: 'focus' | 'break'): DurationSliderSpec {
-	if (secondsMode) {
-		return which === 'focus' ? { min: 5, max: 600, step: 5 } : { min: 1, max: 300, step: 1 }
-	}
-	return which === 'focus' ? { min: 1, max: 60, step: 1 } : { min: 1, max: 30, step: 1 }
-}
+// slider spec moved to the pure duration module (design 2026-12-14) — re-exported
+// so existing import paths (settingsTab, tests) keep working
+export { durationSliderSpec, type DurationSliderSpec }
 
 /** slider value (in the active unit) → stored minutes (fractional in seconds mode) */
 export function sliderToMinutes(secondsMode: boolean, value: number): number {
