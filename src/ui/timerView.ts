@@ -3,6 +3,7 @@ import { formatClock } from '../format/time'
 import type { PresencePanelState } from '../presence/peerStore'
 import type { Settings } from '../settings'
 import type { SoundPlayer } from '../sound/sound'
+import { clampDurationMs, durationStepMs, parseDurationInput, wheelSteps } from '../timer/duration'
 import type { TimerEngine } from '../timer/engine'
 import type { Anchor, Phase, TimerSnapshot } from '../types'
 import type { TwigPrev } from './twigBlock'
@@ -11,8 +12,6 @@ import type { TwigRenderState } from './viewHelpers'
 import { appleRow, interruptButtonLabel, msToNextSecondBoundary, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
 
 export const VIEW_TYPE = 'apple-timer-view'
-
-const MINUTE_MS = 60_000
 
 const PHASE_LABEL: Record<Phase, string> = {
 	idle: 'Ready',
@@ -73,6 +72,10 @@ export class TimerView extends ItemView {
 	private clockTickId: number | null = null
 	/** anchor picked while idle — consumed by the next Start */
 	private pendingAnchor: Anchor | null = null
+	/** open inline clock editor (waiting windows only); null = clock is plain text */
+	private clockInputEl: HTMLInputElement | null = null
+	/** wheel delta accumulator — trackpad floods small deltas, notch fires past threshold */
+	private wheelAcc = 0
 	/** twig animation diff baseline; null = first twig frame (no animation), reset when switching back to dots */
 	private lastTwigState: TwigPrev | null = null
 	/** last BUILT twig render state (full row + interval); equal state skips the DOM rebuild so in-flight animations survive same-tick re-renders (fix D1) */
@@ -178,6 +181,10 @@ export class TimerView extends ItemView {
 		this.centerEl = ringWrap.createDiv({ cls: 'at-ring-center' })
 		this.clockEl = this.centerEl.createDiv({ cls: 'at-clock' })
 		this.phaseEl = this.centerEl.createDiv({ cls: 'at-phase' })
+		// one-shot duration edit: click opens the inline editor, wheel notches adjust
+		// directly (design 2026-12-14). Wheel needs passive:false to preventDefault.
+		this.clockEl.addEventListener('click', () => this.openClockEditor())
+		this.registerDomEvent(this.centerEl, 'wheel', (e) => this.onClockWheel(e), { passive: false })
 
 		// 3. anchor row (display + jump on text click, task picker button)
 		const anchorRow = this.rootEl.createDiv({ cls: 'at-anchor-row' })
@@ -205,19 +212,6 @@ export class TimerView extends ItemView {
 	}
 
 	// ---- render ----
-
-	private phaseTotalMs(snap: TimerSnapshot, settings: Settings): number {
-		switch (snap.phase) {
-			case 'focus':
-				return settings.focusMinutes * MINUTE_MS
-			case 'shortBreak':
-				return settings.shortBreakMinutes * MINUTE_MS
-			case 'longBreak':
-				return settings.longBreakMinutes * MINUTE_MS
-			case 'idle':
-				return settings.focusMinutes * MINUTE_MS
-		}
-	}
 
 	private remainingMs(snap: TimerSnapshot, totalMs: number): number {
 		if (snap.running && snap.endsAtMs !== null) {
@@ -247,11 +241,19 @@ export class TimerView extends ItemView {
 		const snap = this.ctx.engine.getSnapshot()
 		const settings = this.ctx.getSettings()
 
-		// ring + clock + phase label
-		const total = this.phaseTotalMs(snap, settings)
+		// the editor only lives in waiting windows; a phase change underneath it
+		// (auto-start, another window) closes it without committing
+		const editable = this.ctx.engine.isDurationEditable()
+		if (this.clockInputEl !== null && !editable) this.closeClockEditor()
+		if (!editable) this.wheelAcc = 0
+
+		// ring + clock + phase label — the planned total is override-aware, so an
+		// edited waiting phase still shows a full ring
+		const total = this.ctx.engine.plannedTotalMs()
 		const remaining = this.remainingMs(snap, total)
 		this.progressEl.setAttribute('stroke-dashoffset', String(ringDashOffset(remaining, total)))
-		this.clockEl.setText(formatClock(remaining))
+		if (this.clockInputEl === null) this.clockEl.setText(formatClock(remaining))
+		this.clockEl.toggleClass('at-clock-editable', editable)
 		this.phaseEl.setText(PHASE_LABEL[snap.phase])
 
 		this.rootEl.removeClass('at-phase-idle', 'at-phase-focus', 'at-phase-break')
@@ -386,7 +388,7 @@ export class TimerView extends ItemView {
 		// break phases
 		if (snap.running) {
 			add('Pause', 'at-primary', () => this.ctx.engine.pause())
-		} else if (snap.remainingMs !== null && this.isBreakPending(snap)) {
+		} else if (snap.remainingMs !== null && this.ctx.engine.isDurationEditable()) {
 			add('Start break', 'at-primary', () => {
 				this.ctx.sound.unlock()
 				this.ctx.engine.start()
@@ -398,13 +400,6 @@ export class TimerView extends ItemView {
 			})
 		}
 		add('Skip break', '', () => this.ctx.engine.skipBreak())
-	}
-
-	/** a waiting break sits at its full configured duration and was never started */
-	private isBreakPending(snap: TimerSnapshot): boolean {
-		const settings = this.ctx.getSettings()
-		const full = (snap.phase === 'longBreak' ? settings.longBreakMinutes : settings.shortBreakMinutes) * MINUTE_MS
-		return snap.remainingMs === full
 	}
 
 	private renderApples(snap: TimerSnapshot, settings: Settings): void {
@@ -436,6 +431,81 @@ export class TimerView extends ItemView {
 	}
 
 	// ---- interactions ----
+
+	/** which duration the waiting window edits: idle → next focus, break → this break */
+	private editWhich(): 'focus' | 'break' {
+		return this.ctx.engine.getSnapshot().phase === 'idle' ? 'focus' : 'break'
+	}
+
+	/** click on the clock in a waiting window → inline MM:SS editor (design 2026-12-14 §4) */
+	private openClockEditor(): void {
+		if (this.clockInputEl !== null || !this.ctx.engine.isDurationEditable()) return
+		const input = this.centerEl.createEl('input', { cls: 'at-clock-input' })
+		input.type = 'text'
+		input.value = this.clockEl.getText()
+		input.setAttribute('aria-label', 'Edit duration for this session only')
+		this.clockInputEl = input
+		this.clockEl.style.display = 'none'
+		input.addEventListener('keydown', (e) => {
+			if (e.key === 'Enter') {
+				e.preventDefault()
+				this.commitClockEditor()
+			} else if (e.key === 'Escape') {
+				e.preventDefault()
+				this.closeClockEditor() // cancel: no commit
+			}
+		})
+		// blur commits — but only while the editor is still the live one; Esc nulls
+		// clockInputEl BEFORE removal, so the blur removal may fire is a no-op (RF5)
+		input.addEventListener('blur', () => this.commitClockEditor())
+		input.focus()
+		input.select()
+	}
+
+	/** parse + clamp + hand to the engine, then close; invalid input just closes */
+	private commitClockEditor(): void {
+		const input = this.clockInputEl
+		if (input === null) return
+		const ms = parseDurationInput(input.value)
+		if (ms === null) {
+			this.closeClockEditor()
+			return
+		}
+		const which = this.editWhich()
+		const clamped = clampDurationMs(ms, which, this.ctx.getSettings().secondsMode)
+		this.closeClockEditor()
+		this.ctx.engine.editPendingDuration(clamped)
+	}
+
+	/** tear down the editor without committing; nulls the field first so a trailing blur is inert */
+	private closeClockEditor(): void {
+		const input = this.clockInputEl
+		if (input === null) return
+		this.clockInputEl = null
+		input.remove()
+		this.clockEl.style.display = ''
+		this.render()
+	}
+
+	/** wheel over the ring center in a waiting window → notch the duration directly */
+	private onClockWheel(e: WheelEvent): void {
+		if (this.clockInputEl !== null || !this.ctx.engine.isDurationEditable()) return
+		e.preventDefault()
+		// normalize line/page delta modes to pixels so the threshold means one gesture
+		const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY
+		const { acc, steps } = wheelSteps(this.wheelAcc, dy)
+		this.wheelAcc = acc
+		if (steps === 0) return
+		const which = this.editWhich()
+		const secondsMode = this.ctx.getSettings().secondsMode
+		// scroll up (deltaY<0 → steps<0) lengthens; clamp keeps it inside slider bounds
+		const next = clampDurationMs(
+			this.ctx.engine.plannedTotalMs() - steps * durationStepMs(which, secondsMode),
+			which,
+			secondsMode
+		)
+		this.ctx.engine.editPendingDuration(next)
+	}
 
 	private jumpToAnchor(): void {
 		const anchor = this.displayAnchor()

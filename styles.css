@@ -77,6 +77,37 @@ body.theme-dark .at-root {
 	font-variant-numeric: tabular-nums;
 }
 
+/* waiting-window clock: click to edit, wheel to notch (design 2026-12-14) */
+.at-clock-editable {
+	cursor: pointer;
+}
+
+.at-clock-editable:hover {
+	color: var(--text-accent);
+}
+
+/* inline editor matches the clock's metrics so the ring center never jumps */
+.at-clock-input {
+	width: 5.5ch;
+	padding: 0;
+	border: none;
+	border-bottom: 2px solid var(--text-accent);
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	text-align: center;
+	font-size: 2rem;
+	font-weight: 600;
+	line-height: 1.1;
+	color: var(--text-normal);
+	font-variant-numeric: tabular-nums;
+}
+
+.at-clock-input:focus {
+	outline: none;
+	box-shadow: none;
+}
+
 .at-phase {
 	font-size: 0.72rem;
 	letter-spacing: 0.08em;
