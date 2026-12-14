@@ -1,4 +1,4 @@
-import { App, ItemView, TFile, WorkspaceLeaf } from 'obsidian'
+import { App, ItemView, Platform, TFile, WorkspaceLeaf } from 'obsidian'
 import { formatClock } from '../format/time'
 import type { PresencePanelState } from '../presence/peerStore'
 import type { Settings } from '../settings'
@@ -72,8 +72,8 @@ export class TimerView extends ItemView {
 	private clockTickId: number | null = null
 	/** anchor picked while idle — consumed by the next Start */
 	private pendingAnchor: Anchor | null = null
-	/** open inline clock editor (waiting windows only); null = clock is plain text */
-	private clockInputEl: HTMLInputElement | null = null
+	/** true while the big clock digits are being edited in place (contenteditable) */
+	private clockEditing = false
 	/** wheel delta accumulator — trackpad floods small deltas, notch fires past threshold */
 	private wheelAcc = 0
 	/** twig animation diff baseline; null = first twig frame (no animation), reset when switching back to dots */
@@ -159,7 +159,7 @@ export class TimerView extends ItemView {
 		// a rebuild can land on a live instance (popout / leaf reuse): a dangling
 		// editor field would blank the clock and wedge click/wheel — reset alongside
 		// the twig caches (same rationale as 6c592bb)
-		this.clockInputEl = null
+		this.clockEditing = false
 		this.wheelAcc = 0
 		container.addClass('at-panel')
 		this.rootEl = container.createDiv({ cls: 'at-root' })
@@ -186,9 +186,12 @@ export class TimerView extends ItemView {
 		this.centerEl = ringWrap.createDiv({ cls: 'at-ring-center' })
 		this.clockEl = this.centerEl.createDiv({ cls: 'at-clock' })
 		this.phaseEl = this.centerEl.createDiv({ cls: 'at-phase' })
-		// one-shot duration edit: click opens the inline editor, wheel notches adjust
-		// directly (design 2026-12-14). Wheel needs passive:false to preventDefault.
+		// one-shot duration edit: click edits the big digits IN PLACE (contenteditable),
+		// wheel notches adjust directly (design 2026-12-14, user feedback 2026-12-14).
+		// Wheel needs passive:false to preventDefault.
 		this.clockEl.addEventListener('click', () => this.openClockEditor())
+		this.clockEl.addEventListener('keydown', (e) => this.onClockKeydown(e))
+		this.clockEl.addEventListener('blur', () => this.commitClockEditor())
 		this.registerDomEvent(this.centerEl, 'wheel', (e) => this.onClockWheel(e), { passive: false })
 
 		// 3. anchor row (display + jump on text click, task picker button)
@@ -249,7 +252,7 @@ export class TimerView extends ItemView {
 		// the editor only lives in waiting windows; a phase change underneath it
 		// (auto-start, another window) closes it without committing
 		const editable = this.ctx.engine.isDurationEditable()
-		if (this.clockInputEl !== null && !editable) this.closeClockEditor()
+		if (this.clockEditing && !editable) this.cancelClockEdit()
 		if (!editable) this.wheelAcc = 0
 
 		// ring + clock + phase label — the planned total is override-aware, so an
@@ -257,8 +260,8 @@ export class TimerView extends ItemView {
 		const total = this.ctx.engine.plannedTotalMs()
 		const remaining = this.remainingMs(snap, total)
 		this.progressEl.setAttribute('stroke-dashoffset', String(ringDashOffset(remaining, total)))
-		if (this.clockInputEl === null) this.clockEl.setText(formatClock(remaining))
-		this.clockEl.toggleClass('at-clock-editable', editable)
+		if (!this.clockEditing) this.clockEl.setText(formatClock(remaining))
+		this.clockEl.toggleClass('at-clock-editable', editable && !this.clockEditing)
 		this.phaseEl.setText(PHASE_LABEL[snap.phase])
 
 		this.rootEl.removeClass('at-phase-idle', 'at-phase-focus', 'at-phase-break')
@@ -442,59 +445,67 @@ export class TimerView extends ItemView {
 		return this.ctx.engine.getSnapshot().phase === 'idle' ? 'focus' : 'break'
 	}
 
-	/** click on the clock in a waiting window → inline MM:SS editor (design 2026-12-14 §4) */
+	/** click on the clock in a waiting window → edit the big digits IN PLACE via
+	 *  contenteditable: same metrics and same position, no separate narrow box
+	 *  (user feedback 2026-12-14: the old appended input sat below and truncated) */
 	private openClockEditor(): void {
-		if (this.clockInputEl !== null || !this.ctx.engine.isDurationEditable()) return
-		const input = this.centerEl.createEl('input', { cls: 'at-clock-input' })
-		input.type = 'text'
-		input.value = this.clockEl.getText()
-		input.setAttribute('aria-label', 'Edit duration for this session only')
-		this.clockInputEl = input
-		this.clockEl.addClass('at-hidden')
-		input.addEventListener('keydown', (e) => {
-			if (e.key === 'Enter') {
-				e.preventDefault()
-				this.commitClockEditor()
-			} else if (e.key === 'Escape') {
-				e.preventDefault()
-				this.closeClockEditor() // cancel: no commit
-			}
-		})
-		// blur commits — but only while the editor is still the live one; Esc nulls
-		// clockInputEl BEFORE removal, so the blur removal may fire is a no-op (RF5)
-		input.addEventListener('blur', () => this.commitClockEditor())
-		input.focus()
-		input.select()
+		if (this.clockEditing || !this.ctx.engine.isDurationEditable()) return
+		this.clockEditing = true
+		this.clockEl.contentEditable = 'plaintext-only'
+		this.clockEl.addClass('at-clock-editing')
+		this.clockEl.focus()
+		// select all so the first keystroke replaces the whole MM:SS
+		const doc = this.clockEl.ownerDocument
+		const sel = doc.defaultView?.getSelection()
+		if (sel) {
+			const range = doc.createRange()
+			range.selectNodeContents(this.clockEl)
+			sel.removeAllRanges()
+			sel.addRange(range)
+		}
 	}
 
-	/** parse + clamp + hand to the engine, then close; invalid input just closes */
+	private onClockKeydown(e: KeyboardEvent): void {
+		if (!this.clockEditing) return
+		if (e.key === 'Enter') {
+			e.preventDefault()
+			this.commitClockEditor()
+		} else if (e.key === 'Escape') {
+			e.preventDefault()
+			this.cancelClockEdit()
+		}
+	}
+
+	/** parse + clamp + hand to the engine; invalid input just restores the clock */
 	private commitClockEditor(): void {
-		const input = this.clockInputEl
-		if (input === null) return
-		const ms = parseDurationInput(input.value)
+		if (!this.clockEditing) return
+		const ms = parseDurationInput(this.clockEl.getText())
+		this.endClockEdit()
 		if (ms === null) {
-			this.closeClockEditor()
+			this.render()
 			return
 		}
 		const which = this.editWhich()
-		const clamped = clampDurationMs(ms, which, this.ctx.getSettings().secondsMode)
-		this.closeClockEditor()
-		this.ctx.engine.editPendingDuration(clamped)
+		this.ctx.engine.editPendingDuration(clampDurationMs(ms, which, this.ctx.getSettings().secondsMode))
 	}
 
-	/** tear down the editor without committing; nulls the field first so a trailing blur is inert */
-	private closeClockEditor(): void {
-		const input = this.clockInputEl
-		if (input === null) return
-		this.clockInputEl = null
-		input.remove()
-		this.clockEl.removeClass('at-hidden')
+	/** Esc or a phase change underneath: restore the clock, engine untouched */
+	private cancelClockEdit(): void {
+		if (!this.clockEditing) return
+		this.endClockEdit()
 		this.render()
+	}
+
+	/** teardown only; clears the flag FIRST so a trailing blur is inert (RF5) */
+	private endClockEdit(): void {
+		this.clockEditing = false
+		this.clockEl.contentEditable = 'false'
+		this.clockEl.removeClass('at-clock-editing')
 	}
 
 	/** wheel over the ring center in a waiting window → notch the duration directly */
 	private onClockWheel(e: WheelEvent): void {
-		if (this.clockInputEl !== null || !this.ctx.engine.isDurationEditable()) return
+		if (this.clockEditing || !this.ctx.engine.isDurationEditable()) return
 		e.preventDefault()
 		// normalize line/page delta modes to pixels so the threshold means one gesture
 		const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY
@@ -503,9 +514,13 @@ export class TimerView extends ItemView {
 		if (steps === 0) return
 		const which = this.editWhich()
 		const secondsMode = this.ctx.getSettings().secondsMode
-		// scroll up (deltaY<0 → steps<0) lengthens; clamp keeps it inside slider bounds
+		// Platform-aware so PHYSICAL scroll-up lengthens on both defaults (user
+		// feedback 2026-12-14): Mac natural scrolling reports physical-up as
+		// deltaY>0 (steps>0), Windows traditional reports it as deltaY<0 (steps<0).
+		// Users who invert their OS scrolling setting will feel the opposite.
+		const dir = Platform.isMacOS ? 1 : -1
 		const next = clampDurationMs(
-			this.ctx.engine.plannedTotalMs() - steps * durationStepMs(which, secondsMode),
+			this.ctx.engine.plannedTotalMs() + dir * steps * durationStepMs(which, secondsMode),
 			which,
 			secondsMode
 		)

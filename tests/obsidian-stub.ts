@@ -129,6 +129,9 @@ export const Platform = {
 	isMobile: false,
 	isIosApp: false,
 	isAndroidApp: false,
+	isMacOS: false,
+	isWin: true,
+	isLinux: false,
 }
 
 /** presence HTTP adapter wraps this; tests that need behavior inject their own fake */

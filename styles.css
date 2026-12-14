@@ -86,26 +86,13 @@ body.theme-dark .at-root {
 	color: var(--text-accent);
 }
 
-/* inline editor matches the clock's metrics so the ring center never jumps */
-.at-clock-input {
-	width: 5.5ch;
-	padding: 0;
-	border: none;
-	border-bottom: 2px solid var(--text-accent);
-	border-radius: 0;
-	background: transparent;
-	box-shadow: none;
-	text-align: center;
-	font-size: 2rem;
-	font-weight: 600;
-	line-height: 1.1;
-	color: var(--text-normal);
-	font-variant-numeric: tabular-nums;
-}
-
-.at-clock-input:focus {
+/* in-place edit on the big digits: same .at-clock metrics, so nothing jumps or
+   truncates; underline via box-shadow (no layout height change) */
+.at-clock-editing {
+	cursor: text;
 	outline: none;
-	box-shadow: none;
+	caret-color: var(--text-accent);
+	box-shadow: 0 2px 0 0 var(--text-accent);
 }
 
 .at-phase {
