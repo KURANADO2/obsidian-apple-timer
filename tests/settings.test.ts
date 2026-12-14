@@ -31,6 +31,17 @@ describe('seconds testing mode', () => {
 	})
 })
 
+describe('panelCycleStyle (storybook twig panel option, design 2026-12-14 §5.1)', () => {
+	test('defaults to dots', () => {
+		expect(DEFAULT_SETTINGS.panelCycleStyle).toBe('dots')
+	})
+
+	test('resetToDefaults restores dots', () => {
+		const current: Settings = { ...DEFAULT_SETTINGS, panelCycleStyle: 'twig' }
+		expect(resetToDefaults(current).panelCycleStyle).toBe('dots')
+	})
+})
+
 describe('resetToDefaults', () => {
 	const customized = (): Settings => ({
 		...DEFAULT_SETTINGS,

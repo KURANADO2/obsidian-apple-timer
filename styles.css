@@ -568,7 +568,11 @@ body.at-badges-on .inline-title::after {
 
 /* ---- orchard year view (apple-stats view: orchard, design 2026-12-13) ---- */
 
-.at-orchard {
+/* shared orchard palette: year tree, week orchard and panel twig all draw
+   from the same variables (design 2026-12-14 §7.2) */
+.at-orchard,
+.at-week,
+.at-twig {
 	--at-orchard-can: #3f8f3f;
 	--at-orchard-hi: #57a84e;
 	--at-orchard-lo: #2f7030;
@@ -582,11 +586,16 @@ body.at-badges-on .inline-title::after {
 	--at-orchard-apple-3: #e05038;
 	--at-orchard-hl: #ffd9c9;
 	--at-orchard-leaf: #2f7030;
+}
+
+.at-orchard {
 	max-width: 420px;
 	margin: 0 auto;
 }
 
-body.theme-dark .at-orchard {
+body.theme-dark .at-orchard,
+body.theme-dark .at-week,
+body.theme-dark .at-twig {
 	--at-orchard-can: #357a35;
 	--at-orchard-hi: #4a9445;
 	--at-orchard-lo: #265c28;
@@ -635,4 +644,53 @@ body.theme-dark .at-orchard {
 
 @media (prefers-reduced-motion: reduce) {
 	.at-orchard-pop { animation: none; }
+}
+
+/* ---- panel storybook twig (apple-timer panel cycle display, design 2026-12-14 §5) ---- */
+
+.at-twig {
+	width: 100%;
+}
+
+.at-twig-svg {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+
+/* "+N" overflow label at the ground's right end (displayed + extra = total) */
+.at-twig-extra {
+	fill: var(--text-muted);
+	font-size: 11px;
+	font-weight: 600;
+}
+
+/* new-fruit pop-in; only the newly filled slot gets this class (design §5.4.4) */
+@keyframes at-twig-pop {
+	0% { opacity: 0; transform: scale(0); }
+	65% { opacity: 1; transform: scale(1.18); }
+	100% { opacity: 1; transform: scale(1); }
+}
+
+.at-twig-pop {
+	animation: at-twig-pop 0.55s cubic-bezier(0.34, 1.4, 0.44, 1) both;
+	transform-box: fill-box;
+	transform-origin: center;
+}
+
+/* running focus: the bud (or apple) at the active slot breathes */
+@keyframes at-twig-pulse {
+	0%, 100% { transform: scale(1); opacity: 1; }
+	50% { transform: scale(1.12); opacity: 0.65; }
+}
+
+.at-twig-pulsing {
+	animation: at-twig-pulse 1.2s ease-in-out infinite;
+	transform-box: fill-box;
+	transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.at-twig-pop,
+	.at-twig-pulsing { animation: none; }
 }

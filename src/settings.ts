@@ -38,6 +38,9 @@ export function minutesToSlider(secondsMode: boolean, minutes: number): number {
 
 export type Rotation = 'none' | 'daily' | 'monthly' | 'yearly'
 
+/** panel cycle progress display: classic dots or the storybook twig (design 2026-12-14 §5.1) */
+export type PanelCycleStyle = 'dots' | 'twig'
+
 export interface Settings {
 	// Timers
 	focusMinutes: number
@@ -74,6 +77,8 @@ export interface Settings {
 	showTaskApples: boolean
 	/** multiplier = 🍎×3, repeat = one apple per session (polish 2026-12-13) */
 	taskAppleStyle: TaskAppleStyle
+	/** panel cycle progress: dots (default) or storybook twig (design 2026-12-14) */
+	panelCycleStyle: PanelCycleStyle
 	author: string
 	// Presence (design §10) — all network activity is gated by enablePresence
 	enablePresence: boolean
@@ -117,6 +122,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	showAttentionBadges: true,
 	showTaskApples: true,
 	taskAppleStyle: 'multiplier',
+	panelCycleStyle: 'dots',
 	author: '',
 	enablePresence: false,
 	relayUrl: '',
@@ -493,6 +499,20 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 					.setValue(this.s.taskAppleStyle)
 					.onChange(async (value) => {
 						this.s.taskAppleStyle = value as TaskAppleStyle
+						await this.save()
+					})
+			)
+
+		new Setting(containerEl)
+			.setName('Cycle display')
+			.setDesc("How the current cycle's progress is drawn")
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption('dots', 'Dots (default)')
+					.addOption('twig', 'Storybook twig')
+					.setValue(this.s.panelCycleStyle)
+					.onChange(async (value) => {
+						this.s.panelCycleStyle = value as PanelCycleStyle
 						await this.save()
 					})
 			)

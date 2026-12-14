@@ -5,7 +5,9 @@ import type { Settings } from '../settings'
 import type { SoundPlayer } from '../sound/sound'
 import type { TimerEngine } from '../timer/engine'
 import type { Anchor, Phase, TimerSnapshot } from '../types'
-import { appleRow, interruptButtonLabel, msToNextSecondBoundary, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset } from './viewHelpers'
+import type { TwigPrev } from './twigBlock'
+import { renderTwigDom } from './twigBlock'
+import { appleRow, interruptButtonLabel, msToNextSecondBoundary, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset, twigLayout, twigRow } from './viewHelpers'
 
 export const VIEW_TYPE = 'apple-timer-view'
 
@@ -70,6 +72,8 @@ export class TimerView extends ItemView {
 	private clockTickId: number | null = null
 	/** anchor picked while idle — consumed by the next Start */
 	private pendingAnchor: Anchor | null = null
+	/** twig animation diff baseline; null = first twig frame (no animation), reset when switching back to dots */
+	private lastTwigState: TwigPrev | null = null
 
 	constructor(leaf: WorkspaceLeaf, ctx: TimerViewCtx) {
 		super(leaf)
@@ -396,6 +400,14 @@ export class TimerView extends ItemView {
 
 	private renderApples(snap: TimerSnapshot, settings: Settings): void {
 		this.applesEl.empty()
+		if (settings.panelCycleStyle === 'twig') {
+			const state = twigRow(settings.longBreakInterval, snap.cycleIndex, snap.cycleFallen, snap.phase === 'focus' && snap.running)
+			const layout = twigLayout(settings.longBreakInterval)
+			this.lastTwigState = renderTwigDom(this.applesEl, state, layout, this.lastTwigState)
+			return
+		}
+		// dots: pixel-identical legacy path; switching back resets the twig baseline
+		this.lastTwigState = null
 		const state = appleRow(settings.longBreakInterval, snap.cycleIndex, snap.phase === 'focus' && snap.running)
 		for (let i = 0; i < settings.longBreakInterval; i++) {
 			const apple = this.applesEl.createDiv({ cls: 'at-apple' })
