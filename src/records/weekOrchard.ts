@@ -15,6 +15,8 @@ import type { IndexedRecord } from './index'
 import {
 	ORCHARD_CX,
 	ORCHARD_CY,
+	ORCHARD_RX,
+	ORCHARD_RY,
 	STAGE_SCALE,
 	byTime,
 	chunk,
@@ -35,8 +37,6 @@ export const WEEK_FALLEN_CAP = 4
 export const WEEK_SLOT_W = 60
 export const WEEK_CX = 30
 export const WEEK_CY = 52
-export const WEEK_RX = 24
-export const WEEK_RY = 22
 export const WEEK_GROUND_Y = 108
 /** mature year-tree coordinates → slot-local at stage 2 (STAGE_SCALE 1.0) */
 const COMPACT_FACTOR = 0.25
@@ -117,6 +117,9 @@ export function placeWeekApples(
 }
 
 function weekCanopyPool(blobs: readonly Blob[], seed: number, s: number): { pts: [number, number][]; kFactor: number } {
+	// every geometric constant here is in MATURE year-tree units and is scaled by
+	// s exactly once (box ±ORCHARD_RX/RY, ladder spacings, margins 14/6, spiral
+	// inset 12) — the same ~86% box-to-canopy coverage as the year tree
 	// year-tree ladder (squared spacings in mature coordinates), scaled into the slot
 	const ladder: [spacing: number, kFactor: number][] = [[169, 1], [100, 0.9], [64, 0.8], [36, 0.7], [16, 0.6], [0, 0.5]]
 	for (const [spacing, kFactor] of ladder) {
@@ -126,8 +129,8 @@ function weekCanopyPool(blobs: readonly Blob[], seed: number, s: number): { pts:
 		let tries = 0
 		while (pts.length < WEEK_DAY_CAP && tries < 20000) {
 			tries++
-			const x = WEEK_CX + (rnd() - 0.5) * 2 * WEEK_RX * s
-			const y = WEEK_CY + (rnd() - 0.5) * 2 * WEEK_RY * s
+			const x = WEEK_CX + (rnd() - 0.5) * 2 * ORCHARD_RX * s
+			const y = WEEK_CY + (rnd() - 0.5) * 2 * ORCHARD_RY * s
 			if (!insideCanopy(blobs, x, y, WEEK_CANOPY_MARGIN * s)) continue
 			let ok = true
 			for (const [px, py] of pts) {
@@ -145,8 +148,8 @@ function weekCanopyPool(blobs: readonly Blob[], seed: number, s: number): { pts:
 	for (let i = 0; i < WEEK_DAY_CAP; i++) {
 		const r = Math.sqrt((i + 0.5) / WEEK_DAY_CAP)
 		const a = i * ga
-		let x = WEEK_CX + Math.cos(a) * r * (WEEK_RX - 12) * s
-		let y = WEEK_CY + Math.sin(a) * r * (WEEK_RY - 12) * s
+		let x = WEEK_CX + Math.cos(a) * r * (ORCHARD_RX - 12) * s
+		let y = WEEK_CY + Math.sin(a) * r * (ORCHARD_RY - 12) * s
 		let guard = 0
 		while (!insideCanopy(blobs, x, y, 6 * s) && guard < 24) {
 			x = WEEK_CX + (x - WEEK_CX) * 0.9
@@ -227,7 +230,7 @@ export function buildWeekOrchardModel(
 				const first = bucket[0]
 				const last = bucket[bucket.length - 1]
 				const [x, y] = pts[j]
-				const depth = (y - (WEEK_CY - WEEK_RY * scale)) / (2 * WEEK_RY * scale)
+				const depth = (y - (WEEK_CY - ORCHARD_RY * scale)) / (2 * ORCHARD_RY * scale)
 				const h = hash(bucketKey(bucket))
 				apples.push({
 					key: bucketKey(bucket),

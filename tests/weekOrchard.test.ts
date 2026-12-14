@@ -342,6 +342,23 @@ describe('compact canopy: never outside, for every stage at a full 12-apple day'
 			expect(a).toEqual(b)
 		}
 	})
+	test('apples spread across the canopy, not clustered in the center (sampling-box unit regression)', () => {
+		for (const [stage, oldN] of [[0, 0], [1, 8], [2, 68], [3, 188]] as const) {
+			const m = buildWeekOrchardModel([...dayRows(2026, 11, 14, 12), ...oldRows(oldN)], { author: '' }, NOW_WED)
+			expect(m.stage).toBe(stage)
+			const { blobs } = weekCanopy(stage)
+			const minX = Math.min(...blobs.map(([cx, , rx]) => cx - rx))
+			const maxX = Math.max(...blobs.map(([cx, , rx]) => cx + rx))
+			const minY = Math.min(...blobs.map(([, cy, , ry]) => cy - ry))
+			const maxY = Math.max(...blobs.map(([, cy, , ry]) => cy + ry))
+			const xs = m.days[0].apples.map((a) => a.x)
+			const ys = m.days[0].apples.map((a) => a.y)
+			// 12 rejection-sampled points must cover a healthy share of the canopy span,
+			// mirroring the year tree's ~86% sampling-box coverage — not a central clump
+			expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThanOrEqual(0.4 * (maxX - minX))
+			expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThanOrEqual(0.4 * (maxY - minY))
+		}
+	})
 })
 
 describe('depth perspective (year-tree formulas, size never encodes data)', () => {
