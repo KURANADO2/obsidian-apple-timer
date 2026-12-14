@@ -1,7 +1,8 @@
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { handleRestart, shouldNotifySystem } from '../src/main'
 import { DEFAULT_SETTINGS, Settings } from '../src/settings'
-import type { RestartResolution, SessionRecord } from '../src/types'
+import { TimerEngine } from '../src/timer/engine'
+import type { RestartResolution, SessionRecord, TimerConfig, TimerEvent, TimerSnapshot } from '../src/types'
 
 function settings(over: Partial<Settings> = {}): Settings {
 	return { ...DEFAULT_SETTINGS, ...over }
@@ -88,5 +89,98 @@ describe('shouldNotifySystem', () => {
 	test('other events never notify', () => {
 		expect(shouldNotifySystem('focus-started', settings({ systemNotification: true }))).toBe(false)
 		expect(shouldNotifySystem('paused', settings({ systemNotification: true }))).toBe(false)
+	})
+})
+
+// ---- duration override survival across restart (design 2026-12-14 §5.3) ----
+// restore() builds its engine with the real Date.now, so these drive vi fake timers.
+const MIN = 60_000
+const T0 = 1_700_000_000_000
+
+function cfg(over: Partial<TimerConfig> = {}): TimerConfig {
+	return {
+		focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15,
+		longBreakInterval: 4, autoStartBreak: false, autoStartFocus: false, author: '',
+		...over,
+	}
+}
+
+function baseSnap(over: Partial<TimerSnapshot> = {}): TimerSnapshot {
+	return {
+		phase: 'idle', running: false, endsAtMs: null, remainingMs: null,
+		startedAtMs: null, cycleIndex: 0, cycleFallen: 0, title: '', anchor: null,
+		interruptions: 0, ...over,
+	}
+}
+
+describe('duration override survives restart', () => {
+	afterEach(() => { vi.useRealTimers() })
+
+	test('waiting break edited longer survives restart (legacy shape, no sessionTotalMs)', () => {
+		vi.useFakeTimers()
+		vi.setSystemTime(T0)
+		const snap = baseSnap({ phase: 'shortBreak', running: false, remainingMs: 6 * MIN, cycleIndex: 1 })
+		const { engine, resolution } = TimerEngine.restore(snap, cfg(), T0)
+		expect(resolution.action).toBe('restored')
+		expect(engine.plannedTotalMs()).toBe(6 * MIN)
+		const events: TimerEvent[] = []
+		engine.on((e) => events.push(e))
+		engine.start()
+		vi.setSystemTime(T0 + 6 * MIN)
+		engine.tick()
+		const rec = events.find((e) => e.type === 'break-completed')!.record!
+		expect(rec.durationMinutes).toBe(6)
+	})
+
+	test('running edited break keeps its planned total after restart (Review Focus 4)', () => {
+		vi.useFakeTimers()
+		vi.setSystemTime(T0)
+		const snap = baseSnap({
+			phase: 'shortBreak', running: true, endsAtMs: T0 + 4 * MIN,
+			remainingMs: null, sessionTotalMs: 6 * MIN, cycleIndex: 1,
+		})
+		const { engine, resolution } = TimerEngine.restore(snap, cfg(), T0)
+		expect(resolution.action).toBe('restored')
+		const events: TimerEvent[] = []
+		engine.on((e) => events.push(e))
+		vi.setSystemTime(T0 + 4 * MIN)
+		engine.tick()
+		const rec = events.find((e) => e.type === 'break-completed')!.record!
+		expect(rec.durationMinutes).toBe(6)
+		expect(rec.startMs).toBe(rec.endMs - 6 * MIN)
+	})
+
+	test('idle pendingFocusMs override survives restart and is consumed by startFocus', () => {
+		vi.useFakeTimers()
+		vi.setSystemTime(T0)
+		const snap = baseSnap({ phase: 'idle', pendingFocusMs: 30 * MIN })
+		const { engine, resolution } = TimerEngine.restore(snap, cfg(), T0)
+		expect(resolution.action).toBe('none')
+		engine.startFocus({})
+		expect(engine.getSnapshot().sessionTotalMs).toBe(30 * MIN)
+	})
+
+	test('shortened waiting break is not misjudged as paused after restart', () => {
+		vi.useFakeTimers()
+		vi.setSystemTime(T0)
+		// config short break is 5min; the user shortened this one to 3min before restart
+		const snap = baseSnap({ phase: 'shortBreak', running: false, remainingMs: 3 * MIN, sessionTotalMs: 3 * MIN, cycleIndex: 1 })
+		const { engine } = TimerEngine.restore(snap, cfg(), T0)
+		expect(engine.isDurationEditable()).toBe(true)
+		const events: TimerEvent[] = []
+		engine.on((e) => events.push(e))
+		engine.start()
+		expect(events.map((e) => e.type)).toEqual(['break-started'])
+	})
+
+	test('legacy snapshots without the new fields keep config-derived behavior', () => {
+		vi.useFakeTimers()
+		vi.setSystemTime(T0)
+		const breakSnap = baseSnap({ phase: 'shortBreak', running: false, remainingMs: 5 * MIN, cycleIndex: 1 })
+		const restored = TimerEngine.restore(breakSnap, cfg(), T0).engine
+		expect(restored.plannedTotalMs()).toBe(5 * MIN)
+		const idle = TimerEngine.restore(baseSnap({ phase: 'idle' }), cfg(), T0).engine
+		idle.startFocus({})
+		expect(idle.getSnapshot().sessionTotalMs).toBe(25 * MIN)
 	})
 })

@@ -210,6 +210,9 @@ export class TimerEngine {
 	): { engine: TimerEngine; resolution: RestartResolution } {
 		const engine = new TimerEngine(config)
 		if (!snap || snap.phase === 'idle') {
+			// an idle snapshot may carry a one-shot focus override — it survives restart
+			// (resolution stays 'none': nothing to rule on, no modal)
+			if (snap?.pendingFocusMs != null) engine.pendingFocusMs = snap.pendingFocusMs
 			return { engine, resolution: { action: 'none' } }
 		}
 
@@ -254,19 +257,28 @@ export class TimerEngine {
 		this.interruptions = snap.interruptions
 
 		if (snap.phase === 'focus') {
-			// best-effort after restart: the original config value is not persisted
-			this.sessionTotalMs = this.config.focusMinutes * MINUTE_MS
+			this.sessionTotalMs = snap.sessionTotalMs ?? this.config.focusMinutes * MINUTE_MS
 			this.hasStartedCurrentPhase = true
 		} else {
 			const full = (snap.phase === 'longBreak'
 				? this.config.longBreakMinutes
 				: this.config.shortBreakMinutes) * MINUTE_MS
-			this.sessionTotalMs = full
-			// A never-started break waits at its full duration; one paused at exactly
-			// 0s is indistinguishable in the snapshot — this only decides whether the
-			// next start() emits 'break-started' or 'resumed'.
-			this.hasStartedCurrentPhase = snap.running || (snap.remainingMs ?? full) < full
+			if (snap.sessionTotalMs !== undefined) {
+				// precise: a never-started break waits at exactly its planned total,
+				// so a pre-start edit (longer OR shorter) survives restart unmangled
+				this.sessionTotalMs = snap.sessionTotalMs
+				this.hasStartedCurrentPhase = snap.running
+					|| (snap.remainingMs !== null && snap.remainingMs < snap.sessionTotalMs)
+			} else {
+				// legacy snapshot: a never-started break waits at its full duration; one
+				// paused at exactly 0s is indistinguishable — this only decides whether
+				// the next start() emits 'break-started' or 'resumed'.
+				const started = snap.running || (snap.remainingMs ?? full) < full
+				this.hasStartedCurrentPhase = started
+				this.sessionTotalMs = started ? full : (snap.remainingMs ?? full)
+			}
 		}
+		this.pendingFocusMs = snap.pendingFocusMs ?? null
 	}
 
 	private completeFocus(): void {
