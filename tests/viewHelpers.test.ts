@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { appleRow, interruptButtonLabel, msToNextSecondBoundary, RING_CIRCUMFERENCE, ringDashOffset } from '../src/ui/viewHelpers'
+import { appleRow, interruptButtonLabel, msToNextSecondBoundary, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRow } from '../src/ui/viewHelpers'
 
 describe('msToNextSecondBoundary', () => {
 	test('fractional remainder → delay is exactly the fractional part (tick lands on the flip)', () => {
@@ -68,5 +68,123 @@ describe('interruptButtonLabel', () => {
 	test('shows the running count once interrupted (visible feedback for the click)', () => {
 		expect(interruptButtonLabel(1)).toBe('Interrupted +1 (1)')
 		expect(interruptButtonLabel(3)).toBe('Interrupted +1 (3)')
+	})
+})
+
+describe('twigRow', () => {
+	test('filled/pulsingIndex match appleRow case for case (4,2,false)', () => {
+		const state = twigRow(4, 2, 0, false)
+		expect(state.filled).toBe(appleRow(4, 2, false).filled)
+		expect(state.pulsingIndex).toBe(appleRow(4, 2, false).pulsingIndex)
+		expect(state.filled).toBe(2)
+		expect(state.pulsingIndex).toBeNull()
+	})
+
+	test('filled/pulsingIndex match appleRow case for case (4,1,true)', () => {
+		const state = twigRow(4, 1, 0, true)
+		expect(state.filled).toBe(appleRow(4, 1, true).filled)
+		expect(state.pulsingIndex).toBe(appleRow(4, 1, true).pulsingIndex)
+		expect(state.filled).toBe(1)
+		expect(state.pulsingIndex).toBe(1)
+	})
+
+	test('filled/pulsingIndex match appleRow case for case (8,7,true)', () => {
+		const state = twigRow(8, 7, 0, true)
+		expect(state.filled).toBe(appleRow(8, 7, true).filled)
+		expect(state.pulsingIndex).toBe(appleRow(8, 7, true).pulsingIndex)
+		expect(state.filled).toBe(7)
+		expect(state.pulsingIndex).toBe(7)
+	})
+
+	test('fallen cap is 6', () => {
+		expect(TWIG_FALLEN_CAP).toBe(6)
+	})
+
+	test('cycleFallen 0 → nothing displayed, no extra', () => {
+		const state = twigRow(4, 2, 0, false)
+		expect(state.fallenDisplayed).toBe(0)
+		expect(state.fallenExtra).toBe(0)
+	})
+
+	test('cycleFallen 6 → exactly at the cap, no extra', () => {
+		const state = twigRow(4, 2, 6, false)
+		expect(state.fallenDisplayed).toBe(6)
+		expect(state.fallenExtra).toBe(0)
+	})
+
+	test('cycleFallen 7 → capped display, +1 extra', () => {
+		const state = twigRow(4, 2, 7, false)
+		expect(state.fallenDisplayed).toBe(6)
+		expect(state.fallenExtra).toBe(1)
+	})
+
+	test('cycleFallen 20 → capped display, +14 extra (true total always recoverable)', () => {
+		const state = twigRow(4, 2, 20, false)
+		expect(state.fallenDisplayed).toBe(6)
+		expect(state.fallenExtra).toBe(14)
+		expect(state.fallenDisplayed + state.fallenExtra).toBe(20)
+	})
+})
+
+describe('twigLayout', () => {
+	test('viewBox is 248×78', () => {
+		const layout = twigLayout(4)
+		expect(layout.viewBoxW).toBe(248)
+		expect(layout.viewBoxH).toBe(78)
+	})
+
+	test('slotXs evenly spread in [24,224] for interval 2..8', () => {
+		for (let interval = 2; interval <= 8; interval++) {
+			const { slotXs } = twigLayout(interval)
+			expect(slotXs).toHaveLength(interval)
+			expect(slotXs[0]).toBeCloseTo(24, 6)
+			expect(slotXs[interval - 1]).toBeCloseTo(224, 6)
+			const step = (224 - 24) / (interval - 1)
+			for (let i = 1; i < interval; i++) {
+				expect(slotXs[i] - slotXs[i - 1]).toBeCloseTo(step, 6)
+			}
+		}
+	})
+
+	test('never-overflow: every apple extent stays inside [0,viewBoxW] for interval 2..8', () => {
+		for (let interval = 2; interval <= 8; interval++) {
+			const { slotXs, appleK, viewBoxW } = twigLayout(interval)
+			for (const slotX of slotXs) {
+				expect(slotX - 8 * appleK).toBeGreaterThanOrEqual(0)
+				expect(slotX + 11 * appleK).toBeLessThanOrEqual(viewBoxW)
+			}
+		}
+	})
+
+	test('appleK never grows as interval increases (step-down, never up)', () => {
+		let prevK = Infinity
+		for (let interval = 2; interval <= 8; interval++) {
+			const { appleK } = twigLayout(interval)
+			expect(appleK).toBeLessThanOrEqual(prevK)
+			expect(appleK).toBeGreaterThan(0)
+			prevK = appleK
+		}
+	})
+})
+
+describe('twigAnimDiff', () => {
+	test('prev null (first frame) → nothing plays', () => {
+		expect(twigAnimDiff(null, { filled: 3, fallen: 2 })).toEqual({ popSlot: null, dropFallen: false })
+	})
+
+	test('filled 2→3 → the newly filled slot 2 pops, no drop', () => {
+		expect(twigAnimDiff({ filled: 2, fallen: 1 }, { filled: 3, fallen: 1 })).toEqual({ popSlot: 2, dropFallen: false })
+	})
+
+	test('fallen 1→2 → drop plays, no pop', () => {
+		expect(twigAnimDiff({ filled: 2, fallen: 1 }, { filled: 2, fallen: 2 })).toEqual({ popSlot: null, dropFallen: true })
+	})
+
+	test('filled 3→0 (cycle reset) → calm rearrange, nothing plays', () => {
+		expect(twigAnimDiff({ filled: 3, fallen: 2 }, { filled: 0, fallen: 0 })).toEqual({ popSlot: null, dropFallen: false })
+	})
+
+	test('state unchanged (per-second re-render) → nothing replays', () => {
+		expect(twigAnimDiff({ filled: 2, fallen: 1 }, { filled: 2, fallen: 1 })).toEqual({ popSlot: null, dropFallen: false })
 	})
 })

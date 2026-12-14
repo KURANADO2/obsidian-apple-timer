@@ -53,6 +53,85 @@ export function interruptButtonLabel(interruptions: number): string {
 	return interruptions > 0 ? `Interrupted +1 (${interruptions})` : 'Interrupted +1'
 }
 
+// ---- storybook twig (panel cycle display, pure view model) ----
+
+/** max fallen apples drawn under the twig; the rest surface as a "+N" label */
+export const TWIG_FALLEN_CAP = 6
+
+export interface TwigRowState {
+	/** how many apples are filled (completed focuses in the current cycle) */
+	filled: number
+	/** index of the slot pulsing for the running focus, null when not focusing */
+	pulsingIndex: number | null
+	/** fallen apples actually drawn on the ground (capped at TWIG_FALLEN_CAP) */
+	fallenDisplayed: number
+	/** overflow beyond the cap, shown as "+N" (displayed + extra = true total) */
+	fallenExtra: number
+}
+
+/**
+ * twig row state: filled/pulsingIndex share appleRow's formulas exactly
+ * (delegated so the two displays can never drift), plus the capped fallen
+ * display for the ground under the twig.
+ */
+export function twigRow(interval: number, cycleIndex: number, cycleFallen: number, focusRunning: boolean): TwigRowState {
+	const { filled, pulsingIndex } = appleRow(interval, cycleIndex, focusRunning)
+	return {
+		filled,
+		pulsingIndex,
+		fallenDisplayed: Math.min(cycleFallen, TWIG_FALLEN_CAP),
+		fallenExtra: Math.max(0, cycleFallen - TWIG_FALLEN_CAP),
+	}
+}
+
+export interface TwigLayout {
+	/** x center of each apple slot, evenly spread across the twig */
+	slotXs: number[]
+	/** apple scale factor, stepped down as slots get denser */
+	appleK: number
+	viewBoxW: number
+	viewBoxH: number
+}
+
+/**
+ * Deterministic twig geometry for interval∈[2,8] (the settings slider's range):
+ * slots evenly spread in [24,224] of a 248×78 viewBox, apple scale stepped down
+ * (≤4→1, ≤6→0.85, else 0.7) so every apple's horizontal extents around its slot
+ * center (−8k … +11k, from the shared apple builder's body and right leaf) stay
+ * inside the viewBox — 8 slots never overflow.
+ */
+export function twigLayout(interval: number): TwigLayout {
+	const minX = 24
+	const maxX = 224
+	const slotXs = Array.from({ length: interval }, (_, i) => minX + ((maxX - minX) * i) / (interval - 1))
+	const appleK = interval <= 4 ? 1 : interval <= 6 ? 0.85 : 0.7
+	return { slotXs, appleK, viewBoxW: 248, viewBoxH: 78 }
+}
+
+export interface TwigAnim {
+	/** slot whose newly filled apple plays the pop animation, null = no pop */
+	popSlot: number | null
+	/** whether the newest fallen apple plays its drop animation */
+	dropFallen: boolean
+}
+
+/**
+ * Increment-only animation diff — the panel re-renders every second, so
+ * animations must fire only when a count actually grows (otherwise the twig
+ * flashes like a christmas tree on every tick). First frame (prev null) and
+ * cycle resets (filled decreased) stay calm; unchanged state never replays.
+ */
+export function twigAnimDiff(
+	prev: { filled: number; fallen: number } | null,
+	next: { filled: number; fallen: number },
+): TwigAnim {
+	if (prev === null || next.filled < prev.filled) return { popSlot: null, dropFallen: false }
+	return {
+		popSlot: next.filled > prev.filled ? next.filled - 1 : null,
+		dropFallen: next.fallen > prev.fallen,
+	}
+}
+
 // ---- peers section (presence) ----
 
 /** phase words for peer cards — same vocabulary as the panel's own phase label */
