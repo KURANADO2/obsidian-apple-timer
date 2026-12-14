@@ -1,5 +1,6 @@
 import type { AppleSpec, FallenSpec, OrchardModel } from '../records/orchard'
 import { diffNewKeys, orchardCanopy } from '../records/orchard'
+import { appleGroup, mk } from './orchardShared'
 
 export interface OrchardPrev {
 	appleKeys: Set<string>
@@ -8,21 +9,9 @@ export interface OrchardPrev {
 	fallenPer: number
 }
 
-const NS = 'http://www.w3.org/2000/svg'
 /** namespaced per spec §3.2 so themes/plugins cannot collide with a generic name */
 export const ORCHARD_POP_CLASS = 'at-orchard-pop'
 let clipSeq = 0
-
-function mk<K extends keyof SVGElementTagNameMap>(
-	tag: K,
-	attrs: Record<string, string | number>,
-	parent: Element
-): SVGElementTagNameMap[K] {
-	const e = activeDocument.createElementNS(NS, tag)
-	for (const k in attrs) e.setAttribute(k, String(attrs[k]))
-	parent.appendChild(e)
-	return e
-}
 
 function appleTooltip(a: AppleSpec): string {
 	if (a.represents === 1) return `${a.dayKey} · 🍎${a.title ? ` · ${a.title}` : ''}`
@@ -32,37 +21,6 @@ function appleTooltip(a: AppleSpec): string {
 function fallenTooltip(f: FallenSpec): string {
 	if (f.represents === 1) return `${f.dayKey} · abandoned${f.title ? ` · ${f.title}` : ''}`
 	return `${f.dayRange[0]}–${f.dayRange[1]} · abandoned · ×${f.represents}`
-}
-
-/** one cartoon apple: body + stem + leaf (+double-leaf variant) + highlight, outlined */
-function appleGroup(
-	parent: Element,
-	x: number, y: number, k: number, rot: number,
-	variant: number,
-	tooltip: string,
-	pop: boolean,
-	onPick: () => void
-): SVGGElement {
-	const outer = mk('g', { transform: `translate(${x} ${y}) rotate(${rot}) scale(${k})` }, parent)
-	const title = activeDocument.createElementNS(NS, 'title')
-	title.textContent = tooltip
-	outer.appendChild(title)
-	const g = mk('g', {}, outer)
-	if (pop) g.setAttribute('class', ORCHARD_POP_CLASS)
-	mk('path', {
-		d: 'M0 7 C -5.5 7 -8 3 -8 -1 C -8 -5.5 -5 -8 -2.2 -8 C -1 -8 -0.3 -7.3 0 -6.6 C 0.3 -7.3 1 -8 2.2 -8 C 5 -8 8 -5.5 8 -1 C 8 3 5.5 7 0 7 Z',
-		fill: `var(--at-orchard-apple-${variant + 1})`,
-		stroke: 'var(--at-orchard-line)',
-		'stroke-width': 1.5,
-	}, g)
-	mk('path', { d: 'M0 -6.5 C 0.3 -9 1 -10.5 2.2 -11.5', stroke: 'var(--at-orchard-trunk-line)', 'stroke-width': 1.6, fill: 'none', 'stroke-linecap': 'round' }, g)
-	mk('path', { d: 'M2 -9 C 5 -12.5 9.5 -12.5 11 -9.5 C 8.5 -7.5 4 -7.5 2 -9 Z', fill: 'var(--at-orchard-leaf)', stroke: 'var(--at-orchard-line)', 'stroke-width': 1 }, g)
-	if (variant === 2) {
-		mk('path', { d: 'M-1 -9 C -4 -12 -8 -12 -9.5 -9.5 C -7 -7.5 -3 -7.5 -1 -9 Z', fill: 'var(--at-orchard-leaf)', opacity: 0.9 }, g)
-	}
-	mk('ellipse', { cx: -3, cy: -2.6, rx: 2.1, ry: 1.5, fill: 'var(--at-orchard-hl)', opacity: 0.85 }, g)
-	outer.addEventListener('click', onPick)
-	return outer
 }
 
 /**
@@ -107,7 +65,7 @@ export function renderOrchardDom(
 	const fallenFront = model.fallen.filter((f) => f.row === 'front')
 	const drawFallen = (f: FallenSpec): void => {
 		if (f.row === 'front') mk('ellipse', { cx: f.x, cy: f.y + 5, rx: 8, ry: 2.4, fill: '#000', opacity: 0.10 }, tree)
-		const g = appleGroup(tree, f.x, f.y, f.k, f.rot, 0, fallenTooltip(f), false, () => onPick(f.dayKey, f.sourcePath))
+		const g = appleGroup(tree, f.x, f.y, f.k, f.rot, 0, fallenTooltip(f), null, () => onPick(f.dayKey, f.sourcePath))
 		if (newFallen.has(f.key) && !reduce) {
 			// children[0] is <title>; children[1] is the inner g that carries the drop
 			const body = g.children[1] as SVGGElement | undefined
@@ -148,7 +106,7 @@ export function renderOrchardDom(
 	// apples far-first so nearer fruit overlaps farther fruit
 	const sorted = [...model.apples].sort((a, b) => a.y - b.y)
 	for (const a of sorted) {
-		const g = appleGroup(tree, a.x, a.y, a.k, a.rot, a.variant, appleTooltip(a), newApples.has(a.key) && !reduce, () => onPick(a.dayKey, a.sourcePath))
+		const g = appleGroup(tree, a.x, a.y, a.k, a.rot, a.variant, appleTooltip(a), newApples.has(a.key) && !reduce ? ORCHARD_POP_CLASS : null, () => onPick(a.dayKey, a.sourcePath))
 		if (a.depth < 0.35) g.setAttribute('opacity', '0.88')
 	}
 	for (const f of fallenFront) drawFallen(f)
