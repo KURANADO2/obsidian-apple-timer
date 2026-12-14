@@ -225,12 +225,16 @@ export class TimerEngine {
 		// Expired while Obsidian was closed.
 		if (snap.phase === 'focus') {
 			const endMs = snap.endsAtMs ?? nowMs
+			// a running focus always persists its planned total; an edited length must
+			// rule as itself, not the config default (spec goal 4). Legacy snapshots
+			// without the field fall back to config. Counters stay fresh-engine (0).
+			const totalMs = snap.sessionTotalMs ?? config.focusMinutes * MINUTE_MS
 			const record: SessionRecord = {
 				kind: 'focus',
 				title: snap.title,
-				startMs: snap.startedAtMs ?? endMs - config.focusMinutes * MINUTE_MS,
+				startMs: snap.startedAtMs ?? endMs - totalMs,
 				endMs,
-				durationMinutes: config.focusMinutes,
+				durationMinutes: Math.floor(totalMs / MINUTE_MS),
 				status: 'done', // provisional — the user rules done/abandoned in the modal
 				interruptions: snap.interruptions,
 				taskPath: snap.anchor?.path ?? null,

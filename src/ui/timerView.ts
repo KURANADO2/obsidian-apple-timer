@@ -156,6 +156,11 @@ export class TimerView extends ItemView {
 		// engine state change (no-op on first open — caches start null)
 		this.lastTwigState = null
 		this.lastTwigRender = null
+		// a rebuild can land on a live instance (popout / leaf reuse): a dangling
+		// editor field would blank the clock and wedge click/wheel — reset alongside
+		// the twig caches (same rationale as 6c592bb)
+		this.clockInputEl = null
+		this.wheelAcc = 0
 		container.addClass('at-panel')
 		this.rootEl = container.createDiv({ cls: 'at-root' })
 
@@ -445,7 +450,7 @@ export class TimerView extends ItemView {
 		input.value = this.clockEl.getText()
 		input.setAttribute('aria-label', 'Edit duration for this session only')
 		this.clockInputEl = input
-		this.clockEl.style.display = 'none'
+		this.clockEl.addClass('at-hidden')
 		input.addEventListener('keydown', (e) => {
 			if (e.key === 'Enter') {
 				e.preventDefault()
@@ -483,7 +488,7 @@ export class TimerView extends ItemView {
 		if (input === null) return
 		this.clockInputEl = null
 		input.remove()
-		this.clockEl.style.display = ''
+		this.clockEl.removeClass('at-hidden')
 		this.render()
 	}
 

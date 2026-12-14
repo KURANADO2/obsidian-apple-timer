@@ -100,6 +100,16 @@ export async function handleRestart(resolution: RestartResolution, deps: Restart
 }
 
 /**
+ * The snapshot worth persisting, or null to clear data.json. Idle keeps no
+ * residue (plan Task 11, behavior 1) — EXCEPT a one-shot focus override, which
+ * must survive restart so the next focus keeps the edited length (spec §5.3).
+ * Extracted pure so the guard is testable (the readState closure was untestable).
+ */
+export function persistableSnapshot(s: TimerSnapshot): TimerSnapshot | null {
+	return s.phase === 'idle' && s.pendingFocusMs == null ? null : s
+}
+
+/**
  * Snapshot persistence with three guards (review C1 + iCloud courtesy):
  * - rulingPending: while an expired focus awaits the user's ruling, the stale
  *   snapshot MUST stay in data.json — the idle engine's periodic save would
@@ -262,11 +272,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		})
 
 		this.snapshots = new SnapshotPersistence(
-			() => {
-				const s = this.engine.getSnapshot()
-				// idle keeps no residue (plan Task 11, behavior 1)
-				return s.phase === 'idle' ? null : s
-			},
+			() => persistableSnapshot(this.engine.getSnapshot()),
 			async (snapshot) => {
 				this.data.snapshot = snapshot
 				try {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { SnapshotPersistence } from '../src/main'
+import { persistableSnapshot, SnapshotPersistence } from '../src/main'
 import type { TimerSnapshot } from '../src/types'
 
 function snap(over: Partial<TimerSnapshot> = {}): TimerSnapshot {
@@ -98,5 +98,26 @@ describe('SnapshotPersistence', () => {
 		p.dispose()
 		await vi.advanceTimersByTimeAsync(2_100)
 		expect(commits).toHaveLength(1)
+	})
+})
+
+// the idle-null guard lives in main.ts's readState closure; extracted pure so the
+// one-shot idle override's restart survival (spec §5.3) is testable end-to-end
+describe('persistableSnapshot (idle residue guard)', () => {
+	test('idle without an override keeps no residue → null', () => {
+		expect(persistableSnapshot(snap({ phase: 'idle', running: false, endsAtMs: null, remainingMs: null }))).toBeNull()
+	})
+
+	test('idle WITH a one-shot focus override persists the snapshot (restart survival)', () => {
+		const s = snap({ phase: 'idle', running: false, endsAtMs: null, remainingMs: null, pendingFocusMs: 1_800_000 })
+		expect(persistableSnapshot(s)).toEqual(s)
+		expect(persistableSnapshot(s)!.pendingFocusMs).toBe(1_800_000)
+	})
+
+	test('a non-idle phase always persists', () => {
+		const s = snap() // running focus
+		expect(persistableSnapshot(s)).toEqual(s)
+		const waiting = snap({ phase: 'shortBreak', running: false, endsAtMs: null, remainingMs: 300_000 })
+		expect(persistableSnapshot(waiting)).toEqual(waiting)
 	})
 })

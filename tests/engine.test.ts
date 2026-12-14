@@ -942,4 +942,19 @@ describe('duration override (design 2026-12-14)', () => {
 		expect(engine.getSnapshot().phase).toBe('idle')
 		expect(engine.plannedTotalMs()).toBe(25 * MIN)
 	})
+
+	test('expired EDITED focus rules with the edited length, not config (spec goal 4)', () => {
+		// running focus always carries sessionTotalMs; an overnight 30-min edited
+		// focus that expired while closed must rule as 30, not the config 25
+		const snap: TimerSnapshot = {
+			phase: 'focus', running: true, endsAtMs: t - MIN, remainingMs: null,
+			startedAtMs: null, cycleIndex: 1, cycleFallen: 0, title: 'Edited overnight',
+			anchor: null, interruptions: 0, sessionTotalMs: 30 * MIN,
+		}
+		const { resolution } = TimerEngine.restore(snap, config(), t)
+		expect(resolution).toMatchObject({
+			action: 'prompt-expired-focus',
+			record: { durationMinutes: 30, startMs: t - MIN - 30 * MIN, endMs: t - MIN },
+		})
+	})
 })
