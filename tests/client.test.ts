@@ -104,7 +104,7 @@ const ROOM_B: RoomState = { ...ROOM_A, relayNow: 9000 }
 
 const IDLE_SNAPSHOT: TimerSnapshot = {
 	phase: 'idle', running: false, endsAtMs: null, remainingMs: null,
-	startedAtMs: null, cycleIndex: 0, title: '', anchor: null, interruptions: 0,
+	startedAtMs: null, cycleIndex: 0, cycleFallen: 0, title: '', anchor: null, interruptions: 0,
 }
 
 function baseConfig(overrides: Partial<PresenceClientConfig> = {}): PresenceClientConfig {

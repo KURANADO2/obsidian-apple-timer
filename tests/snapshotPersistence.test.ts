@@ -10,6 +10,7 @@ function snap(over: Partial<TimerSnapshot> = {}): TimerSnapshot {
 		remainingMs: null,
 		startedAtMs: 0,
 		cycleIndex: 0,
+		cycleFallen: 0,
 		title: 't',
 		anchor: null,
 		interruptions: 0,

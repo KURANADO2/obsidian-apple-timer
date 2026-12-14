@@ -37,6 +37,7 @@ function idleSnapshot(): TimerSnapshot {
 		remainingMs: null,
 		startedAtMs: null,
 		cycleIndex: 0,
+		cycleFallen: 0,
 		title: '',
 		anchor: null,
 		interruptions: 0,
@@ -63,6 +64,7 @@ describe('behavior 1: startFocus', () => {
 			remainingMs: null,
 			startedAtMs: start,
 			cycleIndex: 0,
+			cycleFallen: 0,
 			title: 'Deep work',
 			anchor: taskAnchor,
 			interruptions: 0,
@@ -519,6 +521,7 @@ describe('behavior 7: restore', () => {
 			remainingMs: 12 * MIN,
 			startedAtMs: t - 13 * MIN,
 			cycleIndex: 2,
+			cycleFallen: 1,
 			title: 'Resumed work',
 			anchor: taskAnchor,
 			interruptions: 1,
@@ -536,6 +539,7 @@ describe('behavior 7: restore', () => {
 			remainingMs: 5 * MIN,
 			startedAtMs: null,
 			cycleIndex: 1,
+			cycleFallen: 2,
 			title: 'Done work',
 			anchor: null,
 			interruptions: 0,
@@ -558,6 +562,7 @@ describe('behavior 7: restore', () => {
 			remainingMs: null,
 			startedAtMs: t - 15 * MIN,
 			cycleIndex: 0,
+			cycleFallen: 0,
 			title: 'Still going',
 			anchor: null,
 			interruptions: 0,
@@ -575,6 +580,7 @@ describe('behavior 7: restore', () => {
 			remainingMs: null,
 			startedAtMs: t - 26 * MIN,
 			cycleIndex: 1,
+			cycleFallen: 3,
 			title: 'Overnight focus',
 			anchor: taskAnchor,
 			interruptions: 3,
@@ -607,6 +613,7 @@ describe('behavior 7: restore', () => {
 			remainingMs: null,
 			startedAtMs: null,
 			cycleIndex: 4,
+			cycleFallen: 4,
 			title: '',
 			anchor: null,
 			interruptions: 0,
@@ -614,6 +621,114 @@ describe('behavior 7: restore', () => {
 		const { engine, resolution } = TimerEngine.restore(snap, config(), t)
 		expect(resolution).toEqual({ action: 'silent-idle' })
 		expect(engine.getSnapshot().phase).toBe('idle')
+	})
+})
+
+describe('behavior 8: cycleFallen (per-cycle fallen counter)', () => {
+	test('abandon increments cycleFallen by 1 and keeps cycleIndex unchanged', () => {
+		const { engine } = engineWith()
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick() // cycleIndex 1, shortBreak pending
+		engine.skipBreak()
+		engine.startFocus({})
+		t += 3 * MIN
+		engine.abandon()
+		const snap = engine.getSnapshot()
+		expect(snap.cycleFallen).toBe(1)
+		expect(snap.cycleIndex).toBe(1)
+	})
+
+	test('two abandons with a startFocus in between accumulate to 2', () => {
+		const { engine } = engineWith()
+		engine.startFocus({})
+		t += 3 * MIN
+		engine.abandon()
+		engine.startFocus({})
+		t += 4 * MIN
+		engine.abandon()
+		expect(engine.getSnapshot().cycleFallen).toBe(2)
+		expect(engine.getSnapshot().cycleIndex).toBe(0)
+	})
+
+	test('long break completed via tick resets cycleFallen and cycleIndex to 0', () => {
+		const { engine } = engineWith({ longBreakInterval: 2 })
+		engine.startFocus({})
+		t += 2 * MIN
+		engine.abandon()
+		expect(engine.getSnapshot().cycleFallen).toBe(1)
+		for (let i = 0; i < 2; i++) {
+			engine.startFocus({})
+			t += 25 * MIN
+			engine.tick()
+			if (i === 0) {
+				engine.start()
+				t += 5 * MIN
+				engine.tick() // short break completed — the counter must survive
+				expect(engine.getSnapshot().cycleFallen).toBe(1)
+			}
+		}
+		expect(engine.getSnapshot().phase).toBe('longBreak')
+		expect(engine.getSnapshot().cycleFallen).toBe(1)
+		engine.start()
+		t += 15 * MIN
+		engine.tick()
+		const snap = engine.getSnapshot()
+		expect(snap.phase).toBe('idle')
+		expect(snap.cycleFallen).toBe(0)
+		expect(snap.cycleIndex).toBe(0)
+	})
+
+	test('skipBreak on long break resets cycleFallen; on short break keeps it', () => {
+		const { engine } = engineWith({ longBreakInterval: 2 })
+		engine.startFocus({})
+		t += 2 * MIN
+		engine.abandon()
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick() // shortBreak pending, cycleIndex 1
+		engine.skipBreak()
+		expect(engine.getSnapshot().cycleFallen).toBe(1)
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick() // longBreak pending, cycleIndex 2
+		expect(engine.getSnapshot().phase).toBe('longBreak')
+		engine.skipBreak()
+		expect(engine.getSnapshot().cycleFallen).toBe(0)
+		expect(engine.getSnapshot().cycleIndex).toBe(0)
+	})
+
+	test('abandon during break or idle is ignored — cycleFallen unchanged', () => {
+		const { engine } = engineWith()
+		engine.abandon() // idle
+		expect(engine.getSnapshot().cycleFallen).toBe(0)
+		engine.startFocus({})
+		t += 3 * MIN
+		engine.abandon() // fallen 1
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick() // shortBreak pending
+		engine.abandon() // ignored during break
+		expect(engine.getSnapshot().phase).toBe('shortBreak')
+		expect(engine.getSnapshot().cycleFallen).toBe(1)
+	})
+
+	test('restoring a legacy snapshot without cycleFallen falls back to 0 (?? 0)', () => {
+		const legacy = {
+			phase: 'focus',
+			running: false,
+			endsAtMs: null,
+			remainingMs: 12 * MIN,
+			startedAtMs: t - 13 * MIN,
+			cycleIndex: 2,
+			title: 'Pre-cycleFallen snapshot',
+			anchor: null,
+			interruptions: 0,
+		} as TimerSnapshot // persisted before the field existed
+		const { engine, resolution } = TimerEngine.restore(legacy, config(), t)
+		expect(resolution).toEqual({ action: 'restored' })
+		expect(engine.getSnapshot().cycleFallen).toBe(0)
+		expect(engine.getSnapshot().cycleIndex).toBe(2)
 	})
 })
 

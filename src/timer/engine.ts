@@ -33,6 +33,8 @@ export class TimerEngine {
 	private remainingMs: number | null = null
 	private startedAtMs: number | null = null
 	private cycleIndex = 0
+	/** abandoned focuses in the current cycle — resets exactly where cycleIndex does */
+	private cycleFallen = 0
 	private title = ''
 	private anchor: Anchor | null = null
 	private interruptions = 0
@@ -100,6 +102,7 @@ export class TimerEngine {
 			: this.remainingMs ?? this.sessionTotalMs
 		const activeMs = Math.max(0, this.sessionTotalMs - remaining)
 		const record = this.buildRecord('abandoned', now, Math.floor(activeMs / MINUTE_MS))
+		this.cycleFallen++
 		this.resetToIdle()
 		this.emit('focus-abandoned', record)
 	}
@@ -108,7 +111,10 @@ export class TimerEngine {
 		if (this.phase !== 'shortBreak' && this.phase !== 'longBreak') return
 		const wasLong = this.phase === 'longBreak'
 		this.resetToIdle()
-		if (wasLong) this.cycleIndex = 0
+		if (wasLong) {
+			this.cycleIndex = 0
+			this.cycleFallen = 0
+		}
 		this.emit('break-skipped')
 		// an immediate anchored start (right-click during a break) suppresses
 		// the inherited auto-start, which would steal the new session
@@ -149,6 +155,7 @@ export class TimerEngine {
 			remainingMs: this.remainingMs,
 			startedAtMs: this.startedAtMs,
 			cycleIndex: this.cycleIndex,
+			cycleFallen: this.cycleFallen,
 			title: this.title,
 			anchor: this.anchor ? { ...this.anchor } : null,
 			interruptions: this.interruptions,
@@ -200,6 +207,7 @@ export class TimerEngine {
 		this.remainingMs = snap.remainingMs
 		this.startedAtMs = snap.startedAtMs
 		this.cycleIndex = snap.cycleIndex
+		this.cycleFallen = snap.cycleFallen ?? 0
 		this.title = snap.title
 		this.anchor = snap.anchor ? { ...snap.anchor } : null
 		this.interruptions = snap.interruptions
@@ -254,7 +262,10 @@ export class TimerEngine {
 			author: this.config.author,
 		}
 		this.resetToIdle()
-		if (wasLong) this.cycleIndex = 0
+		if (wasLong) {
+			this.cycleIndex = 0
+			this.cycleFallen = 0
+		}
 		this.emit('break-completed', record)
 		this.autoStartFocusIfEnabled()
 	}

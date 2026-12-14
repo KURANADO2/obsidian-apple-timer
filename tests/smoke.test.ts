@@ -10,6 +10,7 @@ describe('toolchain smoke', () => {
 			remainingMs: null,
 			startedAtMs: null,
 			cycleIndex: 0,
+			cycleFallen: 0,
 			title: '',
 			anchor: null,
 			interruptions: 0,

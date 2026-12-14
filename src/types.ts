@@ -14,6 +14,7 @@ export interface TimerSnapshot {
   remainingMs: number | null // 非 running 时的剩余毫秒（休息待开始 = 完整休息时长）
   startedAtMs: number | null // 当前 focus 的开始时刻
   cycleIndex: number         // 当前周期内已完成 focus 数，0..longBreakInterval-1，长休完成后归 0
+  cycleFallen: number        // 当前周期内已放弃 focus 数，abandon 成功 +1，长休完成/跳过时随 cycleIndex 归 0
   title: string
   anchor: Anchor | null
   interruptions: number

@@ -67,6 +67,7 @@ const breakSnapshot: TimerSnapshot = {
 	remainingMs: 5 * 60_000,
 	startedAtMs: null,
 	cycleIndex: 1,
+	cycleFallen: 0,
 	title: 'prev',
 	anchor: null,
 	interruptions: 0,
