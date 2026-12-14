@@ -147,6 +147,12 @@ export class TimerView extends ItemView {
 	private buildSkeleton(): void {
 		const container = this.contentEl
 		container.empty()
+		// the skeleton rebuild wipes the twig DOM, so the diff/render caches must go
+		// too: otherwise an unchanged-state render would early-return via
+		// twigRenderUnchanged and leave the fresh twig row blank until the next
+		// engine state change (no-op on first open — caches start null)
+		this.lastTwigState = null
+		this.lastTwigRender = null
 		container.addClass('at-panel')
 		this.rootEl = container.createDiv({ cls: 'at-root' })
 

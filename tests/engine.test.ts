@@ -603,6 +603,9 @@ describe('behavior 7: restore', () => {
 			} satisfies SessionRecord,
 		} satisfies RestartResolution)
 		expect(engine.getSnapshot().phase).toBe('idle')
+		// spec §8.1: expired restore hands back a brand-new engine with fresh counters
+		expect(engine.getSnapshot().cycleFallen).toBe(0)
+		expect(engine.getSnapshot().cycleIndex).toBe(0)
 	})
 
 	test('expired running break resolves silent-idle', () => {
@@ -621,6 +624,9 @@ describe('behavior 7: restore', () => {
 		const { engine, resolution } = TimerEngine.restore(snap, config(), t)
 		expect(resolution).toEqual({ action: 'silent-idle' })
 		expect(engine.getSnapshot().phase).toBe('idle')
+		// spec §8.1: expired restore hands back a brand-new engine with fresh counters
+		expect(engine.getSnapshot().cycleFallen).toBe(0)
+		expect(engine.getSnapshot().cycleIndex).toBe(0)
 	})
 })
 
