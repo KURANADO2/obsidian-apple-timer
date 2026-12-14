@@ -46,11 +46,11 @@ export interface OrchardAggregate {
 	warnings: string[]
 }
 
-function byTime(a: IndexedRecord, b: IndexedRecord): number {
+export function byTime(a: IndexedRecord, b: IndexedRecord): number {
 	return a.startMs - b.startMs || a.endMs - b.endMs
 }
 
-function chunk(rows: readonly IndexedRecord[], per: number): IndexedRecord[][] {
+export function chunk(rows: readonly IndexedRecord[], per: number): IndexedRecord[][] {
 	const out: IndexedRecord[][] = []
 	for (let i = 0; i < rows.length; i += per) out.push(rows.slice(i, i + per))
 	return out
@@ -155,7 +155,7 @@ export interface OrchardModel extends OrchardAggregate {
 	fallen: FallenSpec[]
 }
 
-function mulberry32(a: number): () => number {
+export function mulberry32(a: number): () => number {
 	return function () {
 		a |= 0; a = (a + 0x6D2B79F5) | 0
 		let t = Math.imul(a ^ (a >>> 15), 1 | a)
@@ -164,7 +164,7 @@ function mulberry32(a: number): () => number {
 	}
 }
 
-function hash(s: string): number {
+export function hash(s: string): number {
 	let h = 5381
 	for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0
 	return h >>> 0
@@ -314,10 +314,19 @@ export function buildOrchardModel(
  * Which fruit keys are genuinely new since the last render of this block.
  * First open (prev null) and re-bucketing (perChanged) animate nothing — the
  * tree appears complete / re-lays-out calmly instead of replaying every apple.
+ * allowFirstFruit (week view opt-in, default false) lets the first fruit of an
+ * empty day animate: an empty prev set is a genuinely new day, not a re-slice,
+ * so it bypasses the mass-turnover guard. The year tree keeps the default.
  */
-export function diffNewKeys(prev: ReadonlySet<string> | null, next: readonly string[], perChanged: boolean): string[] {
+export function diffNewKeys(
+	prev: ReadonlySet<string> | null,
+	next: readonly string[],
+	perChanged: boolean,
+	allowFirstFruit = false
+): string[] {
 	if (prev === null || perChanged) return []
 	const fresh = next.filter((k) => !prev.has(k))
+	if (allowFirstFruit && prev !== null && prev.size === 0) return fresh
 	// mass turnover means the buckets were re-sliced (sync / backfill / delete /
 	// author change), not new fruit — replaying every apple would be the
 	// christmas-tree effect the design forbids

@@ -254,6 +254,44 @@ describe('diffNewKeys (only genuinely-new fruit animates)', () => {
 	})
 })
 
+describe('diffNewKeys allowFirstFruit (week-view opt-in; year tree default unchanged)', () => {
+	test('the first fruit of an empty day animates when opted in', () => {
+		expect(diffNewKeys(new Set(), ['a'], false, true)).toEqual(['a'])
+	})
+	test('a minority of new keys still animates with opt-in', () => {
+		expect(diffNewKeys(new Set(['a']), ['a', 'b'], false, true)).toEqual(['b'])
+	})
+	test('non-empty prev mass turnover stays silent even with opt-in', () => {
+		expect(diffNewKeys(new Set(['a', 'b']), ['c', 'd', 'e'], false, true)).toEqual([])
+	})
+	test('default (no fourth arg) keeps year-tree behavior: empty prev animates nothing', () => {
+		expect(diffNewKeys(new Set(), ['a'], false)).toEqual([])
+	})
+	test('first frame (prev null) animates nothing even with opt-in', () => {
+		expect(diffNewKeys(null, ['a'], false, true)).toEqual([])
+	})
+	test('re-bucketing (perChanged) animates nothing even with opt-in', () => {
+		expect(diffNewKeys(new Set(), ['a'], true, true)).toEqual([])
+	})
+})
+
+describe('layout primitives are exported for week-view reuse', () => {
+	test('mulberry32/hash/byTime/chunk are importable with unchanged behavior', async () => {
+		const { mulberry32, hash, byTime, chunk } = await import('../src/records/orchard')
+		const r1 = mulberry32(42)
+		const r2 = mulberry32(42)
+		const v = r1()
+		expect(v).toBe(r2())
+		expect(v).toBeGreaterThanOrEqual(0)
+		expect(v).toBeLessThan(1)
+		expect(hash('apple')).not.toBe(hash('orange'))
+		const early = rec({ startMs: 1, endMs: 2 })
+		const late = rec({ startMs: 3, endMs: 4 })
+		expect(byTime(early, late)).toBeLessThan(0)
+		expect(chunk([early, late, early], 2)).toEqual([[early, late], [early]])
+	})
+})
+
 describe('layout coordinates are stable as the year fills up', () => {
 	test('adding apples across spacing tiers never moves or resizes the existing ones', () => {
 		const { blobs } = orchardCanopy(0)
