@@ -68,6 +68,7 @@ describe('behavior 1: startFocus', () => {
 			title: 'Deep work',
 			anchor: taskAnchor,
 			interruptions: 0,
+			sessionTotalMs: 25 * MIN,
 		})
 		expect(types(events)).toEqual(['focus-started'])
 	})
@@ -525,6 +526,7 @@ describe('behavior 7: restore', () => {
 			title: 'Resumed work',
 			anchor: taskAnchor,
 			interruptions: 1,
+			sessionTotalMs: 25 * MIN,
 		}
 		const { engine, resolution } = TimerEngine.restore(snap, config(), t)
 		expect(resolution).toEqual({ action: 'restored' })
@@ -543,6 +545,7 @@ describe('behavior 7: restore', () => {
 			title: 'Done work',
 			anchor: null,
 			interruptions: 0,
+			sessionTotalMs: 5 * MIN,
 		}
 		const { engine, resolution } = TimerEngine.restore(snap, config(), t)
 		expect(resolution).toEqual({ action: 'restored' })
@@ -566,6 +569,7 @@ describe('behavior 7: restore', () => {
 			title: 'Still going',
 			anchor: null,
 			interruptions: 0,
+			sessionTotalMs: 25 * MIN,
 		}
 		const { engine, resolution } = TimerEngine.restore(snap, config(), t)
 		expect(resolution).toEqual({ action: 'restored' })
@@ -832,5 +836,110 @@ describe('idle hygiene (review I3)', () => {
 		engine.tick()
 		expect(engine.getSnapshot().title).toBe('Chained')
 		expect(engine.getSnapshot().anchor).toEqual(taskAnchor)
+	})
+})
+
+describe('duration override (design 2026-12-14)', () => {
+	test('idle edit sets a one-shot focus override, consumed by the next startFocus', () => {
+		const { engine, events } = engineWith()
+		engine.editPendingDuration(6 * MIN)
+		expect(engine.plannedTotalMs()).toBe(6 * MIN)
+		expect(engine.getSnapshot().pendingFocusMs).toBe(6 * MIN)
+		expect(types(events)).toEqual(['duration-edited'])
+		engine.startFocus({})
+		expect(engine.getSnapshot().sessionTotalMs).toBe(6 * MIN)
+		expect(engine.getSnapshot().pendingFocusMs).toBeUndefined()
+		expect(engine.getSnapshot().endsAtMs).toBe(t + 6 * MIN)
+		engine.abandon()
+		engine.startFocus({})
+		expect(engine.getSnapshot().sessionTotalMs).toBe(25 * MIN) // one-shot: back to config
+	})
+
+	test('waiting break edit rewrites remaining and planned total; record uses the edited length', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick() // shortBreak pending
+		engine.editPendingDuration(6 * MIN)
+		expect(engine.getSnapshot().remainingMs).toBe(6 * MIN)
+		expect(engine.plannedTotalMs()).toBe(6 * MIN)
+		engine.start()
+		expect(types(events)).toEqual(['focus-started', 'focus-completed', 'duration-edited', 'break-started'])
+		const breakEnd = t + 6 * MIN
+		t += 6 * MIN
+		engine.tick()
+		const rec = events.find((e) => e.type === 'break-completed')!.record!
+		expect(rec.durationMinutes).toBe(6)
+		expect(rec.startMs).toBe(breakEnd - 6 * MIN)
+		expect(rec.endMs).toBe(breakEnd)
+	})
+
+	test('long break edit follows the same path', () => {
+		const { engine, events } = engineWith({ longBreakInterval: 1 })
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick() // longBreak pending
+		expect(engine.getSnapshot().phase).toBe('longBreak')
+		engine.editPendingDuration(20 * MIN)
+		engine.start()
+		t += 20 * MIN
+		engine.tick()
+		const rec = events.find((e) => e.type === 'break-completed')!.record!
+		expect(rec.durationMinutes).toBe(20)
+	})
+
+	test('edit is a silent no-op in running/paused focus and running/paused break', () => {
+		const setups: Array<(e: TimerEngine) => void> = [
+			(e) => e.startFocus({}), // running focus
+			(e) => { e.startFocus({}); t += 5 * MIN; e.pause() }, // paused focus
+			(e) => { e.startFocus({}); t += 25 * MIN; e.tick(); e.start() }, // running break
+			(e) => { e.startFocus({}); t += 25 * MIN; e.tick(); e.start(); t += 2 * MIN; e.pause() }, // paused break
+		]
+		for (const setup of setups) {
+			const { engine, events } = engineWith()
+			setup(engine)
+			const before = engine.getSnapshot()
+			const count = events.length
+			engine.editPendingDuration(9 * MIN)
+			expect(engine.getSnapshot()).toEqual(before)
+			expect(events.length).toBe(count)
+		}
+	})
+
+	test('isDurationEditable: idle and waiting break true; running/paused phases false', () => {
+		const { engine } = engineWith()
+		expect(engine.isDurationEditable()).toBe(true) // idle
+		engine.startFocus({})
+		expect(engine.isDurationEditable()).toBe(false) // running focus
+		engine.pause()
+		expect(engine.isDurationEditable()).toBe(false) // paused focus
+		engine.start()
+		t += 25 * MIN
+		engine.tick()
+		expect(engine.isDurationEditable()).toBe(true) // waiting break
+		engine.start()
+		expect(engine.isDurationEditable()).toBe(false) // running break
+		engine.pause()
+		expect(engine.isDurationEditable()).toBe(false) // paused break
+	})
+
+	test('non-positive or non-finite ms is a no-op even when editable', () => {
+		const { engine, events } = engineWith()
+		for (const bad of [0, -1000, NaN, Infinity]) {
+			engine.editPendingDuration(bad)
+		}
+		expect(engine.getSnapshot()).toEqual(idleSnapshot())
+		expect(events).toHaveLength(0)
+	})
+
+	test('break edit does not leak into the next focus after skipBreak', () => {
+		const { engine } = engineWith()
+		engine.startFocus({})
+		t += 25 * MIN
+		engine.tick()
+		engine.editPendingDuration(9 * MIN)
+		engine.skipBreak()
+		expect(engine.getSnapshot().phase).toBe('idle')
+		expect(engine.plannedTotalMs()).toBe(25 * MIN)
 	})
 })

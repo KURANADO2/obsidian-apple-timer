@@ -41,9 +41,12 @@ export class TimerEngine {
 
 	/** title/anchor of the last COMPLETED focus — inherited by auto-started focuses */
 	private lastCompleted: { title: string; anchor: Anchor | null } | null = null
-	/** planned length of the current focus session as configured when it started
-	 *  (immune to later setConfig, which only affects subsequent phases) */
+	/** planned length of the current phase (focus or break) as fixed when it began
+	 *  (immune to later setConfig, which only affects subsequent phases);
+	 *  a waiting break's planned length follows editPendingDuration overrides */
 	private sessionTotalMs = 0
+	/** one-shot override for the NEXT focus, set while idle; consumed by startFocus */
+	private pendingFocusMs: number | null = null
 	/** false while a break sits un-started; decides 'break-started' vs 'resumed' */
 	private hasStartedCurrentPhase = false
 
@@ -65,7 +68,8 @@ export class TimerEngine {
 		this.phase = 'focus'
 		this.running = true
 		this.startedAtMs = now
-		this.sessionTotalMs = this.config.focusMinutes * MINUTE_MS
+		this.sessionTotalMs = this.pendingFocusMs ?? this.config.focusMinutes * MINUTE_MS
+		this.pendingFocusMs = null
 		this.endsAtMs = now + this.sessionTotalMs
 		this.remainingMs = null
 		this.title = opts.title ?? ''
@@ -136,6 +140,39 @@ export class TimerEngine {
 		this.config = config
 	}
 
+	/**
+	 * One-shot override of the pending phase's length (ring-clock click edit / wheel).
+	 * Editable only while idle (next focus) or a break waiting to start; running and
+	 * paused phases keep their schedule. Range clamping is the view's job — the engine
+	 * only guards positive finite values. Illegal calls are silent no-ops.
+	 */
+	editPendingDuration(ms: number): void {
+		if (!Number.isFinite(ms) || ms <= 0) return
+		if (this.phase === 'idle') {
+			this.pendingFocusMs = ms
+		} else if (this.isDurationEditable()) {
+			this.remainingMs = ms
+			this.sessionTotalMs = ms
+		} else {
+			return
+		}
+		this.emit('duration-edited')
+	}
+
+	/** true in the two waiting windows: idle, or a break that has never started */
+	isDurationEditable(): boolean {
+		return this.phase === 'idle'
+			|| ((this.phase === 'shortBreak' || this.phase === 'longBreak')
+				&& !this.running && !this.hasStartedCurrentPhase)
+	}
+
+	/** planned length of the phase the ring shows — override-aware (idle: next focus) */
+	plannedTotalMs(): number {
+		return this.phase === 'idle'
+			? this.pendingFocusMs ?? this.config.focusMinutes * MINUTE_MS
+			: this.sessionTotalMs
+	}
+
 	/** called every second by main; completes the phase when due (running only) */
 	tick(): void {
 		if (!this.running || this.endsAtMs === null) return
@@ -159,6 +196,10 @@ export class TimerEngine {
 			title: this.title,
 			anchor: this.anchor ? { ...this.anchor } : null,
 			interruptions: this.interruptions,
+			// optional fields stay absent when unset so idle/legacy snapshot shapes
+			// are byte-identical to the pre-override format
+			...(this.sessionTotalMs > 0 ? { sessionTotalMs: this.sessionTotalMs } : {}),
+			...(this.pendingFocusMs !== null ? { pendingFocusMs: this.pendingFocusMs } : {}),
 		}
 	}
 
@@ -237,6 +278,7 @@ export class TimerEngine {
 		this.running = false
 		this.endsAtMs = null
 		this.remainingMs = (longDue ? this.config.longBreakMinutes : this.config.shortBreakMinutes) * MINUTE_MS
+		this.sessionTotalMs = this.remainingMs // the break's planned total now has an owner
 		this.startedAtMs = null
 		this.hasStartedCurrentPhase = false
 		this.emit('focus-completed', record)
@@ -245,7 +287,9 @@ export class TimerEngine {
 
 	private completeBreak(): void {
 		const wasLong = this.phase === 'longBreak'
-		const totalMs = (wasLong ? this.config.longBreakMinutes : this.config.shortBreakMinutes) * MINUTE_MS
+		// planned total, not the current config: a pre-start edit (or a config change
+		// mid-break) must not rewrite the length actually rested
+		const totalMs = this.sessionTotalMs
 		const endMs = this.endsAtMs ?? this.now()
 		// breaks are logged too — green apple rows (user decision 2026-12-01);
 		// the rest window is the scheduled span, pauses excluded
@@ -284,6 +328,8 @@ export class TimerEngine {
 		this.endsAtMs = null
 		this.remainingMs = null
 		this.startedAtMs = null
+		this.sessionTotalMs = 0
+		// pendingFocusMs is NOT cleared here — it is consumed only by startFocus
 		this.hasStartedCurrentPhase = false
 		// idle shows a clean panel: the finished session's context must not linger
 		// (auto-start inheritance reads lastCompleted, which stays untouched)

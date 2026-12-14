@@ -18,6 +18,10 @@ export interface TimerSnapshot {
   title: string
   anchor: Anchor | null
   interruptions: number
+  /** 本 phase 的计划总长（focus/break；含一次性编辑覆盖）。idle 或 legacy 快照可缺省 */
+  sessionTotalMs?: number
+  /** idle 下对下一次 focus 的一次性时长覆盖；开始即消耗。无覆盖时缺省 */
+  pendingFocusMs?: number
 }
 
 export interface TimerConfig {
@@ -49,6 +53,7 @@ export type TimerEventType =
   | 'focus-started' | 'focus-completed' | 'focus-abandoned'
   | 'break-started' | 'break-completed' | 'break-skipped'
   | 'paused' | 'resumed' | 'interruption' | 'tick'
+  | 'duration-edited'
 
 export interface TimerEvent {
   type: TimerEventType
