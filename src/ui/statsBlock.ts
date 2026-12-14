@@ -7,10 +7,13 @@ import {
 } from '../records/heatmap'
 import type { HeatmapCell, HeatmapModel } from '../records/heatmap'
 import { buildOrchardModel, lruSet } from '../records/orchard'
+import { buildWeekOrchardModel } from '../records/weekOrchard'
 import type { RecordIndex } from '../records/index'
 import type { Settings } from '../settings'
 import { renderOrchardDom } from './orchardBlock'
 import type { OrchardPrev } from './orchardBlock'
+import { renderWeekOrchardDom } from './weekOrchardBlock'
+import type { WeekPrev } from './weekOrchardBlock'
 
 export interface StatsBlockDeps {
 	app: App
@@ -41,6 +44,8 @@ export class StatsBlockRegistry {
 	private dirtyTimerId: number | null = null
 	/** per-block-source animation memory, survives CodeMirror widget remounts (design §9.4) */
 	private animCache = new Map<string, OrchardPrev>()
+	/** week-orchard counterpart — separate type, never mixed with the year cache (design §6.5) */
+	private weekAnimCache = new Map<string, WeekPrev>()
 
 	constructor(private deps: StatsBlockDeps) {}
 
@@ -79,6 +84,7 @@ export class StatsBlockRegistry {
 			this.dirtyTimerId = null
 		}
 		this.animCache.clear()
+		this.weekAnimCache.clear()
 	}
 
 	private async render(block: LiveBlock): Promise<void> {
@@ -94,6 +100,16 @@ export class StatsBlockRegistry {
 					void openDayLogAt(this.deps, dayKey, sourcePath)
 				})
 				lruSet(this.animCache, block.source, next, ANIM_CACHE_MAX)
+				return
+			}
+			if (params.view === 'week') {
+				const model = buildWeekOrchardModel(records, this.deps.getSettings(), Date.now())
+				model.warnings = [...params.warnings, ...model.warnings]
+				const prev = this.weekAnimCache.get(block.source) ?? null
+				const next = renderWeekOrchardDom(block.el, model, prev, (dayKey, sourcePath) => {
+					void openDayLogAt(this.deps, dayKey, sourcePath)
+				})
+				lruSet(this.weekAnimCache, block.source, next, ANIM_CACHE_MAX)
 				return
 			}
 			const model = buildHeatmapModel(params, records, this.deps.getSettings(), Date.now())

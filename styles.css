@@ -694,3 +694,79 @@ body.theme-dark .at-twig {
 	.at-twig-pop,
 	.at-twig-pulsing { animation: none; }
 }
+
+/* ---- week orchard (apple-stats view: week, design 2026-12-14 §6) ---- */
+
+.at-week {
+	max-width: 460px;
+	margin: 0 auto;
+}
+
+.at-week-head {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	margin-bottom: 4px;
+}
+
+.at-week-warn,
+.at-week-empty {
+	color: var(--text-faint);
+	font-size: var(--font-ui-smaller);
+}
+
+.at-week-svg {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+
+/* past/today day-trees open the day's log; future trees stay inert */
+.at-week-clickable {
+	cursor: pointer;
+}
+
+.at-week-future {
+	opacity: 0.26;
+}
+
+/* today's ground patch reads brighter in both themes (shared palette untouched) */
+.at-week-grass-today {
+	filter: brightness(1.18) saturate(1.08);
+}
+
+.at-week-label {
+	fill: var(--text-muted);
+	font-size: 10px;
+}
+
+.at-week-label-date {
+	fill: var(--text-faint);
+	font-size: 8.5px;
+}
+
+/* after the date rule so today's MmmD line is accent too */
+.at-week-label-today {
+	fill: var(--text-accent);
+	font-weight: 700;
+}
+
+.at-week-label-future {
+	opacity: 0.45;
+}
+
+/* new-fruit pop-in; only genuinely-new apples get this class (design §6.4.5) */
+@keyframes at-week-pop {
+	0% { opacity: 0; transform: scale(0); }
+	65% { opacity: 1; transform: scale(1.18); }
+	100% { opacity: 1; transform: scale(1); }
+}
+
+.at-week-pop {
+	animation: at-week-pop 0.55s cubic-bezier(0.34, 1.4, 0.44, 1) both;
+	transform-box: fill-box;
+	transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.at-week-pop { animation: none; }
+}
