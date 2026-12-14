@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { appleRow, interruptButtonLabel, msToNextSecondBoundary, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRow } from '../src/ui/viewHelpers'
+import { appleRow, interruptButtonLabel, msToNextSecondBoundary, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
+import type { TwigRenderState } from '../src/ui/viewHelpers'
 
 describe('msToNextSecondBoundary', () => {
 	test('fractional remainder → delay is exactly the fractional part (tick lands on the flip)', () => {
@@ -186,5 +187,63 @@ describe('twigAnimDiff', () => {
 
 	test('state unchanged (per-second re-render) → nothing replays', () => {
 		expect(twigAnimDiff({ filled: 2, fallen: 1 }, { filled: 2, fallen: 1 })).toEqual({ popSlot: null, dropFallen: false })
+	})
+})
+
+describe('twigRenderUnchanged (skip-rebuild equality, fix D1)', () => {
+	const base: TwigRenderState = {
+		interval: 4,
+		state: { filled: 2, pulsingIndex: 2, fallenDisplayed: 1, fallenExtra: 0 },
+	}
+	const clone = (): TwigRenderState => ({ interval: base.interval, state: { ...base.state } })
+
+	test('null prev (first twig frame / after dots) → must rebuild', () => {
+		expect(twigRenderUnchanged(null, base)).toBe(false)
+	})
+
+	test('all fields equal (fresh objects) → skip rebuild, keep mounted SVG + animations', () => {
+		expect(twigRenderUnchanged(base, clone())).toBe(true)
+	})
+
+	test('filled change → rebuild', () => {
+		const next = clone()
+		next.state.filled = 3
+		expect(twigRenderUnchanged(base, next)).toBe(false)
+	})
+
+	test('pulsingIndex change (focus start/stop) → rebuild', () => {
+		const stopped = clone()
+		stopped.state.pulsingIndex = null
+		expect(twigRenderUnchanged(base, stopped)).toBe(false)
+		const started: TwigRenderState = { interval: 4, state: { filled: 2, pulsingIndex: 2, fallenDisplayed: 1, fallenExtra: 0 } }
+		const idle: TwigRenderState = { interval: 4, state: { ...started.state, pulsingIndex: null } }
+		expect(twigRenderUnchanged(idle, started)).toBe(false)
+		const moved = clone()
+		moved.state.pulsingIndex = 3
+		expect(twigRenderUnchanged(base, moved)).toBe(false)
+	})
+
+	test('fallenDisplayed change → rebuild', () => {
+		const next = clone()
+		next.state.fallenDisplayed = 2
+		expect(twigRenderUnchanged(base, next)).toBe(false)
+	})
+
+	test('fallenExtra change (7th+ fallen, "+N" text) → rebuild', () => {
+		const capped: TwigRenderState = { interval: 4, state: { filled: 2, pulsingIndex: null, fallenDisplayed: 6, fallenExtra: 0 } }
+		const more: TwigRenderState = { interval: 4, state: { ...capped.state, fallenExtra: 1 } }
+		expect(twigRenderUnchanged(capped, more)).toBe(false)
+	})
+
+	test('interval change (layout differs) → rebuild even when row state is equal', () => {
+		const next = clone()
+		next.interval = 6
+		expect(twigRenderUnchanged(base, next)).toBe(false)
+	})
+
+	test('per-second tick with identical twigRow output → skip', () => {
+		const a: TwigRenderState = { interval: 4, state: twigRow(4, 2, 1, true) }
+		const b: TwigRenderState = { interval: 4, state: twigRow(4, 2, 1, true) }
+		expect(twigRenderUnchanged(a, b)).toBe(true)
 	})
 })

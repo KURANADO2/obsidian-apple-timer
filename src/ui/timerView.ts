@@ -7,7 +7,8 @@ import type { TimerEngine } from '../timer/engine'
 import type { Anchor, Phase, TimerSnapshot } from '../types'
 import type { TwigPrev } from './twigBlock'
 import { renderTwigDom } from './twigBlock'
-import { appleRow, interruptButtonLabel, msToNextSecondBoundary, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset, twigLayout, twigRow } from './viewHelpers'
+import type { TwigRenderState } from './viewHelpers'
+import { appleRow, interruptButtonLabel, msToNextSecondBoundary, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
 
 export const VIEW_TYPE = 'apple-timer-view'
 
@@ -74,6 +75,8 @@ export class TimerView extends ItemView {
 	private pendingAnchor: Anchor | null = null
 	/** twig animation diff baseline; null = first twig frame (no animation), reset when switching back to dots */
 	private lastTwigState: TwigPrev | null = null
+	/** last BUILT twig render state (full row + interval); equal state skips the DOM rebuild so in-flight animations survive same-tick re-renders (fix D1) */
+	private lastTwigRender: TwigRenderState | null = null
 
 	constructor(leaf: WorkspaceLeaf, ctx: TimerViewCtx) {
 		super(leaf)
@@ -399,15 +402,25 @@ export class TimerView extends ItemView {
 	}
 
 	private renderApples(snap: TimerSnapshot, settings: Settings): void {
-		this.applesEl.empty()
 		if (settings.panelCycleStyle === 'twig') {
 			const state = twigRow(settings.longBreakInterval, snap.cycleIndex, snap.cycleFallen, snap.phase === 'focus' && snap.running)
+			const render: TwigRenderState = { interval: settings.longBreakInterval, state }
+			// full state unchanged → keep the mounted SVG and its in-flight
+			// pop/drop/pulse animations; engine events, clock ticks and heartbeats
+			// re-render several times per second boundary, and rebuilding here
+			// used to kill the increment animations within milliseconds (D1)
+			if (twigRenderUnchanged(this.lastTwigRender, render)) return
 			const layout = twigLayout(settings.longBreakInterval)
+			this.applesEl.empty()
 			this.lastTwigState = renderTwigDom(this.applesEl, state, layout, this.lastTwigState)
+			this.lastTwigRender = render
 			return
 		}
-		// dots: pixel-identical legacy path; switching back resets the twig baseline
+		// dots: pixel-identical legacy path; switching back resets both twig
+		// caches so a later return to twig rebuilds calmly (first frame, no pop)
 		this.lastTwigState = null
+		this.lastTwigRender = null
+		this.applesEl.empty()
 		const state = appleRow(settings.longBreakInterval, snap.cycleIndex, snap.phase === 'focus' && snap.running)
 		for (let i = 0; i < settings.longBreakInterval; i++) {
 			const apple = this.applesEl.createDiv({ cls: 'at-apple' })

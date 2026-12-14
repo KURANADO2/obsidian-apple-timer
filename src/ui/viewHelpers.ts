@@ -132,6 +132,34 @@ export function twigAnimDiff(
 	}
 }
 
+/** everything renderTwigDom draws from: the row state plus the slot count (layout) */
+export interface TwigRenderState {
+	interval: number
+	state: TwigRowState
+}
+
+/**
+ * Skip-rebuild equality for the panel twig (fix D1): the panel re-renders on
+ * every engine event, clock tick and heartbeat — often several times within
+ * one event loop. Rebuilding the SVG each time kills the increment-only pop /
+ * drop animations milliseconds after they start. When the FULL render state
+ * is unchanged (all four row fields + interval), the mounted SVG and its
+ * in-flight animations are kept as-is; any change rebuilds and plays the diff.
+ * TwigPrev{filled,fallen} alone is NOT enough — pulsingIndex (focus start/stop)
+ * and interval (layout) changes must rebuild too. null prev = first twig frame
+ * (or return from dots, whose DOM replaced the twig) → always rebuild.
+ */
+export function twigRenderUnchanged(prev: TwigRenderState | null, next: TwigRenderState): boolean {
+	if (prev === null) return false
+	return (
+		prev.interval === next.interval
+		&& prev.state.filled === next.state.filled
+		&& prev.state.pulsingIndex === next.state.pulsingIndex
+		&& prev.state.fallenDisplayed === next.state.fallenDisplayed
+		&& prev.state.fallenExtra === next.state.fallenExtra
+	)
+}
+
 // ---- peers section (presence) ----
 
 /** phase words for peer cards — same vocabulary as the panel's own phase label */
