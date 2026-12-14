@@ -78,6 +78,42 @@ describe('parseStatsBlockParams', () => {
 		expect(p.warnings.some((w) => w.includes('range ignored for orchard'))).toBe(false)
 	})
 
+	test('week view accepted without warnings', () => {
+		const p = parseStatsBlockParams('view: week')
+		expect(p.view).toBe('week')
+		expect(p.warnings).toEqual([])
+	})
+
+	test('week ignores range with a warning', () => {
+		const p = parseStatsBlockParams('view: week\nrange: 90d')
+		expect(p.view).toBe('week')
+		expect(p.warnings).toContain('range ignored for week')
+	})
+
+	test('week ignores year with a warning', () => {
+		const p = parseStatsBlockParams('view: week\nyear: 2025')
+		expect(p.view).toBe('week')
+		expect(p.warnings).toContain('year ignored for week')
+	})
+
+	test('week with both range and year warns for each', () => {
+		const p = parseStatsBlockParams('view: week\nrange: 90d\nyear: 2025')
+		expect(p.warnings).toContain('range ignored for week')
+		expect(p.warnings).toContain('year ignored for week')
+	})
+
+	test('heatmap range regression: rangeDays kept, no week warnings', () => {
+		const p = parseStatsBlockParams('view: heatmap\nrange: 90d')
+		expect(p.rangeDays).toBe(90)
+		expect(p.warnings.some((w) => w.includes('ignored for week'))).toBe(false)
+	})
+
+	test('orchard range regression: orchard warning kept, no week warnings', () => {
+		const p = parseStatsBlockParams('view: orchard\nrange: 90d')
+		expect(p.warnings).toContain('range ignored for orchard — the orchard renders a whole year')
+		expect(p.warnings.some((w) => w.includes('ignored for week'))).toBe(false)
+	})
+
 	test('unknown key warns', () => {
 		expect(parseStatsBlockParams('color: red').warnings[0]).toContain('Unknown option "color"')
 	})

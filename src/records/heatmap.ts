@@ -9,10 +9,10 @@ import type { IndexedRecord } from './index'
 import type { Settings } from '../settings'
 
 export interface StatsBlockParams {
-	/** normalized lowercase; 'heatmap' (default) or 'orchard'; unknown values fall back to heatmap with a warning */
+	/** normalized lowercase; 'heatmap' (default), 'orchard' or 'week'; unknown values fall back to heatmap with a warning */
 	view: string
 	rangeDays: number
-	/** orchard: the calendar year to render; defaults to the current local year */
+	/** orchard: the calendar year to render; defaults to the current local year; ignored by week */
 	year: number
 	warnings: string[]
 }
@@ -37,6 +37,7 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 	let rangeDays = DEFAULT_RANGE_DAYS
 	let year = defaultYear
 	let rangePresent = false
+	let yearPresent = false
 
 	for (const rawLine of source.split(/\r?\n/)) {
 		const line = rawLine.trim()
@@ -49,7 +50,7 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 		const key = m[1].toLowerCase()
 		const value = m[2].trim().toLowerCase()
 		if (key === 'view') {
-			if (value === 'heatmap' || value === 'orchard') {
+			if (value === 'heatmap' || value === 'orchard' || value === 'week') {
 				view = value
 			} else {
 				if (value !== '') warnings.push(`Unknown view "${value}" — showing the heatmap`)
@@ -72,6 +73,7 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 				rangeDays = days
 			}
 		} else if (key === 'year') {
+			yearPresent = true
 			const y = Number(value)
 			if (YEAR_RE.test(value) && y >= MIN_YEAR && y <= MAX_YEAR) {
 				year = y
@@ -85,6 +87,10 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 	}
 	if (view === 'orchard' && rangePresent) {
 		warnings.push('range ignored for orchard — the orchard renders a whole year')
+	}
+	if (view === 'week') {
+		if (rangePresent) warnings.push('range ignored for week')
+		if (yearPresent) warnings.push('year ignored for week')
 	}
 	return { view, rangeDays, year, warnings }
 }
