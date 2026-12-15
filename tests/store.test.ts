@@ -268,3 +268,48 @@ describe('obsidianVaultIO list/stat', () => {
 		expect(await io.stat('gone.md')).toBeNull()
 	})
 })
+
+describe('write: interruption child lines', () => {
+	const notes = [{ text: 'Slack', type: 'external' as const, atMs: new Date(2026, 11, 1, 10, 5).getTime() }]
+	const child = '\t- (distraction:: Slack) (type:: external) (at:: 10:05)'
+
+	test('existing file: record line + children in ONE append, children right after', async () => {
+		io.dirs.add('Apple')
+		io.files.set('Apple/2026-12.md', '# Apple Timer Log 2026-12\n\n')
+		const r = rec({ interruptions: 1, interruptionNotes: notes })
+		await storeWith().write(r)
+		expect(io.calls.filter((c) => c.startsWith('append:'))).toHaveLength(1)
+		expect(io.files.get('Apple/2026-12.md')).toBe(
+			`# Apple Timer Log 2026-12\n\n${formatRecordLine(r)}\n${child}\n`
+		)
+	})
+
+	test('new file: header append + one record append carrying children', async () => {
+		const r = rec({ interruptions: 1, interruptionNotes: notes })
+		await storeWith().write(r)
+		expect(io.calls.filter((c) => c.startsWith('append:'))).toHaveLength(2)
+		expect(io.files.get('Apple/2026-12.md')).toBe(
+			`# Apple Timer Log 2026-12\n\n${formatRecordLine(r)}\n${child}\n`
+		)
+	})
+
+	test('abandoned records carry children too', async () => {
+		io.dirs.add('Apple')
+		io.files.set('Apple/2026-12.md', '')
+		const r = rec({ status: 'abandoned', interruptions: 1, interruptionNotes: notes })
+		await storeWith().write(r)
+		expect(io.files.get('Apple/2026-12.md')).toContain(child)
+	})
+
+	test('logging off → zero IO calls even with notes', async () => {
+		await storeWith({ enableLogging: false }).write(rec({ interruptions: 1, interruptionNotes: notes }))
+		expect(io.calls).toEqual([])
+	})
+
+	test('no notes → content byte-identical to the pre-feature write', async () => {
+		io.dirs.add('Apple')
+		io.files.set('Apple/2026-12.md', '')
+		await storeWith().write(rec())
+		expect(io.files.get('Apple/2026-12.md')).toBe(`${formatRecordLine(rec())}\n`)
+	})
+})

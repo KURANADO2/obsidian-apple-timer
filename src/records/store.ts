@@ -2,7 +2,7 @@ import { TFile, Vault } from 'obsidian'
 import { childIndentFor } from '../anchor/taskLine'
 import type { Settings } from '../settings'
 import type { SessionRecord } from '../types'
-import { fileHeaderLine, formatRecordLine, formatTaskChildLine, rotationFilePath } from './format'
+import { fileHeaderLine, formatInterruptionChildLines, formatRecordLine, formatTaskChildLine, rotationFilePath } from './format'
 
 /**
  * Thin IO seam so RecordStore logic is testable with an in-memory fake.
@@ -92,7 +92,12 @@ export class RecordStore {
 			if (!(await this.io.exists(filePath))) {
 				await this.io.append(filePath, `${fileHeaderLine(s.rotation, r.startMs)}\n\n`)
 			}
-			await this.io.append(filePath, `${formatRecordLine(r)}\n`)
+			// record line + interruption children in ONE append: two appends could
+			// interleave with a peer-copy write and orphan the children under
+			// someone else's record (design review risk 2)
+			let text = `${formatRecordLine(r)}\n`
+			for (const line of formatInterruptionChildLines(r)) text += `${line}\n`
+			await this.io.append(filePath, text)
 		}
 
 		// abandoned sessions and breaks never get a child line (spec §8.5.5)
