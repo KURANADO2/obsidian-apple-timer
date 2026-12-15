@@ -18,6 +18,7 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 - **Markdown log** — every completed focus session is appended as a dataview-friendly list item in `Apple/YYYY-MM.md` (rotation: none/daily/monthly/yearly); completed breaks are logged too, marked 🍏 instead of 🍎; append-only writes, safe for iCloud/git-synced vaults
 - **Stats code block** — a GitHub-style heatmap, year tree or week orchard of your focus history right inside any note via an `apple-stats` code block, zero dependencies (no Dataview needed); see [Stats code block](#stats-code-block)
 - **Attention badges** — cumulative focus time beside note titles and 🍎 counts at anchored task line ends, in both views; read-only and live-refreshing; see [Attention badges](#attention-badges)
+- **Estimate vs actual** — estimate a task in apples from the right-click menu (`est:: N`), compare estimate vs actual at the task line end, and get a calibration verdict after 20 tracked sessions; see [Estimate vs actual](#estimate-vs-actual)
 - **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; repeat 1–5 times so you don't miss it; preview button; optional desktop notification
 - **Survives restarts** — timer state persists in `data.json`; if a focus session fully elapsed while Obsidian was closed, a dialog asks whether you completed it (nothing is silently dropped or double-recorded)
 - **Mobile-friendly** — no Node-only APIs, `isDesktopOnly: false`; missing APIs (Notification, AudioContext) degrade silently
@@ -100,6 +101,8 @@ Child lines are separate list items with their own fields, so dataviewjs can que
 	- [🍎:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)
 ```
 
+**Estimate field** (on the task line, not the record line): right-click → Estimate writes `(est:: N)` — a positive integer, placed after the task text and before the `^apple-…` reference, space-separated like every inline field. Dataview renders it as a chip in reading view and can query it via `file.lists` (FLATTEN). Re-estimating replaces the value; the custom modal's empty input removes the field. The record line and task child line formats are unchanged.
+
 **Per-task focus summary** — paste into any note as a `dataviewjs` block (adjust the folder to your Log folder setting):
 
 ```dataviewjs
@@ -137,8 +140,8 @@ range: 30d
 ```
 ````
 
-1. `view` — `heatmap` (default), `orchard` (the year tree below) or `week` (the week orchard below); unknown values fall back to heatmap with a note in the block
-2. `range` — `90d` (default), `12w`, or a bare day count; capped at 730 days; ignored when `view: orchard` or `view: week`
+1. `view` — `heatmap` (default), `orchard` (the year tree below), `week` (the week orchard below) or `calibration` (the estimate verdict below); unknown values fall back to heatmap with a note in the block
+2. `range` — `90d` (default), `12w`, or a bare day count; capped at 730 days; ignored when `view: orchard`, `view: week` or `view: calibration`
 
 What the heatmap counts: your own **completed** focus sessions — abandoned sessions, 🍏 break rows and rows copied from peers are excluded. Each filled cell's shade steps up once per session-length of focus minutes under your current focus duration, capped at four steps. Hover a cell for its date, session count and minutes; click a filled cell to open that day's log file (when the current rotation layout has no file for that day, the file the records actually live in is opened instead). The block refreshes itself when a session completes, when log files change on disk, and when the day rolls over.
 
@@ -187,6 +190,22 @@ Notes with anchored focus sessions show where your attention went:
 2. **Task line badge** — at the end of a task line carrying a `^apple-…` block reference, the cumulative number of completed focus sessions for that task, e.g. `🍎 3`; older `^pomo-…` references count too
 
 Both badges appear in reading view and live preview, and recompute when a session completes, when log files change on disk, and when settings are saved. The counting rule matches the heatmap: only your own **completed** focus sessions count; notes and tasks without records show nothing. Badges are read-only decorations — they never modify note text, block references or the cursor, and the title badge cannot leak into file renames. Toggle: **Show attention badges** (on by default). The task count can be turned off independently (**Show apple counts on task lines**) and drawn either as a multiplier (`🍎×3`, default) or as one apple per session (**Task apple style** → Repeated apples); a long apple row wraps instead of overflowing.
+
+## Estimate vs actual
+
+Plan in apples, then see how the plan held up:
+
+1. **Estimate** — right-click a task line → **🍎 Estimate 1 / 3 / 5**, or **🍎 Estimate custom…** for any number (empty input clears the estimate). The field lands on the task line as `(est:: N)`, before the `^apple-…` reference; with **Auto-append block references** on, estimating a task also gives it a block reference so sessions can attach
+2. **Compare** — the task badge shows `est 2` right after writing, and `est 2 · 🍎×3` once sessions complete (repeat style keeps its apple row). Both views stay in sync; the panel anchor, task picker and shared presence text strip the field so task text stays clean
+3. **Calibrate** — add a calibration view to any note:
+
+````markdown
+```apple-stats
+view: calibration
+```
+````
+
+The verdict counts **checked tasks that carry an estimate**: actual = all your own completed focus sessions anchored to the task (sessions run after checking count too), and the ratio is total actual ÷ total estimated. After **20 tracked sessions** across those tasks it tells you e.g. `Your estimates run 1.6× optimistic`; below the threshold it shows how many sessions are still needed. Conservative estimates show the reciprocal (`1.3× conservative` means you plan about 1.3× the apples tasks take). Only files that anchored records are read — no whole-vault scan. `range` and `year` are ignored, each with a warning line in the block.
 
 ## Settings
 
