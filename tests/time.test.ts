@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { dayKey, formatClock, formatDateTime, formatDateTimeOffset, parseDateTime } from '../src/format/time'
+import { dayKey, formatClock, formatDateTime, formatDateTimeOffset, formatTimeOfDay, parseDateTime } from '../src/format/time'
 
 describe('formatDateTime', () => {
 	test('formats local YYYY-MM-DD HH:mm', () => {
@@ -68,5 +68,12 @@ describe('timezone-aware record timestamps', () => {
 	test('legacy space/T forms without offset still parse as local time', () => {
 		expect(parseDateTime('2026-12-09 11:36')).toBe(new Date(2026, 11, 9, 11, 36).getTime())
 		expect(parseDateTime('2026-12-09T11:36')).toBe(new Date(2026, 11, 9, 11, 36).getTime())
+	})
+})
+
+describe('formatTimeOfDay', () => {
+	test('formats local HH:mm with zero padding', () => {
+		expect(formatTimeOfDay(new Date(2026, 11, 1, 14, 2).getTime())).toBe('14:02')
+		expect(formatTimeOfDay(new Date(2026, 11, 1, 0, 5).getTime())).toBe('00:05')
 	})
 })

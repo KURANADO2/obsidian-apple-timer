@@ -75,6 +75,22 @@
 | `anchor` | 指向锚定笔记的 wikilink，任务级锚点带 `#^apple-…` 块（取名 `anchor` 是因为 dataview 在列表项上保留了 `task` 键名）；从对方抄来的行不带 anchor |
 | `author` | 仅在设置中填写后写入；从对方抄来的行带对方的 author，面板今日小结只统计自己 author（或无 author）的行。房间信任模型下的例外：某 peer 的 author 与你的 Author 同名时，其抄来行会计入你的今日小结 |
 
+**中断子行（速记）**：focus 进行中按 **Interrupted +1** 会展开一行可选输入——写下是什么拉走了你，选 Internal（自己想起某事）或 External（有人/外部来找），也可以直接回车/Esc 只计数。每条留了速记的中断以缩进子行紧跟在所属记录行之后追加（记录行本身不变；跳过的中断只计数，所以 `interruptions` 可以大于子行数）：
+
+```markdown
+- 🍎 (title:: Write the design doc) (start:: 2026-12-01T10:00:00+08:00) (end:: 2026-12-01T10:25:00+08:00) (dur:: 25) (status:: done) (kind:: focus) (interruptions:: 2)
+	- (distraction:: Slack 找我) (type:: external) (at:: 10:05)
+	- (distraction:: 想起要取快递) (type:: internal) (at:: 10:17)
+```
+
+| 字段 | 含义 |
+|---|---|
+| `distraction` | 是什么拉走了你；只选分类不写字时省略；与 `title` 同样净化 |
+| `type` | `internal`（自己想起）或 `external`（有人/外部来找）；未分类时省略 |
+| `at` | 按下按钮时刻的本地 `HH:mm` 字符串（刻意不是日期对象——子行挂在有日期的记录行下） |
+
+子行是自带字段的独立列表项，dataviewjs 可用 `file.lists` FLATTEN 逐条查询。速记只存本地——共享给同伴的记录只带计数。放弃的时段同样带子行；休息行永远没有
+
 **任务子行**（时段完成后写在锚定任务下方，缩进比任务行深一级并跟随其 Tab/空格风格，放弃的时段不写；可关闭）：
 
 ```markdown

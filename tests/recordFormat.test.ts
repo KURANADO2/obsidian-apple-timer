@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
 	fileHeaderLine,
+	formatInterruptionChildLines,
 	formatRecordLine,
 	formatTaskChildLine,
 	isAppleChildLine,
@@ -314,5 +315,79 @@ describe('format → parse round-trip', () => {
 		expect(got.taskPath).toBe(record.taskPath)
 		expect(got.taskBlockId).toBe(record.taskBlockId)
 		expect(got.author).toBe(record.author)
+	})
+})
+
+describe('formatInterruptionChildLines', () => {
+	const at = new Date(2026, 11, 1, 10, 5).getTime()
+	test('full note → tab child, three space-separated fields in fixed order', () => {
+		const r = rec({ interruptions: 1, interruptionNotes: [{ text: 'Slack 找我', type: 'external', atMs: at }] })
+		expect(formatInterruptionChildLines(r)).toEqual([
+			'\t- (distraction:: Slack 找我) (type:: external) (at:: 10:05)',
+		])
+	})
+	test('empty text omits distraction; null type omits type; at always present', () => {
+		expect(formatInterruptionChildLines(rec({ interruptionNotes: [{ text: '', type: 'external', atMs: at }] })))
+			.toEqual(['\t- (type:: external) (at:: 10:05)'])
+		expect(formatInterruptionChildLines(rec({ interruptionNotes: [{ text: 'x', type: null, atMs: at }] })))
+			.toEqual(['\t- (distraction:: x) (at:: 10:05)'])
+	})
+	test('text is sanitized (:: and parens defused) like titles', () => {
+		const r = rec({ interruptionNotes: [{ text: 'Fix::(edge)', type: null, atMs: at }] })
+		expect(formatInterruptionChildLines(r)).toEqual(['\t- (distraction:: Fix: （edge）) (at:: 10:05)'])
+	})
+	test('no notes / undefined → empty array', () => {
+		expect(formatInterruptionChildLines(rec())).toEqual([])
+		expect(formatInterruptionChildLines(rec({ interruptionNotes: [] }))).toEqual([])
+	})
+})
+
+describe('parseRecordLines: interruption children', () => {
+	test('children attach to the preceding record with reconstructed atMs', () => {
+		const content = formatRecordLine(rec({ interruptions: 2 })) + '\n'
+			+ '\t- (distraction:: Slack) (type:: external) (at:: 10:05)\n'
+			+ '\t- (type:: internal) (at:: 10:17)\n'
+		const [r] = parseRecordLines(content)
+		expect(r.interruptionNotes).toEqual([
+			{ text: 'Slack', type: 'external', atMs: new Date(2026, 11, 1, 10, 5).getTime() },
+			{ text: '', type: 'internal', atMs: new Date(2026, 11, 1, 10, 17).getTime() },
+		])
+	})
+	test('round-trip: format → parse preserves notes', () => {
+		const r = rec({
+			interruptions: 2,
+			interruptionNotes: [
+				{ text: 'Slack 找我', type: 'external', atMs: new Date(2026, 11, 1, 10, 5).getTime() },
+				{ text: '想起快递', type: null, atMs: new Date(2026, 11, 1, 10, 17).getTime() },
+			],
+		})
+		const content = `${formatRecordLine(r)}\n${formatInterruptionChildLines(r).join('\n')}\n`
+		expect(parseRecordLines(content)).toEqual([r])
+	})
+	test('midnight: at earlier than start rolls to the next day', () => {
+		const lateStart = new Date(2026, 11, 1, 23, 50).getTime()
+		const r = rec({ startMs: lateStart, endMs: lateStart + 25 * 60_000, interruptions: 1 })
+		const content = `${formatRecordLine(r)}\n\t- (distraction:: x) (at:: 00:05)\n`
+		expect(parseRecordLines(content)[0].interruptionNotes![0].atMs)
+			.toBe(new Date(2026, 11, 2, 0, 5).getTime())
+	})
+	test('record-shaped line with invalid date breaks the chain — later children ignored', () => {
+		const content = formatRecordLine(rec()) + '\n'
+			+ '- 🍎 (start:: garbage) (end:: garbage) (dur:: 25) (status:: done)\n'
+			+ '\t- (distraction:: orphan) (at:: 10:05)\n'
+		const records = parseRecordLines(content)
+		expect(records).toHaveLength(1)
+		expect(records[0].interruptionNotes).toBeUndefined()
+	})
+	test('legacy content without children parses with no notes field', () => {
+		const [r] = parseRecordLines(formatRecordLine(rec()))
+		expect(r.interruptionNotes).toBeUndefined()
+	})
+	test('user nested bullets without at:: are skipped; orphan children ignored', () => {
+		const content = '\t- (distraction:: orphan) (at:: 10:05)\n'
+			+ formatRecordLine(rec()) + '\n'
+			+ '\t- my own nested note\n'
+		const [r] = parseRecordLines(content)
+		expect(r.interruptionNotes).toBeUndefined()
 	})
 })

@@ -12,6 +12,16 @@ export function formatDateTime(ms: number): string {
 }
 
 /**
+ * local-timezone `HH:mm` — the interruption child line's `at` field. Deliberately
+ * a plain string, not a date object: the child hangs under a dated record line,
+ * and time-of-day grouping (phase 2) works on the string directly.
+ */
+export function formatTimeOfDay(ms: number): string {
+	const d = new Date(ms)
+	return `${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/**
  * local-timezone `YYYY-MM-DDTHH:mm:ss±HH:mm` — the timezone-aware record line
  * timestamp (design §5.7). Offset zero renders `+00:00`, never `Z`.
  */

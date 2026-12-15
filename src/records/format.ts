@@ -1,6 +1,6 @@
-import { formatDateTime, formatDateTimeOffset, parseDateTime } from '../format/time'
+import { formatDateTime, formatDateTimeOffset, formatTimeOfDay, parseDateTime } from '../format/time'
 import type { Rotation } from '../settings'
-import type { SessionRecord } from '../types'
+import type { InterruptionNote, SessionRecord } from '../types'
 
 /** vault-relative log file path for a rotation strategy; date taken in local time */
 export function rotationFilePath(folder: string, rotation: Rotation, dateMs: number): string {
@@ -80,17 +80,28 @@ function parseTaskLink(link: string): { path: string; blockId: string | null } {
 	return { path: `${link}.md`, blockId: null }
 }
 
-/** extract every `- 🍎 …` record line from file content; non-matching lines are skipped */
+/** extract every `- 🍎 …` record line from file content; non-matching lines are skipped.
+ * Indented interruption child lines (quick-note phase 1) attach to the preceding
+ * successfully parsed record; a record-shaped line that fails to parse breaks the
+ * chain so later children are never misattributed to an older record. */
 export function parseRecordLines(content: string): SessionRecord[] {
 	const records: SessionRecord[] = []
+	let lastRecord: SessionRecord | null = null
 	for (const line of content.split('\n')) {
 		const trimmed = line.trimEnd()
 		const m = FIELD_TITLE_LINE.exec(trimmed) ?? PLAIN_TITLE_LINE.exec(trimmed)
-		if (!m?.groups) continue
+		if (!m?.groups) {
+			if (/^- (🍎|🍏)/.test(trimmed)) lastRecord = null
+			else attachInterruptionChild(trimmed, lastRecord)
+			continue
+		}
 		const { title, start, end, dur, status, rest } = m.groups
 		const startMs = parseDateTime(start)
 		const endMs = parseDateTime(end)
-		if (startMs === null || endMs === null) continue
+		if (startMs === null || endMs === null) {
+			lastRecord = null
+			continue
+		}
 
 		const interruptions = /\(interruptions:: (\d+)\)/.exec(rest)?.[1]
 		// `anchor::` is the current key; `task::` rows predate the rename and
@@ -99,7 +110,7 @@ export function parseRecordLines(content: string): SessionRecord[] {
 		const author = /\(author:: (.*)\)$/.exec(rest)?.[1]
 		const task = taskMatch !== undefined ? parseTaskLink(taskMatch) : null
 
-		records.push({
+		const record: SessionRecord = {
 			kind: m.groups.marker === '🍏' ? 'break' : 'focus',
 			title: (title ?? '').trim(),
 			startMs,
@@ -110,9 +121,49 @@ export function parseRecordLines(content: string): SessionRecord[] {
 			taskPath: task?.path ?? null,
 			taskBlockId: task?.blockId ?? null,
 			author: author ?? '',
-		})
+		}
+		records.push(record)
+		lastRecord = record
 	}
 	return records
+}
+
+/**
+ * One interruption child line: `\t- (distraction:: …) (type:: …) (at:: HH:mm)`.
+ * distraction/type are omitted when empty/unclassified; at is always written.
+ * Text is sanitized like titles (:: and half-width parens defused).
+ */
+export function formatInterruptionChildLines(r: SessionRecord): string[] {
+	return (r.interruptionNotes ?? []).map((n) => {
+		const parts: string[] = []
+		const text = sanitizeTitle(n.text)
+		if (text !== '') parts.push(`(distraction:: ${text})`)
+		if (n.type !== null) parts.push(`(type:: ${n.type})`)
+		parts.push(`(at:: ${formatTimeOfDay(n.atMs)})`)
+		return `\t- ${parts.join(' ')}`
+	})
+}
+
+const CHILD_AT = /\(at:: (\d{2}:\d{2})\)/
+
+/**
+ * Attach an indented `- … (at:: HH:mm)` child line to the last parsed record.
+ * atMs is rebuilt from the record's local start date + HH:mm; an instant earlier
+ * than startMs rolls to the next day (a session crossing midnight). Anything
+ * else (user's own nested bullets, orphans, malformed times) is ignored.
+ */
+function attachInterruptionChild(line: string, last: SessionRecord | null): void {
+	if (!last || !/^[ \t]+- /.test(line)) return
+	const at = CHILD_AT.exec(line)?.[1]
+	if (at === undefined) return
+	const [h, min] = at.split(':').map(Number)
+	if (h > 23 || min > 59) return
+	const text = /\(distraction:: ([^)]*)\)/.exec(line)?.[1] ?? ''
+	const type = (/\(type:: (internal|external)\)/.exec(line)?.[1] ?? null) as InterruptionNote['type']
+	const d = new Date(last.startMs)
+	let atMs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, min).getTime()
+	if (atMs < last.startMs) atMs += 86_400_000
+	;(last.interruptionNotes ??= []).push({ text, type, atMs })
 }
 
 /**

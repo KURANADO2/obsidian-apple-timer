@@ -77,6 +77,22 @@ Break rows start with 🍏 and carry `(kind:: break)`; every row writes `kind`, 
 | `anchor` | wikilink to the anchored note, `#^apple-…` block for task-level anchors (named `anchor` because dataview reserves `task` on list items); rows copied from peers never carry an anchor |
 | `author` | only when set in Settings; rows copied from peers carry the peer's author, and the panel's today summary counts only rows with your own author (or no author at all). Exception under the room trust model: a peer whose author name equals yours has their copied rows counted as yours |
 
+**Interruption child lines** (quick notes): pressing **Interrupted +1** during focus opens an optional one-line input — write what pulled you away and pick Internal (you remembered something) or External (someone interrupted you), or press Enter/Esc to just count. Each noted interruption is appended as an indented child line right under its record line (the record line itself is unchanged; skipped interruptions only bump the count, so `interruptions` can exceed the number of child lines):
+
+```markdown
+- 🍎 (title:: Write the design doc) (start:: 2026-12-01T10:00:00+08:00) (end:: 2026-12-01T10:25:00+08:00) (dur:: 25) (status:: done) (kind:: focus) (interruptions:: 2)
+	- (distraction:: Slack ping) (type:: external) (at:: 10:05)
+	- (distraction:: Remembered the parcel) (type:: internal) (at:: 10:17)
+```
+
+| Field | Meaning |
+|---|---|
+| `distraction` | what pulled you away; omitted when you only picked a type; sanitized like `title` |
+| `type` | `internal` (your own thought) or `external` (someone/something else); omitted when unclassified |
+| `at` | local `HH:mm` string of the moment you pressed the button (deliberately not a date object — the child hangs under a dated record line) |
+
+Child lines are separate list items with their own fields, so dataviewjs can query them per interruption (`file.lists` FLATTEN). Notes stay local — records shared with peers carry the count only. Abandoned sessions carry child lines too; break rows never do.
+
 **Task child line** (written under the anchored task on completion, indented one level deeper than the task line and matching its tab/space style, never on abandoned sessions; can be disabled):
 
 ```markdown
