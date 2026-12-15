@@ -9,7 +9,7 @@ import type { Anchor, Phase, TimerSnapshot } from '../types'
 import type { TwigPrev } from './twigBlock'
 import { renderTwigDom } from './twigBlock'
 import type { TwigRenderState } from './viewHelpers'
-import { appleRow, interruptButtonLabel, msToNextSecondBoundary, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
+import { appleRow, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
 
 export const VIEW_TYPE = 'apple-timer-view'
 
@@ -450,16 +450,15 @@ export class TimerView extends ItemView {
 		this.noteRowEl.removeClass('at-note-open')
 	}
 
-	/** Enter with text = unclassified submit; empty Enter / Esc = count-only skip */
+	/** Enter with text = unclassified submit; empty Enter / Esc = count-only skip.
+	 * IME composition keys never act — confirming/cancelling candidates belongs
+	 * to the input method, and a wrong submit is permanent in the append-only log */
 	private onNoteKeydown(e: KeyboardEvent): void {
-		if (e.key === 'Enter') {
-			if (this.noteInputEl.value.trim() !== '') {
-				this.ctx.engine.noteInterruption(this.noteInputEl.value, null)
-			}
-			this.disarmNote()
-		} else if (e.key === 'Escape') {
-			this.disarmNote()
-		}
+		const action = noteKeyAction(e, this.noteInputEl.value)
+		if (action === 'ignore') return
+		e.preventDefault()
+		if (action === 'submit') this.ctx.engine.noteInterruption(this.noteInputEl.value, null)
+		this.disarmNote()
 	}
 
 	private renderApples(snap: TimerSnapshot, settings: Settings): void {

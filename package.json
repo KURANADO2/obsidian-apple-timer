@@ -8,7 +8,7 @@
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
 		"build": "tsc -noEmit -skipLibCheck && NODE_ENV=production node esbuild.config.mjs",
-		"test": "vitest run",
+		"test": "vitest run && TZ=America/New_York vitest run --config vitest.dst.config.ts",
 		"lint": "eslint src tests"
 	},
 	"keywords": [

@@ -162,7 +162,9 @@ function attachInterruptionChild(line: string, last: SessionRecord | null): void
 	const type = (/\(type:: (internal|external)\)/.exec(line)?.[1] ?? null) as InterruptionNote['type']
 	const d = new Date(last.startMs)
 	let atMs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, min).getTime()
-	if (atMs < last.startMs) atMs += 86_400_000
+	// calendar day, not +24h: across a DST switch night the wall gap is 23 or 25
+	// hours, and a fixed offset would rebuild the wrong instant (review fix 2)
+	if (atMs < last.startMs) atMs = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, h, min).getTime()
 	;(last.interruptionNotes ??= []).push({ text, type, atMs })
 }
 

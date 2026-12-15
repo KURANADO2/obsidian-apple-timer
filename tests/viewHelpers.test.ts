@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { appleRow, interruptButtonLabel, msToNextSecondBoundary, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
+import { appleRow, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
 import type { TwigRenderState } from '../src/ui/viewHelpers'
 
 describe('msToNextSecondBoundary', () => {
@@ -245,5 +245,28 @@ describe('twigRenderUnchanged (skip-rebuild equality, fix D1)', () => {
 		const a: TwigRenderState = { interval: 4, state: twigRow(4, 2, 1, true) }
 		const b: TwigRenderState = { interval: 4, state: twigRow(4, 2, 1, true) }
 		expect(twigRenderUnchanged(a, b)).toBe(true)
+	})
+})
+
+describe('noteKeyAction (quick-note input keys)', () => {
+	const ev = (over: Partial<{ key: string; isComposing: boolean; keyCode: number }> = {}) => ({
+		key: 'Enter', isComposing: false, keyCode: 13, ...over,
+	})
+	test('IME composing Enter confirms candidates, never submits half-typed pinyin', () => {
+		expect(noteKeyAction(ev({ isComposing: true }), 'xiangqi')).toBe('ignore')
+	})
+	test('IME keyCode 229 (composition keydown) is ignored even without isComposing', () => {
+		expect(noteKeyAction(ev({ keyCode: 229 }), 'xiangqi')).toBe('ignore')
+	})
+	test('IME composing Esc cancels candidates, never collapses the row', () => {
+		expect(noteKeyAction(ev({ key: 'Escape', isComposing: true }), 'xiangqi')).toBe('ignore')
+	})
+	test('plain Enter with text submits unclassified; empty Enter skips', () => {
+		expect(noteKeyAction(ev(), '想起要取快递')).toBe('submit')
+		expect(noteKeyAction(ev(), '   ')).toBe('skip')
+	})
+	test('plain Esc skips; other keys are ignored', () => {
+		expect(noteKeyAction(ev({ key: 'Escape' }), 'x')).toBe('skip')
+		expect(noteKeyAction(ev({ key: 'a' }), 'x')).toBe('ignore')
 	})
 })

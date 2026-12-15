@@ -11,6 +11,9 @@ export default defineConfig({
 	test: {
 		environment: 'node',
 		include: ['tests/**/*.test.ts'],
+		// DST cases need a process-startup TZ (worker threads cache the zone);
+		// they run via vitest.dst.config.ts inside `npm test`
+		exclude: ['tests/dst/**', 'node_modules/**'],
 		// src/ uses window.setTimeout and window.activeDocument; the node
 		// environment has no window, so shim it before test files load.
 		setupFiles: ['./tests/setupBrowserGlobals.ts'],

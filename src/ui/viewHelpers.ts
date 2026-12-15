@@ -53,6 +53,25 @@ export function interruptButtonLabel(interruptions: number): string {
 	return interruptions > 0 ? `Interrupted +1 (${interruptions})` : 'Interrupted +1'
 }
 
+export type NoteKeyAction = 'submit' | 'skip' | 'ignore'
+
+/**
+ * Quick-note input key decision. IME composition keys MUST be ignored: with a
+ * pinyin IME, Enter confirms the candidate list and Esc cancels it — acting on
+ * those would submit half-typed pinyin (or collapse the row) and the append-only
+ * log cannot be corrected afterwards. keyCode 229 is the legacy composition
+ * signal for browsers that do not set isComposing.
+ */
+export function noteKeyAction(
+	e: { key: string; isComposing: boolean; keyCode: number },
+	text: string,
+): NoteKeyAction {
+	if (e.isComposing || e.keyCode === 229) return 'ignore'
+	if (e.key === 'Enter') return text.trim() !== '' ? 'submit' : 'skip'
+	if (e.key === 'Escape') return 'skip'
+	return 'ignore'
+}
+
 // ---- storybook twig (panel cycle display, pure view model) ----
 
 /** max fallen apples drawn under the twig; the rest surface as a "+N" label */
