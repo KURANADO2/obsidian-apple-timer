@@ -88,6 +88,32 @@ export function badgeLeafViews(app: App): MarkdownView[] {
 /** sections that render as a top-level block wrapper in reading view */
 const HIDDEN_SECTION_TYPES = new Set(['yaml', 'comment'])
 
+/** raw `(est:: …)` text, for reading views without dataview (badge-icon design §2) */
+const EST_TEXT_RE = /\s*\(est:: [^)]*\)/g
+
+/**
+ * Strip the raw estimate field from a reading-view task item's text nodes.
+ * With dataview installed the field is already a chip (hidden by CSS), so
+ * this is a no-op; without it the literal `(est:: 3)` would show next to the
+ * 🎯 badge. code/pre subtrees and our own badge span are left untouched.
+ */
+function stripEstimateText(li: HTMLElement): void {
+	const walker = li.ownerDocument.createTreeWalker(li, NodeFilter.SHOW_TEXT, {
+		acceptNode(node: Node): number {
+			const parent = node.parentElement
+			if (parent !== null && parent.closest('code, pre, .at-badge-task') !== null) return NodeFilter.FILTER_REJECT
+			return NodeFilter.FILTER_ACCEPT
+		},
+	})
+	const nodes: Text[] = []
+	while (walker.nextNode()) nodes.push(walker.currentNode as Text)
+	for (const node of nodes) {
+		const value = node.nodeValue ?? ''
+		const next = value.replace(EST_TEXT_RE, '')
+		if (next !== value) node.nodeValue = next
+	}
+}
+
 export async function readingPass(app: App, model: BadgeModel | null, enabled: boolean, style: TaskAppleStyle): Promise<void> {
 	for (const view of badgeLeafViews(app)) {
 		if (view.getMode() !== 'preview' || view.file === null) continue
@@ -113,6 +139,8 @@ export async function readingPass(app: App, model: BadgeModel | null, enabled: b
 					const src = lines[lineStart + dl]
 					if (src === undefined) return
 					li.classList.toggle('at-child-line', isAppleChildLine(src))
+					// estimate text stripping is orthogonal to the badge switches too
+					stripEstimateText(li)
 				})
 			})
 		})

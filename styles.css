@@ -542,6 +542,14 @@ body.theme-dark .at-stats {
 	color: var(--text-faint);
 }
 
+/* Hide dataview's estimate chip: the 🎯 badge is the single estimate display
+   (badge-icon design 2026-12-15). Visual only — the field stays in the file
+   and queryable. If a future dataview drops data-dv-key the chip reappears
+   (duplicate display, never a break). */
+.dataview[data-dv-key="est"] {
+	display: none;
+}
+
 .at-stats-warn,
 .at-stats-empty {
 	font-size: var(--font-ui-smaller);
