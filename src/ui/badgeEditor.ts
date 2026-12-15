@@ -102,7 +102,7 @@ export function badgeEditorExtension(views: BadgeViewRegistry, getSettings: () =
 						for (const h of hits) {
 							const pos = view.state.doc.line(h.lineNo + 1).to
 							decos.push({ from: pos, deco: Decoration.widget({
-								widget: new BadgeWidget(taskBadgeText(h.badge, style), taskBadgeTooltip(h.badge), style === 'repeat'),
+								widget: new BadgeWidget(taskBadgeText(h.badge, style, h.est), taskBadgeTooltip(h.badge, h.est), style === 'repeat'),
 								side: 1,
 							}) })
 						}

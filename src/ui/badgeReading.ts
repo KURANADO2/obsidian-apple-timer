@@ -1,5 +1,5 @@
 import { App, MarkdownView } from 'obsidian'
-import { parseTaskLine } from '../anchor/taskLine'
+import { parseTaskEstimate, parseTaskLine } from '../anchor/taskLine'
 import { isAppleChildLine } from '../records/format'
 import { taskBadgeText, taskBadgeTooltip } from '../records/badges'
 import type { BadgeModel, TaskAppleStyle, TaskBadge } from '../records/badges'
@@ -20,7 +20,7 @@ import type { BadgeModel, TaskAppleStyle, TaskBadge } from '../records/badges'
  */
 
 /** idempotent upsert/remove of one task's badge span */
-function setTaskBadge(li: HTMLElement, badge: TaskBadge | null, style: TaskAppleStyle): void {
+function setTaskBadge(li: HTMLElement, badge: TaskBadge | null, style: TaskAppleStyle, est: number | null): void {
 	const existing = li.querySelector<HTMLElement>(':scope > .at-badge-task')
 	if (badge === null) {
 		existing?.remove()
@@ -28,8 +28,8 @@ function setTaskBadge(li: HTMLElement, badge: TaskBadge | null, style: TaskApple
 	}
 	const span = existing ?? createSpan({ cls: 'at-badge-task' })
 	span.className = style === 'repeat' ? 'at-badge-task at-badge-repeat' : 'at-badge-task'
-	span.textContent = taskBadgeText(badge, style)
-	span.setAttribute('title', taskBadgeTooltip(badge))
+	span.textContent = taskBadgeText(badge, style, est)
+	span.setAttribute('title', taskBadgeTooltip(badge, est))
 	if (existing === null) {
 		// before a nested child list, so the badge rides on the task's own line
 		const nested = li.querySelector(':scope > ul')
@@ -53,12 +53,21 @@ function annotateItems(
 		const src = lines[lineStart + dl]
 		if (src === undefined) return
 		const parsed = parseTaskLine(src)
-		if (parsed === null || parsed.blockId === null) {
-			setTaskBadge(li, null, style)
+		if (parsed === null) {
+			setTaskBadge(li, null, style, null)
 			return
 		}
-		const badge = enabled ? (model?.get(path)?.tasks.get(parsed.blockId) ?? null) : null
-		setTaskBadge(li, badge, style)
+		// est-only tasks (no records, possibly no block id) still get a badge,
+		// mirroring collectBadgeTasks in the editor (est-vs-actual design §6)
+		const est = enabled ? parseTaskEstimate(parsed.text) : null
+		const badge = enabled && parsed.blockId !== null
+			? (model?.get(path)?.tasks.get(parsed.blockId) ?? null)
+			: null
+		if (badge === null && est === null) {
+			setTaskBadge(li, null, style, null)
+			return
+		}
+		setTaskBadge(li, badge ?? { count: 0, minutes: 0 }, style, est)
 	})
 }
 
