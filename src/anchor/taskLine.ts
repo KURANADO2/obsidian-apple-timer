@@ -122,3 +122,43 @@ export function ensureBlockId(
 		changed: true,
 	}
 }
+
+// ---- estimate field (est-vs-actual design §4–§5) ----
+
+/** any `(est:: …)` occurrence, valid or not, with its leading whitespace */
+const EST_FIELD_RE = /\s*\(est:: [^)]*\)/g
+/** well-formed integer estimate; value validation (≥1) happens in the loop */
+const EST_VALID_RE = /\(est:: (\d+)\)/g
+
+/** first valid `(est:: N)` (integer ≥ 1) in the task text, else null */
+export function parseTaskEstimate(text: string): number | null {
+	for (const m of text.matchAll(EST_VALID_RE)) {
+		const n = Number(m[1])
+		if (n >= 1) return n
+	}
+	return null
+}
+
+/** remove every `(est:: …)` (invalid values included); other inline fields stay */
+export function stripTaskEstimate(text: string): string {
+	return text.replace(EST_FIELD_RE, '').replace(/\s+$/, '')
+}
+
+/**
+ * Write/replace/clear the estimate on a task line. String surgery, never a
+ * rebuild: checkbox case, indent and bullet survive byte-for-byte. The field
+ * lands after the text and before ` ^blockId` (dataview contract). Non-task
+ * lines and non-positive n are handled as documented in the design.
+ */
+export function setTaskEstimate(line: string, n: number | null): { line: string; changed: boolean } {
+	const parsed = parseTaskLine(line)
+	if (!parsed) return { line, changed: false }
+	const value = n !== null && Number.isInteger(n) && n >= 1 ? n : null
+	let next = line.replace(EST_FIELD_RE, '').replace(/\s+$/, '')
+	if (value !== null) {
+		next = parsed.blockId !== null
+			? next.replace(/\s*\^([a-zA-Z0-9-]+)$/, ` (est:: ${value}) ^$1`)
+			: `${next} (est:: ${value})`
+	}
+	return { line: next, changed: next !== line }
+}

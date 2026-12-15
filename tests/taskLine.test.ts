@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { childIndentFor, collectTaskLines, ensureBlockId, isInsideCodeFence, newBlockId, parseTaskLine } from '../src/anchor/taskLine'
+import { childIndentFor, collectTaskLines, ensureBlockId, isInsideCodeFence, newBlockId, parseTaskEstimate, parseTaskLine, setTaskEstimate, stripTaskEstimate } from '../src/anchor/taskLine'
 
 describe('parseTaskLine', () => {
 	test('standard unchecked task', () => {
@@ -201,5 +201,88 @@ describe('childIndentFor', () => {
 			'```',
 		].join('\n')
 		expect(childIndentFor('    - [ ] Real child ^apple-abc123', content)).toBe('        ')
+	})
+})
+
+describe('parseTaskEstimate', () => {
+	test('reads a valid estimate', () => {
+		expect(parseTaskEstimate('写周报 (est:: 2)')).toBe(2)
+	})
+
+	test('no estimate field → null', () => {
+		expect(parseTaskEstimate('写周报')).toBeNull()
+	})
+
+	test('invalid values → null', () => {
+		expect(parseTaskEstimate('(est:: abc)')).toBeNull()
+		expect(parseTaskEstimate('(est:: 0)')).toBeNull()
+		expect(parseTaskEstimate('(est:: -1)')).toBeNull()
+		expect(parseTaskEstimate('(est:: 2.5)')).toBeNull()
+	})
+
+	test('multiple fields → first valid one', () => {
+		expect(parseTaskEstimate('(est:: 1) x (est:: 3)')).toBe(1)
+		expect(parseTaskEstimate('(est:: 0) (est:: 3)')).toBe(3)
+	})
+})
+
+describe('setTaskEstimate', () => {
+	test('inserts before nothing when the task has no block id', () => {
+		expect(setTaskEstimate('- [ ] 写周报', 2)).toEqual({ line: '- [ ] 写周报 (est:: 2)', changed: true })
+	})
+
+	test('inserts before the block id', () => {
+		expect(setTaskEstimate('- [ ] 写周报 ^apple-abc123', 3))
+			.toEqual({ line: '- [ ] 写周报 (est:: 3) ^apple-abc123', changed: true })
+	})
+
+	test('replaces an existing estimate', () => {
+		expect(setTaskEstimate('- [ ] t (est:: 2) ^apple-x', 5))
+			.toEqual({ line: '- [ ] t (est:: 5) ^apple-x', changed: true })
+	})
+
+	test('null clears the estimate', () => {
+		expect(setTaskEstimate('- [ ] t (est:: 2) ^apple-x', null))
+			.toEqual({ line: '- [ ] t ^apple-x', changed: true })
+	})
+
+	test('null also clears an invalid estimate', () => {
+		expect(setTaskEstimate('- [ ] t (est:: abc)', null))
+			.toEqual({ line: '- [ ] t', changed: true })
+	})
+
+	test('setting the same value is a no-op', () => {
+		expect(setTaskEstimate('- [ ] t (est:: 2)', 2)).toEqual({ line: '- [ ] t (est:: 2)', changed: false })
+	})
+
+	test('trims trailing whitespace like ensureBlockId', () => {
+		expect(setTaskEstimate('- [ ] t   ', 2)).toEqual({ line: '- [ ] t (est:: 2)', changed: true })
+	})
+
+	test('preserves an uppercase X checkbox (string surgery, no rebuild)', () => {
+		expect(setTaskEstimate('- [X] t (est:: 1)', 2)).toEqual({ line: '- [X] t (est:: 2)', changed: true })
+	})
+
+	test('non-task lines are returned unchanged', () => {
+		expect(setTaskEstimate('plain text', 2)).toEqual({ line: 'plain text', changed: false })
+	})
+
+	test('non-positive n behaves like null', () => {
+		expect(setTaskEstimate('- [ ] t (est:: 2)', 0)).toEqual({ line: '- [ ] t', changed: true })
+	})
+})
+
+describe('stripTaskEstimate', () => {
+	test('removes the estimate field', () => {
+		expect(stripTaskEstimate('写周报 (est:: 2)')).toBe('写周报')
+	})
+
+	test('keeps other inline fields', () => {
+		expect(stripTaskEstimate('写周报 (est:: 2) (due:: 周五)')).toBe('写周报 (due:: 周五)')
+	})
+
+	test('removes invalid estimates too; plain text unchanged', () => {
+		expect(stripTaskEstimate('写周报 (est:: abc)')).toBe('写周报')
+		expect(stripTaskEstimate('写周报')).toBe('写周报')
 	})
 })
