@@ -1,7 +1,7 @@
 # 估算 vs 实际（est:: 字段 + 估/实对比 + 校准统计）设计
 
 日期：2026-12-15
-状态：待实现者评审 → 待用户确认
+状态：实现者评审通过（1 处文案歧义已拍板修正，2 处代码事实已订正），待用户确认
 范围：路线图 2.3——右键任务写估算 `(est:: N)`，任务行尾徽章显示估/实对比，apple-stats 新视图 `calibration` 在样本攒够后给出校准结论。2.1 二期与 2.2 不在本稿范围
 
 ## 1. 意图与背景
@@ -84,8 +84,8 @@
 
 ## 6. 显示层
 
-剥离（AI 提案，用户未否决）：
-1. `anchorFromTask`（src/anchor/editor.ts）构造 display 前剥掉 `(est:: …)`——它是面板锚定行、任务选择器、presence 共享文字的共同源头，单点收口
+剥离（AI 提案，用户未否决；实现者评审修正收口点）：
+1. 两个收口点：`anchorFromTask`（src/anchor/editor.ts，面板锚定行与 presence 共享文字的源头）构造 display 前剥掉 `(est:: …)`；任务选择器列表文字走的是 `taskPicker.ts` 的 `getItemText`（直接返回 `parsed.text`，不经过 anchorFromTask），同样要剥——评审实测修正，原稿「单点收口」说法不成立
 2. 只剥 est 这一个字段：用户自己写的其他内联字段维持现状（不是本功能引入的，不动）
 3. 旧快照里已持久化的 display 不回改（est 是新字段，历史 display 本来就不含它，无兼容问题）
 
@@ -96,7 +96,7 @@
    - 有 est 且 count > 0：`est 2 · 🍎×3`（repeat 风格下苹果串照旧）
    - 有 est 且 count = 0：`est 2`（刚写完估算立即可见；无块引用时也是这个形态——实际未知，不显示 🍎×0 误导）
 3. tooltip：`Estimated 2 · 3 sessions · 75m`（无 est 时维持现状）
-4. `collectBadgeTasks` 放宽：有 est 但模型里无记录的任务也产出条目（badge = {count:0, minutes:0}）；阅读视图同步
+4. `collectBadgeTasks` 放宽：有 est 但模型里无记录的任务也产出条目（badge = {count:0, minutes:0}）；`BadgeTaskLine.blockId` 的非空约束随之放宽（est-only 且无块引用的任务 blockId 为 null）；阅读视图同步
 5. 开关归属：est 徽章搭 `showAttentionBadges && showTaskApples` 的车，两开关任一关闭则整体不显示（与现有任务徽章一致）
 6. 超估不加判色 class（反目标 1）
 
@@ -109,17 +109,17 @@
 1. `TaskFact { path, blockId, est: number, checked: boolean }`；扫描输入 = 记录索引中出现过的 (taskPath, taskBlockId) 对应的文件集合
 2. 每文件 `collectTaskLines` → 取有块引用且 est 合法的任务行；同文件同 blockId 重复出现取首个（AI 拍板）
 3. mtime 缓存：新类 `TaskFactIndex`（RecordIndex 同款 stat-only 命中模式，VaultIO 注入可测）；文件消失即剔除缓存
-4. 脏传播：main.ts 的 vault `modify` 监听扩展——记录文件夹外的 `.md` 修改也 `statsBlocks.markDirty()`（勾选任务、改 est 都发生在任务文件里）。markDirty 有 500ms 防抖且索引 stat-only 命中，重渲染代价可控；编辑器内改动到保存后才刷新，延迟可接受（与徽章阅读视图现状一致）
+4. 脏传播：main.ts 的 vault `modify` 监听扩展——记录文件夹外的 `.md` 修改也 `statsBlocks.markDirty()` **＋ `badges.markDirty()`**（勾选任务、改 est 都发生在任务文件里；阅读视图徽章同样依赖这条通路，评审补正）。markDirty 有 500ms 防抖且索引 stat-only 命中，重渲染代价可控；编辑器内改动到保存后才刷新，延迟可接受（与徽章阅读视图现状一致）
 
 模型（纯逻辑，TDD）：
 1. `buildCalibrationModel(records, facts, ownAuthor): CalibrationModel`
 2. 样本 = checked 且 est 非 null 且 blockId 非 null 的 TaskFact；实际 = `buildBadgeModel(records, ownAuthor)` 里该 (path, blockId) 的 count（复用现有聚合，与徽章永远同源，isOwnDoneFocus 过滤同伴记录）
 3. `totalEst` / `totalActual` / `ratio = totalActual / totalEst`（样本非空时 totalEst ≥ 1，无除零）
 4. 阈值：`totalActual >= 20` 才出结论；不足时模型给 `remaining = 20 - totalActual`
-5. 结论文案（英文 UI，四舍五入 1 位小数）：
-   - ratio 显示值 > 1.0：`Your estimates run 1.6× optimistic — tasks take about 1.6× the apples you plan`
-   - ratio 显示值 < 1.0：`Your estimates run 1.3× conservative — you plan more apples than tasks take`
-   - ratio 显示值 = 1.0：`Your estimates are well calibrated — planned and actual apples match`
+5. 结论文案（英文 UI，四舍五入 1 位小数）。**保守档显示倒数**（AI 拍板，实现者评审揪出的原稿歧义）：ratio = 总实 ÷ 总估 只用于分档；乐观档显示 ratio 本身，保守档显示 总估 ÷ 总实（「你计划的苹果是实际所需的 1.3 倍」），「0.8× conservative」这种小于 1 的倍数不成话。舍入顺序钉死：**先取倒数再四舍五入**（ratio 0.749 → 倒数 1.335 → 显示 1.3×，而非先舍入 0.7 再取倒数 1.4×），测试钉住该边界
+   - ratio 舍入后 > 1.0：`Your estimates run 1.6× optimistic — tasks take about 1.6× the apples you plan`
+   - ratio 舍入后 < 1.0：`Your estimates run 1.3× conservative — you plan about 1.3× the apples tasks take`（1.3 = 总估 ÷ 总实）
+   - ratio 舍入后 = 1.0：`Your estimates are well calibrated — planned and actual apples match`
    - 样本不足：`Calibration needs 20 tracked sessions on checked, estimated tasks — N to go`
    - 无任何样本任务：空态 `No estimated tasks yet — right-click a task and pick an estimate`
 6. 样本明细行：`8 tasks · estimated 20 🍎 · actual 32 🍎`（结论之下，让数字可核对）
@@ -132,7 +132,7 @@
 
 纯逻辑 TDD（零 obsidian import）：
 1. tests/taskLine 相关：parseTaskEstimate / setTaskEstimate 的写入、替换、清除、非法值、非任务行、块引用位置、行尾空白
-2. tests/calibration.test.ts（新）：样本筛选（勾选×est×块引用）、复用徽章聚合的实际数、阈值边界（19/20）、ratio 三档文案、空态、同伴记录排除、同 blockId 去重
+2. tests/calibration.test.ts（新）：样本筛选（勾选×est×块引用）、复用徽章聚合的实际数、阈值边界（19/20）、ratio 三档文案、保守档倒数与舍入边界（ratio 0.749 → 1.3×；先倒数后舍入）、空态、同伴记录排除、同 blockId 去重
 3. tests/badges.test.ts 扩展：est 徽章三形态文案、collectBadgeTasks 放宽后的 est-only 条目
 4. anchorFromTask 剥离用例（est 剥掉、用户其他字段保留）
 5. parseStatsBlockParams：calibration 合法值、range/year 警告
