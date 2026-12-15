@@ -86,6 +86,53 @@ it('returns lineNo, blockId and badge for anchored task lines', () => {
 	const m = buildBadgeModel([row({ taskPath: 'A.md', taskBlockId: 'apple-x' })], 'me')
 	const lines = ['intro', '- [ ] real ^apple-x']
 	expect(collectBadgeTasks(lines, m, 'A.md')).toEqual([
-		{ lineNo: 1, blockId: 'apple-x', badge: { count: 1, minutes: 25 } },
+		{ lineNo: 1, blockId: 'apple-x', badge: { count: 1, minutes: 25 }, est: null },
 	])
+})
+
+it('prefixes the estimate when sessions exist (multiplier)', () => {
+	expect(taskBadgeText({ count: 3, minutes: 75 }, 'multiplier', 2)).toBe('est 2 · 🍎×3')
+})
+
+it('prefixes the estimate in repeat style', () => {
+	expect(taskBadgeText({ count: 3, minutes: 75 }, 'repeat', 2)).toBe('est 2 · 🍎🍎🍎')
+})
+
+it('shows the estimate alone when no sessions exist yet', () => {
+	expect(taskBadgeText({ count: 0, minutes: 0 }, 'multiplier', 2)).toBe('est 2')
+})
+
+it('null estimate keeps the legacy text', () => {
+	expect(taskBadgeText({ count: 3, minutes: 75 }, 'multiplier', null)).toBe('🍎×3')
+})
+
+it('formats the estimate-aware tooltip', () => {
+	expect(taskBadgeTooltip({ count: 3, minutes: 75 }, 2)).toBe('Estimated 2 · 3 sessions · 75m')
+})
+
+it('collects est-only tasks with a block id but no records', () => {
+	const m = buildBadgeModel([], 'me')
+	expect(collectBadgeTasks(['- [ ] t (est:: 2) ^apple-x'], m, 'A.md')).toEqual([
+		{ lineNo: 0, blockId: 'apple-x', badge: { count: 0, minutes: 0 }, est: 2 },
+	])
+})
+
+it('collects est-only tasks without a block id', () => {
+	const m = buildBadgeModel([], 'me')
+	expect(collectBadgeTasks(['- [ ] t (est:: 2)'], m, 'A.md')).toEqual([
+		{ lineNo: 0, blockId: null, badge: { count: 0, minutes: 0 }, est: 2 },
+	])
+})
+
+it('keeps the real aggregation alongside the estimate', () => {
+	const m = buildBadgeModel([row({ taskPath: 'A.md', taskBlockId: 'apple-x' })], 'me')
+	expect(collectBadgeTasks(['- [ ] t (est:: 2) ^apple-x'], m, 'A.md')).toEqual([
+		{ lineNo: 0, blockId: 'apple-x', badge: { count: 1, minutes: 25 }, est: 2 },
+	])
+})
+
+it('skips fenced fake task lines carrying an estimate', () => {
+	const m = buildBadgeModel([row({ taskPath: 'A.md', taskBlockId: 'apple-x' })], 'me')
+	const lines = ['```', '- [ ] fake (est:: 2) ^apple-x', '```']
+	expect(collectBadgeTasks(lines, m, 'A.md')).toEqual([])
 })

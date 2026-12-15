@@ -1,4 +1,4 @@
-import { collectTaskLines } from '../anchor/taskLine'
+import { collectTaskLines, parseTaskEstimate } from '../anchor/taskLine'
 import type { SessionRecord } from '../types'
 import { formatHeatmapTotal } from './heatmap'
 import { isOwnDoneFocus } from './stats'
@@ -57,35 +57,45 @@ export function noteBadgeTooltip(b: NoteBadge): string {
 /** how the task apple count is drawn (polish design 2026-12-13) */
 export type TaskAppleStyle = 'multiplier' | 'repeat'
 
-/** `🍎×3` (multiplier, default) or `🍎🍎` (repeat, one apple per session) */
-export function taskBadgeText(t: TaskBadge, style: TaskAppleStyle = 'multiplier'): string {
-	return style === 'repeat' ? '🍎'.repeat(t.count) : `🍎×${t.count}`
+/**
+ * `🍎×3` (multiplier, default) or `🍎🍎` (repeat, one apple per session).
+ * With an estimate: `est 2 · 🍎×3`, or `est 2` alone before the first session
+ * (est-vs-actual design §6 — the estimate is visible the moment it is written).
+ */
+export function taskBadgeText(t: TaskBadge, style: TaskAppleStyle = 'multiplier', est: number | null = null): string {
+	const base = style === 'repeat' ? '🍎'.repeat(t.count) : `🍎×${t.count}`
+	if (est === null) return base
+	return t.count > 0 ? `est ${est} · ${base}` : `est ${est}`
 }
 
-export function taskBadgeTooltip(t: TaskBadge): string {
-	return `${t.count} sessions · ${t.minutes}m`
+export function taskBadgeTooltip(t: TaskBadge, est: number | null = null): string {
+	const base = `${t.count} sessions · ${t.minutes}m`
+	return est === null ? base : `Estimated ${est} · ${base}`
 }
 
 export interface BadgeTaskLine {
 	lineNo: number
-	blockId: string
+	/** null for an estimated task that has no block reference yet */
+	blockId: string | null
 	badge: TaskBadge
+	est: number | null
 }
 
 /**
- * Task lines of one note that carry a block id with a counted badge.
+ * Task lines of one note that carry a counted badge or an estimate.
  * collectTaskLines skips code fences in a single O(n) pass, so fake task
- * lines inside ``` never get a decoration (design §6.2).
+ * lines inside ``` never get a decoration (design §6.2). Est-only tasks
+ * (no records, possibly no block id) still surface so a freshly written
+ * estimate is immediately visible (est-vs-actual design §6).
  */
 export function collectBadgeTasks(lines: string[], model: BadgeModel, path: string): BadgeTaskLine[] {
 	const tasks = model.get(path)?.tasks
-	if (tasks === undefined) return []
 	const out: BadgeTaskLine[] = []
 	for (const { lineNo, parsed } of collectTaskLines(lines)) {
-		if (parsed.blockId === null) continue
-		const badge = tasks.get(parsed.blockId)
-		if (badge === undefined) continue
-		out.push({ lineNo, blockId: parsed.blockId, badge })
+		const est = parseTaskEstimate(parsed.text)
+		const badge = parsed.blockId !== null ? tasks?.get(parsed.blockId) : undefined
+		if (badge === undefined && est === null) continue
+		out.push({ lineNo, blockId: parsed.blockId, badge: badge ?? { count: 0, minutes: 0 }, est })
 	}
 	return out
 }
