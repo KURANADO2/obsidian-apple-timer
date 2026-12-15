@@ -958,3 +958,135 @@ describe('duration override (design 2026-12-14)', () => {
 		})
 	})
 })
+
+describe('interruption quick-note', () => {
+	test('noteInterruption attaches text/type and the CLICK instant, emits interruption-noted', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		t += 3 * MIN
+		engine.registerInterruption()
+		const clickAt = t
+		t += 40_000 // 打字耗时：速记记的是点击时刻，不是提交时刻
+		engine.noteInterruption('Slack 找我', 'external')
+		expect(engine.getSnapshot().interruptionNotes).toEqual([
+			{ text: 'Slack 找我', type: 'external', atMs: clickAt },
+		])
+		expect(types(events)).toEqual(['focus-started', 'interruption', 'interruption-noted'])
+	})
+
+	test('second submit without a new click is a no-op (two panels race)', () => {
+		const { engine } = engineWith()
+		engine.startFocus({})
+		engine.registerInterruption()
+		engine.noteInterruption('first', 'internal')
+		engine.noteInterruption('second', 'external')
+		expect(engine.getSnapshot().interruptionNotes).toHaveLength(1)
+		expect(engine.getSnapshot().interruptions).toBe(1)
+	})
+
+	test('noteInterruption outside focus is a silent no-op', () => {
+		const { engine, events } = engineWith()
+		engine.noteInterruption('x', null)
+		expect(engine.getSnapshot().interruptionNotes).toBeUndefined()
+		expect(types(events)).toEqual([])
+	})
+
+	test('text is trimmed; empty text keeps the type; null type is allowed', () => {
+		const { engine } = engineWith()
+		engine.startFocus({})
+		engine.registerInterruption()
+		engine.noteInterruption('  想起快递  ', 'internal')
+		engine.registerInterruption()
+		engine.noteInterruption('', 'external')
+		engine.registerInterruption()
+		engine.noteInterruption('no type', null)
+		const notes = engine.getSnapshot().interruptionNotes!
+		expect(notes.map((n) => [n.text, n.type])).toEqual([
+			['想起快递', 'internal'], ['', 'external'], ['no type', null],
+		])
+	})
+
+	test('startFocus clears notes from the previous session', () => {
+		const { engine } = engineWith()
+		engine.startFocus({})
+		engine.registerInterruption()
+		engine.noteInterruption('x', null)
+		engine.abandon()
+		engine.startFocus({})
+		expect(engine.getSnapshot().interruptionNotes).toBeUndefined()
+	})
+
+	test('completeFocus clears notes before the break snapshot', () => {
+		const { engine } = engineWith()
+		engine.startFocus({})
+		engine.registerInterruption()
+		engine.noteInterruption('x', null)
+		t += 25 * MIN
+		engine.tick()
+		expect(engine.getSnapshot().phase).toBe('shortBreak')
+		expect(engine.getSnapshot().interruptionNotes).toBeUndefined()
+	})
+
+	test('done and abandoned records carry the notes; break records never do', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		engine.registerInterruption()
+		engine.noteInterruption('x', 'external')
+		engine.abandon()
+		engine.startFocus({})
+		engine.registerInterruption()
+		engine.noteInterruption('y', null)
+		t += 25 * MIN
+		engine.tick()
+		engine.start() // break 等待开始：tick 只完成 running 的 phase
+		t += 5 * MIN
+		engine.tick()
+		const abandoned = events.find((e) => e.type === 'focus-abandoned')!.record!
+		const done = events.find((e) => e.type === 'focus-completed')!.record!
+		const breakRec = events.find((e) => e.type === 'break-completed')!.record!
+		expect(abandoned.interruptionNotes).toEqual([{ text: 'x', type: 'external', atMs: abandoned.startMs }])
+		expect(done.interruptionNotes).toEqual([{ text: 'y', type: null, atMs: done.startMs }])
+		expect(breakRec.interruptionNotes).toBeUndefined()
+	})
+
+	test('snapshot omits the field when empty; restore keeps notes; unsubmitted click survives as count only', () => {
+		const { engine } = engineWith()
+		engine.startFocus({})
+		expect(engine.getSnapshot().interruptionNotes).toBeUndefined()
+		engine.registerInterruption()
+		engine.noteInterruption('x', 'internal')
+		engine.registerInterruption() // 第二次点击未提交
+		engine.pause()
+		const snap = engine.getSnapshot()
+		expect(snap.interruptions).toBe(2)
+		expect(snap.interruptionNotes).toHaveLength(1)
+		const restored = TimerEngine.restore(snap, config(), t)
+		expect(restored.engine.getSnapshot().interruptionNotes).toEqual(snap.interruptionNotes)
+		expect(restored.engine.getSnapshot().interruptions).toBe(2)
+	})
+
+	test('expired-focus ruling record carries the snapshot notes', () => {
+		const notes = [{ text: 'x', type: 'external' as const, atMs: t }]
+		const snap: TimerSnapshot = {
+			phase: 'focus', running: true, endsAtMs: t - 1000, remainingMs: null,
+			startedAtMs: t - 26 * MIN, cycleIndex: 0, cycleFallen: 0,
+			title: '', anchor: null, interruptions: 1, interruptionNotes: notes,
+		}
+		const { resolution } = TimerEngine.restore(snap, config(), t)
+		expect(resolution.action).toBe('prompt-expired-focus')
+		if (resolution.action === 'prompt-expired-focus') {
+			expect(resolution.record.interruptionNotes).toEqual(notes)
+		}
+	})
+
+	test('legacy snapshot without the field restores with no notes', () => {
+		const snap: TimerSnapshot = {
+			phase: 'focus', running: false, endsAtMs: null, remainingMs: 10 * MIN,
+			startedAtMs: t - 15 * MIN, cycleIndex: 0, cycleFallen: 0,
+			title: '', anchor: null, interruptions: 2,
+		}
+		const { engine } = TimerEngine.restore(snap, config(), t)
+		expect(engine.getSnapshot().interruptions).toBe(2)
+		expect(engine.getSnapshot().interruptionNotes).toBeUndefined()
+	})
+})

@@ -54,6 +54,16 @@ describe('handleRestart', () => {
 		expect(written).toEqual([{ ...expiredRecord, status: 'abandoned' }])
 	})
 
+	test('expired-focus ruling preserves interruption notes', async () => {
+		const { written, deps } = fakeDeps('done')
+		const record = {
+			...expiredRecord,
+			interruptionNotes: [{ text: 'Slack', type: 'external' as const, atMs: expiredRecord.startMs + 60_000 }],
+		}
+		await handleRestart({ action: 'prompt-expired-focus', record }, deps)
+		expect(written).toEqual([{ ...record, status: 'done' }])
+	})
+
 	test('silent-idle → no modal, nothing written', async () => {
 		const { written, shown, deps } = fakeDeps('done')
 		await handleRestart({ action: 'silent-idle' }, deps)

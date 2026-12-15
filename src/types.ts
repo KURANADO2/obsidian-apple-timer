@@ -18,6 +18,8 @@ export interface TimerSnapshot {
   title: string
   anchor: Anchor | null
   interruptions: number
+  /** 中断速记清单（quick-note 一期）；空清单时缺省，legacy 快照形状不变 */
+  interruptionNotes?: InterruptionNote[]
   /** 本 phase 的计划总长（focus/break；含一次性编辑覆盖）。idle 或 legacy 快照可缺省 */
   sessionTotalMs?: number
   /** idle 下对下一次 focus 的一次性时长覆盖；开始即消耗。无覆盖时缺省 */
@@ -36,6 +38,13 @@ export interface TimerConfig {
 
 export type SessionKind = 'focus' | 'break'
 
+/** 一条中断速记：点击「Interrupted +1」的时刻 + 可选文字与分类 */
+export interface InterruptionNote {
+  text: string                       // 可空串（只选分类不写字）
+  type: 'internal' | 'external' | null  // null = 未分类
+  atMs: number                       // 点击时刻（不是提交时刻）
+}
+
 export interface SessionRecord {
   kind: SessionKind         // focus = 🍎 row, break = 🍏 row
   title: string              // 可空串
@@ -44,6 +53,8 @@ export interface SessionRecord {
   durationMinutes: number    // 整数分钟
   status: 'done' | 'abandoned'
   interruptions: number
+  /** 中断速记清单；空/无速记时缺省（记录行下无子行） */
+  interruptionNotes?: InterruptionNote[]
   taskPath: string | null    // 任意锚点的 path；无锚点为 null
   taskBlockId: string | null // 仅任务级锚点；笔记级为 null
   author: string             // 可空串（空则不写字段）
@@ -52,7 +63,7 @@ export interface SessionRecord {
 export type TimerEventType =
   | 'focus-started' | 'focus-completed' | 'focus-abandoned'
   | 'break-started' | 'break-completed' | 'break-skipped'
-  | 'paused' | 'resumed' | 'interruption' | 'tick'
+  | 'paused' | 'resumed' | 'interruption' | 'interruption-noted' | 'tick'
   | 'duration-edited'
 
 export interface TimerEvent {

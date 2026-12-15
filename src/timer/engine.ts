@@ -1,5 +1,6 @@
 import type {
 	Anchor,
+	InterruptionNote,
 	Phase,
 	RestartResolution,
 	SessionRecord,
@@ -38,6 +39,10 @@ export class TimerEngine {
 	private title = ''
 	private anchor: Anchor | null = null
 	private interruptions = 0
+	/** quick-note 一期：已提交的中断速记；随快照存活重启 */
+	private interruptionNotes: InterruptionNote[] = []
+	/** 一次性速记槽位：registerInterruption 记下点击时刻，noteInterruption 消耗它 */
+	private pendingNoteAtMs: number | null = null
 
 	/** title/anchor of the last COMPLETED focus — inherited by auto-started focuses */
 	private lastCompleted: { title: string; anchor: Anchor | null } | null = null
@@ -75,6 +80,8 @@ export class TimerEngine {
 		this.title = opts.title ?? ''
 		this.anchor = opts.anchor ?? null
 		this.interruptions = 0
+		this.interruptionNotes = []
+		this.pendingNoteAtMs = null
 		this.hasStartedCurrentPhase = true
 		this.emit('focus-started')
 	}
@@ -128,7 +135,21 @@ export class TimerEngine {
 	registerInterruption(): void {
 		if (this.phase !== 'focus') return
 		this.interruptions++
+		this.pendingNoteAtMs = this.now()
 		this.emit('interruption')
+	}
+
+	/**
+	 * Attach an optional quick-note to the LAST counted interruption. One-shot:
+	 * the click opened exactly one slot, so a second submit (e.g. two panels
+	 * racing) is a silent no-op. The note keeps the CLICK instant, not the
+	 * submit instant. Illegal calls are silent no-ops.
+	 */
+	noteInterruption(text: string, type: 'internal' | 'external' | null): void {
+		if (this.phase !== 'focus' || this.pendingNoteAtMs === null) return
+		this.interruptionNotes.push({ text: text.trim(), type, atMs: this.pendingNoteAtMs })
+		this.pendingNoteAtMs = null
+		this.emit('interruption-noted')
 	}
 
 	setTitle(title: string): void {
@@ -196,6 +217,9 @@ export class TimerEngine {
 			title: this.title,
 			anchor: this.anchor ? { ...this.anchor } : null,
 			interruptions: this.interruptions,
+			...(this.interruptionNotes.length > 0
+				? { interruptionNotes: this.interruptionNotes.map((n) => ({ ...n })) }
+				: {}),
 			// optional fields stay absent when unset so idle/legacy snapshot shapes
 			// are byte-identical to the pre-override format
 			...(this.sessionTotalMs > 0 ? { sessionTotalMs: this.sessionTotalMs } : {}),
@@ -237,6 +261,9 @@ export class TimerEngine {
 				durationMinutes: Math.floor(totalMs / MINUTE_MS),
 				status: 'done', // provisional — the user rules done/abandoned in the modal
 				interruptions: snap.interruptions,
+				...(snap.interruptionNotes && snap.interruptionNotes.length > 0
+					? { interruptionNotes: snap.interruptionNotes.map((n) => ({ ...n })) }
+					: {}),
 				taskPath: snap.anchor?.path ?? null,
 				taskBlockId: snap.anchor?.blockId ?? null,
 				author: config.author,
@@ -259,6 +286,9 @@ export class TimerEngine {
 		this.title = snap.title
 		this.anchor = snap.anchor ? { ...snap.anchor } : null
 		this.interruptions = snap.interruptions
+		this.interruptionNotes = (snap.interruptionNotes ?? []).map((n) => ({ ...n }))
+		// pendingNoteAtMs is NOT restored: an unsubmitted note dies with the restart,
+		// the count survives
 
 		if (snap.phase === 'focus') {
 			this.sessionTotalMs = snap.sessionTotalMs ?? this.config.focusMinutes * MINUTE_MS
@@ -287,6 +317,9 @@ export class TimerEngine {
 
 	private completeFocus(): void {
 		const record = this.buildRecord('done', this.endsAtMs ?? this.now(), Math.floor(this.sessionTotalMs / MINUTE_MS))
+		// the record took the notes; the break snapshot must not carry them (review risk 1)
+		this.interruptionNotes = []
+		this.pendingNoteAtMs = null
 		this.lastCompleted = { title: this.title, anchor: this.anchor }
 		this.cycleIndex++
 		const longDue = this.cycleIndex % this.config.longBreakInterval === 0
@@ -352,6 +385,8 @@ export class TimerEngine {
 		this.title = ''
 		this.anchor = null
 		this.interruptions = 0
+		this.interruptionNotes = []
+		this.pendingNoteAtMs = null
 	}
 
 	private buildRecord(status: 'done' | 'abandoned', endMs: number, durationMinutes: number): SessionRecord {
@@ -363,6 +398,9 @@ export class TimerEngine {
 			durationMinutes,
 			status,
 			interruptions: this.interruptions,
+			...(this.interruptionNotes.length > 0
+				? { interruptionNotes: this.interruptionNotes.map((n) => ({ ...n })) }
+				: {}),
 			taskPath: this.anchor?.path ?? null,
 			taskBlockId: this.anchor?.blockId ?? null,
 			author: this.config.author,
