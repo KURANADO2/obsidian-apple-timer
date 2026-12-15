@@ -50,7 +50,7 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 		const key = m[1].toLowerCase()
 		const value = m[2].trim().toLowerCase()
 		if (key === 'view') {
-			if (value === 'heatmap' || value === 'orchard' || value === 'week') {
+			if (value === 'heatmap' || value === 'orchard' || value === 'week' || value === 'calibration') {
 				view = value
 			} else {
 				if (value !== '') warnings.push(`Unknown view "${value}" — showing the heatmap`)
@@ -91,6 +91,10 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 	if (view === 'week') {
 		if (rangePresent) warnings.push('range ignored for week')
 		if (yearPresent) warnings.push('year ignored for week')
+	}
+	if (view === 'calibration') {
+		if (rangePresent) warnings.push('range ignored for calibration')
+		if (yearPresent) warnings.push('year ignored for calibration')
 	}
 	return { view, rangeDays, year, warnings }
 }

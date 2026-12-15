@@ -102,6 +102,24 @@ describe('parseStatsBlockParams', () => {
 		expect(p.warnings).toContain('year ignored for week')
 	})
 
+	test('calibration view accepted without warnings', () => {
+		const p = parseStatsBlockParams('view: calibration')
+		expect(p.view).toBe('calibration')
+		expect(p.warnings).toEqual([])
+	})
+
+	test('calibration ignores range with a warning', () => {
+		const p = parseStatsBlockParams('view: calibration\nrange: 90d')
+		expect(p.view).toBe('calibration')
+		expect(p.warnings).toContain('range ignored for calibration')
+	})
+
+	test('calibration ignores year with a warning', () => {
+		const p = parseStatsBlockParams('view: calibration\nyear: 2025')
+		expect(p.view).toBe('calibration')
+		expect(p.warnings).toContain('year ignored for calibration')
+	})
+
 	test('heatmap range regression: rangeDays kept, no week warnings', () => {
 		const p = parseStatsBlockParams('view: heatmap\nrange: 90d')
 		expect(p.rangeDays).toBe(90)
