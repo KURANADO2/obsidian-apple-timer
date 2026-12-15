@@ -8,16 +8,21 @@ import {
 import type { HeatmapCell, HeatmapModel } from '../records/heatmap'
 import { buildOrchardModel, lruSet } from '../records/orchard'
 import { buildWeekOrchardModel } from '../records/weekOrchard'
+import { buildCalibrationModel } from '../records/calibration'
+import { anchorPaths } from '../records/taskFacts'
+import type { TaskFactIndex } from '../records/taskFacts'
 import type { RecordIndex } from '../records/index'
 import type { Settings } from '../settings'
 import { renderOrchardDom } from './orchardBlock'
 import type { OrchardPrev } from './orchardBlock'
 import { renderWeekOrchardDom } from './weekOrchardBlock'
 import type { WeekPrev } from './weekOrchardBlock'
+import { renderCalibrationDom } from './calibrationBlock'
 
 export interface StatsBlockDeps {
 	app: App
 	index: RecordIndex
+	taskFacts: TaskFactIndex
 	getSettings: () => Settings
 }
 
@@ -110,6 +115,14 @@ export class StatsBlockRegistry {
 					void openDayLogAt(this.deps, dayKey, sourcePath)
 				})
 				lruSet(this.weekAnimCache, block.source, next, ANIM_CACHE_MAX)
+				return
+			}
+			if (params.view === 'calibration') {
+				const facts = await this.deps.taskFacts.getFacts(anchorPaths(records))
+				// the block may have unmounted while task files were read
+				if (!block.el.isConnected) return
+				const model = buildCalibrationModel(records, facts, this.deps.getSettings().author)
+				renderCalibrationDom(block.el, model, params.warnings)
 				return
 			}
 			const model = buildHeatmapModel(params, records, this.deps.getSettings(), Date.now())

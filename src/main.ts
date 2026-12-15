@@ -22,6 +22,7 @@ import {
 import { executePlan, planCopies, pruneCopiedKeys } from './presence/peerCopy'
 import { parseRecordLines } from './records/format'
 import { RecordIndex } from './records/index'
+import { TaskFactIndex } from './records/taskFacts'
 import { todayStats as computeTodayStats } from './records/stats'
 import { obsidianVaultIO, RecordStore } from './records/store'
 import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from './settings'
@@ -169,6 +170,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	store!: RecordStore
 	/** whole-folder record index behind the apple-stats blocks (design §7.2) */
 	private recordIndex!: RecordIndex
+	private taskFacts!: TaskFactIndex
 	private statsBlocks!: StatsBlockRegistry
 	/** attention badges: titles + task line ends (design 2026-12-13) */
 	private badges!: BadgeRegistry
@@ -229,9 +231,12 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		// apple-stats code blocks (design §9): one shared index feeds every
 		// mounted block; the registry debounces re-renders on dirty
 		this.recordIndex = new RecordIndex(obsidianVaultIO(this.app.vault), () => this.settings)
+		// calibration reads task lines from the files records anchor to (§7)
+		this.taskFacts = new TaskFactIndex(obsidianVaultIO(this.app.vault))
 		this.statsBlocks = new StatsBlockRegistry({
 			app: this.app,
 			index: this.recordIndex,
+			taskFacts: this.taskFacts,
 			getSettings: () => this.settings,
 		})
 		this.heatmapDay = dayKey(Date.now())

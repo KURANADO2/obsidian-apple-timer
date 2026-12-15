@@ -532,6 +532,11 @@ body.theme-dark .at-stats {
 	margin-bottom: 6px;
 }
 
+.at-cal-detail {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}
+
 .at-stats-warn,
 .at-stats-empty {
 	font-size: var(--font-ui-smaller);
