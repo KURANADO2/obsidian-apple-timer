@@ -58,19 +58,21 @@ export function noteBadgeTooltip(b: NoteBadge): string {
 export type TaskAppleStyle = 'multiplier' | 'repeat'
 
 /**
- * `🍎×3` (multiplier, default) or `🍎🍎` (repeat, one apple per session).
- * With an estimate: `est 2 · 🍎×3`, or `est 2` alone before the first session
- * (est-vs-actual design §6 — the estimate is visible the moment it is written).
+ * `🍎×3` (multiplier, default) or one apple per session (repeat).
+ * With an estimate: `🎯 2 · 🍎×3`, or `🎯 2` alone before the first session
+ * (est-vs-actual design §6; badge-icon design 2026-12-15 — 🎯 reads as
+ * "planned", the dataview estimate chip is hidden so this is the single
+ * estimate display).
  */
 export function taskBadgeText(t: TaskBadge, style: TaskAppleStyle = 'multiplier', est: number | null = null): string {
 	const base = style === 'repeat' ? '🍎'.repeat(t.count) : `🍎×${t.count}`
 	if (est === null) return base
-	return t.count > 0 ? `est ${est} · ${base}` : `est ${est}`
+	return t.count > 0 ? `🎯 ${est} · ${base}` : `🎯 ${est}`
 }
 
 export function taskBadgeTooltip(t: TaskBadge, est: number | null = null): string {
 	const base = `${t.count} sessions · ${t.minutes}m`
-	return est === null ? base : `Estimated ${est} · ${base}`
+	return est === null ? base : `Planned ${est} → ${base}`
 }
 
 export interface BadgeTaskLine {

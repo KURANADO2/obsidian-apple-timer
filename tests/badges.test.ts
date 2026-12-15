@@ -91,15 +91,15 @@ it('returns lineNo, blockId and badge for anchored task lines', () => {
 })
 
 it('prefixes the estimate when sessions exist (multiplier)', () => {
-	expect(taskBadgeText({ count: 3, minutes: 75 }, 'multiplier', 2)).toBe('est 2 · 🍎×3')
+	expect(taskBadgeText({ count: 3, minutes: 75 }, 'multiplier', 2)).toBe('🎯 2 · 🍎×3')
 })
 
 it('prefixes the estimate in repeat style', () => {
-	expect(taskBadgeText({ count: 3, minutes: 75 }, 'repeat', 2)).toBe('est 2 · 🍎🍎🍎')
+	expect(taskBadgeText({ count: 3, minutes: 75 }, 'repeat', 2)).toBe('🎯 2 · 🍎🍎🍎')
 })
 
 it('shows the estimate alone when no sessions exist yet', () => {
-	expect(taskBadgeText({ count: 0, minutes: 0 }, 'multiplier', 2)).toBe('est 2')
+	expect(taskBadgeText({ count: 0, minutes: 0 }, 'multiplier', 2)).toBe('🎯 2')
 })
 
 it('null estimate keeps the legacy text', () => {
@@ -107,7 +107,7 @@ it('null estimate keeps the legacy text', () => {
 })
 
 it('formats the estimate-aware tooltip', () => {
-	expect(taskBadgeTooltip({ count: 3, minutes: 75 }, 2)).toBe('Estimated 2 · 3 sessions · 75m')
+	expect(taskBadgeTooltip({ count: 3, minutes: 75 }, 2)).toBe('Planned 2 → 3 sessions · 75m')
 })
 
 it('collects est-only tasks with a block id but no records', () => {
