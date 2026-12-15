@@ -1,7 +1,7 @@
 # 中断速记一期（采集 + 落盘）设计
 
 日期：2026-12-15
-状态：设计中（待评审）
+状态：实现者评审通过（无重要缺口），待用户确认
 范围：2.1 中断速记的第一期——把「Interrupted +1」从一个数字升级为可留文字、可分类的中断清单，随记录落盘。统计视图（原因排行、时段分布）是二期，不在本稿范围
 
 ## 1. 意图与背景
@@ -60,7 +60,8 @@
 1. 记录行之后、以空白 + `- ` 开头且含 `(at:: HH:mm)` 的行视为中断子行，挂到最近一条记录；提取三个字段，缺省按空处理
 2. `atMs` 重建：取所属记录 startMs 的本地日期 + HH:mm；若结果早于 startMs 则加一天（跨午夜时段）
 3. 不匹配的子行（用户自己的嵌套子弹等）照旧跳过；无记录行前置的孤儿子行忽略
-4. 旧内容（无子行）解析结果与现在逐字节一致
+4. 子行只挂到最近一条**成功解析**的记录：形似记录行但解析失败（如日期非法）会断链，其后的子行按孤儿忽略，不误挂到更早的记录（评审风险 3，AI 拍板）
+5. 旧内容（无子行）解析结果与现在逐字节一致
 
 ## 5. 引擎与数据层
 
@@ -72,12 +73,12 @@
 1. 新增私有状态：`interruptionNotes: InterruptionNote[]` 与 `pendingNoteAtMs: number | null`
 2. `registerInterruption()`：计数照旧 +1，另记 `pendingNoteAtMs = now()`（点击时刻）
 3. 新增 `noteInterruption(text, type)`：仅 focus 且 pendingNoteAtMs 非空时生效——追加 `{ text: text.trim(), type, atMs: pendingNoteAtMs }`，消耗 pendingNoteAtMs，发新事件 `interruption-noted`。pendingNoteAtMs 的一次性语义保证两个面板同时展开速记框时，第二次提交是 no-op，一次中断最多一条速记
-4. `startFocus` / `resetToIdle`：清空清单与 pendingNoteAtMs（与 interruptions 归零同处）
+4. `startFocus` / `resetToIdle`：清空清单与 pendingNoteAtMs（与 interruptions 归零同处）。`completeFocus` 在 buildRecord 取走清单后、进入 break 前同样清空——否则 break 期间的快照会带着上一个 focus 的清单（评审风险 1，AI 拍板）
 5. `getSnapshot` / `loadSnapshot`：清单非空才写字段；loadSnapshot 缺省读 `?? []`。pendingNoteAtMs 不进快照——重启丢弃未提交输入，计数保留
 6. `buildRecord` 带上清单副本；restore 的 expired-focus 补记记录同样从快照带清单；completeBreak 的记录无此字段
 
 写入（src/records/store.ts）：
-1. `write()` 在 append 记录行后，紧跟一次 append 写入全部子行（仍是纯追加）；仅 enableLogging 且清单非空时
+1. `write()` 把记录行与全部子行拼成**一次** append 写入（不是两次）：两次 append 之间可能插进同伴记录复制的写入，把子行挂到别人的记录底下（评审风险 2，AI 拍板）。仅 enableLogging 且清单非空时才有子行部分
 2. 任务子行（insertTaskChildLine）逻辑不动
 
 共享（src/presence/protocol.ts）：零改动。recordToWire 只带计数，sanitizeSettledRecord 不变；同伴记录落地本地时无清单、无子行
