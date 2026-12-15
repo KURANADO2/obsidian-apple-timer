@@ -270,6 +270,19 @@ describe('setTaskEstimate', () => {
 	test('non-positive n behaves like null', () => {
 		expect(setTaskEstimate('- [ ] t (est:: 2)', 0)).toEqual({ line: '- [ ] t', changed: true })
 	})
+
+	test('hand-written estimate after the block id is normalized, old anchor kept', () => {
+		// final review Important 1: TASK_LINE_RE only sees a trailing ^id, so the
+		// misplaced input parses blockId=null — insertion must re-parse the
+		// cleaned line or a second block id orphans the task's history
+		expect(setTaskEstimate('- [ ] t ^apple-x (est:: 2)', 5))
+			.toEqual({ line: '- [ ] t (est:: 5) ^apple-x', changed: true })
+	})
+
+	test('clearing a misplaced estimate keeps the old anchor', () => {
+		expect(setTaskEstimate('- [ ] t ^apple-x (est:: 2)', null))
+			.toEqual({ line: '- [ ] t ^apple-x', changed: true })
+	})
 })
 
 describe('stripTaskEstimate', () => {

@@ -156,7 +156,12 @@ export function setTaskEstimate(line: string, n: number | null): { line: string;
 	const value = n !== null && Number.isInteger(n) && n >= 1 ? n : null
 	let next = line.replace(EST_FIELD_RE, '').replace(/\s+$/, '')
 	if (value !== null) {
-		next = parsed.blockId !== null
+		// re-parse the CLEANED line: a hand-written est after the block id
+		// (`t ^apple-x (est:: 2)`) hides the id from the original parse;
+		// inserting on the stale parse would append a second ^id and orphan
+		// the task's history (final review Important 1)
+		const reparsed = parseTaskLine(next)
+		next = reparsed?.blockId != null
 			? next.replace(/\s*\^([a-zA-Z0-9-]+)$/, ` (est:: ${value}) ^$1`)
 			: `${next} (est:: ${value})`
 	}
