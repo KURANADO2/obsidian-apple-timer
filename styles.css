@@ -224,22 +224,38 @@ body.theme-dark .at-root {
 
 .at-note-row {
 	display: none;
-	flex-wrap: wrap;
-	justify-content: center;
-	align-items: center;
-	gap: 6px;
 	width: 100%;
 	max-width: 320px;
 }
 
 .at-note-row.at-note-open {
 	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+}
+
+.at-note-line-input {
+	width: 100%;
 }
 
 .at-note-input {
-	flex: 1 1 140px;
-	min-width: 0;
+	width: 100%;
 	box-sizing: border-box;
+}
+
+.at-note-line-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	justify-content: center;
+	align-items: center;
+}
+
+.at-note-hint {
+	color: var(--text-muted);
+	font-size: 0.75rem;
+	flex-shrink: 0;
 }
 
 .at-note-btn {

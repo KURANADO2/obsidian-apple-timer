@@ -220,14 +220,18 @@ export class TimerView extends ItemView {
 		// 5. buttons, 6. apples, 7. today summary, 8. peers (presence)
 		this.buttonsEl = this.rootEl.createDiv({ cls: 'at-buttons' })
 		// quick-note row (design 2026-12-15): lives in the once-built skeleton so the
-		// per-second re-render never eats half-typed text; hidden until armed
+		// per-second re-render never eats half-typed text; hidden until armed.
+		// Two lines: the input owns the full row width so the placeholder stays
+		// fully visible; the actions line carries a persistent skip hint
 		this.noteRowEl = this.rootEl.createDiv({ cls: 'at-note-row' })
-		this.noteInputEl = this.noteRowEl.createEl('input', { cls: 'at-note-input' })
+		const noteInputLine = this.noteRowEl.createDiv({ cls: 'at-note-line-input' })
+		this.noteInputEl = noteInputLine.createEl('input', { cls: 'at-note-input' })
 		this.noteInputEl.type = 'text'
 		this.noteInputEl.placeholder = 'What pulled you away? (optional)'
 		this.noteInputEl.addEventListener('keydown', (e) => this.onNoteKeydown(e))
+		const noteActionsLine = this.noteRowEl.createDiv({ cls: 'at-note-line-actions' })
 		const noteBtn = (label: string, tip: string, type: 'internal' | 'external'): void => {
-			const btn = this.noteRowEl.createEl('button', { cls: 'at-note-btn', text: label })
+			const btn = noteActionsLine.createEl('button', { cls: 'at-note-btn', text: label })
 			btn.setAttribute('title', tip)
 			btn.setAttribute('aria-label', tip)
 			btn.addEventListener('click', () => {
@@ -237,6 +241,7 @@ export class TimerView extends ItemView {
 		}
 		noteBtn('Internal', 'I remembered something', 'internal')
 		noteBtn('External', 'Someone interrupted me', 'external')
+		noteActionsLine.createEl('span', { cls: 'at-note-hint', text: 'Esc = count only' })
 		this.applesEl = this.rootEl.createDiv({ cls: 'at-apples' })
 		this.todayEl = this.rootEl.createDiv({ cls: 'at-today' })
 		this.peersEl = this.rootEl.createDiv({ cls: 'at-peers' })
