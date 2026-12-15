@@ -545,8 +545,13 @@ body.theme-dark .at-stats {
 /* Hide dataview's estimate chip: the 🎯 badge is the single estimate display
    (badge-icon design 2026-12-15). Visual only — the field stays in the file
    and queryable. If a future dataview drops data-dv-key the chip reappears
-   (duplicate display, never a break). */
-.dataview[data-dv-key="est"] {
+   (duplicate display, never a break).
+   Two selectors: paren forms carry data-dv-key on the value span in both
+   views; bracket forms in READING view carry it only on the key span, so the
+   container is matched via :has (final review Important 1). Embeds and hover
+   popovers keep their chips — those surfaces have no badge to compensate. */
+.dataview[data-dv-key="est"]:not(.markdown-embed *):not(.hover-popover *),
+.dataview.inline-field:has(> .inline-field-key[data-dv-key="est"]):not(.markdown-embed *):not(.hover-popover *) {
 	display: none;
 }
 

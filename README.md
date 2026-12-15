@@ -101,7 +101,7 @@ Child lines are separate list items with their own fields, so dataviewjs can que
 	- [🍎:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)
 ```
 
-**Estimate field** (on the task line, not the record line): right-click → Estimate writes `(est:: N)` — a positive integer, placed after the task text and before the `^apple-…` reference, space-separated like every inline field. Dataview can query it via `file.lists` (FLATTEN); the plugin hides dataview's estimate chip in both views so the 🎯 badge is the single estimate display (without dataview, the reading view strips the raw field text). Re-estimating replaces the value; the custom modal's empty input removes the field. The record line and task child line formats are unchanged.
+**Estimate field** (on the task line, not the record line): right-click → Estimate writes `(est:: N)` — a positive integer, placed after the task text and before the `^apple-…` reference, space-separated like every inline field. Dataview can query it via `file.lists` (FLATTEN); the plugin hides dataview's estimate chip in both views so the 🎯 badge is the single estimate display (without dataview, the reading view strips the raw field text). Embeds and hover popovers keep the chip — those surfaces have no badge to compensate. Re-estimating replaces the value; the custom modal's empty input removes the field. The record line and task child line formats are unchanged.
 
 **Per-task focus summary** — paste into any note as a `dataviewjs` block (adjust the folder to your Log folder setting):
 

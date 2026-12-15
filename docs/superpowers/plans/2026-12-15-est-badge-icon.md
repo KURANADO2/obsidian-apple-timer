@@ -21,7 +21,7 @@
 ## Review Focus
 
 1. 没装 dataview 的阅读视图：原始 `(est:: 3)` 文字被剥，但 code/pre 里的同形文字不动——Task 2 实现＋Task 4 GUI（临时禁用 dataview）
-2. 括号与方括号两种写法的 est 芯片都被藏（data-dv-key 在 key 与 value span 上都有），其他字段芯片不受影响——Task 2 CSS＋Task 4 GUI
+2. 括号与方括号两种写法的 est 芯片都被藏，其他字段芯片不受影响——**终审修正**：阅读视图方括号只键名 span 带 data-dv-key，需容器 :has 规则；嵌入/hover 弹窗排除在外保留芯片——Task 2 CSS＋Task 4 GUI 矩阵（写法×视图×dataview×开关）
 3. 徽章开关关闭时阅读视图仍剥原始文字（剥离与开关正交，child-line tagging 先例）——Task 2 实现位置＋Task 4 GUI
 4. popout 窗口里 TreeWalker 用 li.ownerDocument 而非全局 document——Task 2 代码选择，Task 4 抽查
 5. 🎯 文案三形态与 tooltip 箭头语义——Task 1 测试钉死
