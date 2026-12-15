@@ -220,6 +220,42 @@ body.theme-dark .at-root {
 	color: var(--text-on-accent, #fff);
 }
 
+/* ---- 5.5 quick-note row (interruption capture) ---- */
+
+.at-note-row {
+	display: none;
+	flex-wrap: wrap;
+	justify-content: center;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	max-width: 320px;
+}
+
+.at-note-row.at-note-open {
+	display: flex;
+}
+
+.at-note-input {
+	flex: 1 1 140px;
+	min-width: 0;
+	box-sizing: border-box;
+}
+
+.at-note-btn {
+	padding: 4px 10px;
+	border-radius: 6px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	color: var(--text-normal);
+	font-size: 0.8rem;
+	cursor: pointer;
+}
+
+.at-note-btn:hover {
+	border-color: var(--background-modifier-border-hover);
+}
+
 /* ---- 6. apple row ---- */
 
 .at-apples {

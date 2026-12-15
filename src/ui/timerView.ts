@@ -62,6 +62,10 @@ export class TimerView extends ItemView {
 	private pickBtnEl!: HTMLButtonElement
 	private titleInputEl!: HTMLInputElement
 	private buttonsEl!: HTMLElement
+	private noteRowEl!: HTMLElement
+	private noteInputEl!: HTMLInputElement
+	/** quick-note row armed by an Interrupted +1 click; per-view, dropped on phase leave */
+	private noteArmed = false
 	private applesEl!: HTMLElement
 	private todayEl!: HTMLElement
 	private peersEl!: HTMLElement
@@ -161,6 +165,7 @@ export class TimerView extends ItemView {
 		// the twig caches (same rationale as 6c592bb)
 		this.clockEditing = false
 		this.wheelAcc = 0
+		this.noteArmed = false
 		container.addClass('at-panel')
 		this.rootEl = container.createDiv({ cls: 'at-root' })
 
@@ -214,6 +219,24 @@ export class TimerView extends ItemView {
 
 		// 5. buttons, 6. apples, 7. today summary, 8. peers (presence)
 		this.buttonsEl = this.rootEl.createDiv({ cls: 'at-buttons' })
+		// quick-note row (design 2026-12-15): lives in the once-built skeleton so the
+		// per-second re-render never eats half-typed text; hidden until armed
+		this.noteRowEl = this.rootEl.createDiv({ cls: 'at-note-row' })
+		this.noteInputEl = this.noteRowEl.createEl('input', { cls: 'at-note-input' })
+		this.noteInputEl.type = 'text'
+		this.noteInputEl.placeholder = 'What pulled you away? (optional)'
+		this.noteInputEl.addEventListener('keydown', (e) => this.onNoteKeydown(e))
+		const noteBtn = (label: string, tip: string, type: 'internal' | 'external'): void => {
+			const btn = this.noteRowEl.createEl('button', { cls: 'at-note-btn', text: label })
+			btn.setAttribute('title', tip)
+			btn.setAttribute('aria-label', tip)
+			btn.addEventListener('click', () => {
+				this.ctx.engine.noteInterruption(this.noteInputEl.value, type)
+				this.disarmNote()
+			})
+		}
+		noteBtn('Internal', 'I remembered something', 'internal')
+		noteBtn('External', 'Someone interrupted me', 'external')
 		this.applesEl = this.rootEl.createDiv({ cls: 'at-apples' })
 		this.todayEl = this.rootEl.createDiv({ cls: 'at-today' })
 		this.peersEl = this.rootEl.createDiv({ cls: 'at-peers' })
@@ -296,6 +319,10 @@ export class TimerView extends ItemView {
 		}
 
 		this.renderButtons(snap)
+		// quick-note row: armed only while focusing; a phase change underneath drops
+		// uncommitted text (the count already lives in the engine)
+		if (this.noteArmed && snap.phase !== 'focus') this.disarmNote()
+		this.noteRowEl.toggleClass('at-note-open', this.noteArmed && snap.phase === 'focus')
 		this.renderApples(snap, settings)
 
 		const stats = this.ctx.getTodayStats()
@@ -389,7 +416,13 @@ export class TimerView extends ItemView {
 				})
 			}
 			add('Abandon', 'at-danger', () => this.ctx.engine.abandon())
-			add(interruptButtonLabel(snap.interruptions), '', () => this.ctx.engine.registerInterruption())
+			add(interruptButtonLabel(snap.interruptions), '', () => {
+				this.ctx.engine.registerInterruption()
+				this.noteArmed = true
+				this.noteInputEl.value = ''
+				this.noteRowEl.addClass('at-note-open')
+				this.noteInputEl.focus()
+			})
 			return
 		}
 
@@ -408,6 +441,25 @@ export class TimerView extends ItemView {
 			})
 		}
 		add('Skip break', '', () => this.ctx.engine.skipBreak())
+	}
+
+	/** collapse the quick-note row and clear its input (count stays in the engine) */
+	private disarmNote(): void {
+		this.noteArmed = false
+		this.noteInputEl.value = ''
+		this.noteRowEl.removeClass('at-note-open')
+	}
+
+	/** Enter with text = unclassified submit; empty Enter / Esc = count-only skip */
+	private onNoteKeydown(e: KeyboardEvent): void {
+		if (e.key === 'Enter') {
+			if (this.noteInputEl.value.trim() !== '') {
+				this.ctx.engine.noteInterruption(this.noteInputEl.value, null)
+			}
+			this.disarmNote()
+		} else if (e.key === 'Escape') {
+			this.disarmNote()
+		}
 	}
 
 	private renderApples(snap: TimerSnapshot, settings: Settings): void {
