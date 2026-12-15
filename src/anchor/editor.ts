@@ -1,6 +1,6 @@
 import { App, Editor, TFile, Vault } from 'obsidian'
 import type { Anchor } from '../types'
-import { isInsideCodeFence, parseTaskLine, ParsedTaskLine } from './taskLine'
+import { isInsideCodeFence, parseTaskLine, ParsedTaskLine, stripTaskEstimate } from './taskLine'
 
 export interface TaskContext {
 	lineNo: number
@@ -24,7 +24,9 @@ export function getTaskContextAtCursor(editor: Editor): TaskContext | null {
 }
 
 export function anchorFromTask(path: string, parsed: ParsedTaskLine, blockId: string | null): Anchor {
-	return { kind: 'task', path, blockId: blockId ?? undefined, display: parsed.text }
+	// the estimate is metadata, not task text: panel, picker and presence all
+	// read display from here (est-vs-actual design §6)
+	return { kind: 'task', path, blockId: blockId ?? undefined, display: stripTaskEstimate(parsed.text) }
 }
 
 /** note-level default anchor: the active markdown file, or null */

@@ -7,6 +7,7 @@ import {
 	getTaskContextAtCursor,
 } from '../src/anchor/editor'
 import { parseTaskLine } from '../src/anchor/taskLine'
+import { TaskSuggestModal } from '../src/ui/taskPicker'
 
 /** structural fake of the parts of Editor we use */
 function fakeEditor(lines: string[], cursorLine: number) {
@@ -67,6 +68,18 @@ describe('anchorFromTask', () => {
 			blockId: undefined,
 			display: 'Write docs',
 		})
+	})
+
+	test('strips the estimate field from the anchor display', () => {
+		const parsed = parseTaskLine('- [ ] Write docs (est:: 3)')!
+		expect(anchorFromTask('Projects/X.md', parsed, null).display).toBe('Write docs')
+	})
+
+	test('picker list text strips the estimate field', () => {
+		const item = { lineNo: 0, parsed: parseTaskLine('- [ ] Write docs (est:: 3) (due:: Fri)')! }
+		// getItemText does not use this — call it on the prototype, no Modal construction
+		expect(TaskSuggestModal.prototype.getItemText.call(null as never, item))
+			.toBe('Write docs (due:: Fri)')
 	})
 })
 

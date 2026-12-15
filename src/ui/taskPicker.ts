@@ -1,6 +1,6 @@
 import { App, FuzzyMatch, FuzzySuggestModal, MarkdownView, Notice } from 'obsidian'
 import { anchorFromTask } from '../anchor/editor'
-import { collectTaskLines, ensureBlockId, newBlockId, ParsedTaskLine } from '../anchor/taskLine'
+import { collectTaskLines, ensureBlockId, newBlockId, ParsedTaskLine, stripTaskEstimate } from '../anchor/taskLine'
 import type { Settings } from '../settings'
 import type { Anchor } from '../types'
 
@@ -43,7 +43,7 @@ export class TaskSuggestModal extends FuzzySuggestModal<TaskItem> {
 	}
 
 	getItemText(item: TaskItem): string {
-		return item.parsed.text
+		return stripTaskEstimate(item.parsed.text)
 	}
 
 	onChooseItem(item: TaskItem): void {
