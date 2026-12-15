@@ -101,7 +101,7 @@ Child lines are separate list items with their own fields, so dataviewjs can que
 	- [🍎:: 25m] (from:: 2026-12-01 10:00) - (to:: 2026-12-01 10:25)
 ```
 
-**Estimate field** (on the task line, not the record line): right-click → Estimate writes `(est:: N)` — a positive integer, placed after the task text and before the `^apple-…` reference, space-separated like every inline field. Dataview renders it as a chip in reading view and can query it via `file.lists` (FLATTEN). Re-estimating replaces the value; the custom modal's empty input removes the field. The record line and task child line formats are unchanged.
+**Estimate field** (on the task line, not the record line): right-click → Estimate writes `(est:: N)` — a positive integer, placed after the task text and before the `^apple-…` reference, space-separated like every inline field. Dataview can query it via `file.lists` (FLATTEN); the plugin hides dataview's estimate chip in both views so the 🎯 badge is the single estimate display (without dataview, the reading view strips the raw field text). Re-estimating replaces the value; the custom modal's empty input removes the field. The record line and task child line formats are unchanged.
 
 **Per-task focus summary** — paste into any note as a `dataviewjs` block (adjust the folder to your Log folder setting):
 
@@ -196,7 +196,7 @@ Both badges appear in reading view and live preview, and recompute when a sessio
 Plan in apples, then see how the plan held up:
 
 1. **Estimate** — right-click a task line → **🍎 Estimate 1 / 3 / 5**, or **🍎 Estimate custom…** for any number (empty input clears the estimate). The field lands on the task line as `(est:: N)`, before the `^apple-…` reference; with **Auto-append block references** on, estimating a task also gives it a block reference so sessions can attach
-2. **Compare** — the task badge shows `est 2` right after writing, and `est 2 · 🍎×3` once sessions complete (repeat style keeps its apple row). Both views stay in sync; the panel anchor, task picker and shared presence text strip the field so task text stays clean
+2. **Compare** — the task badge shows `🎯 2` right after writing, and `🎯 2 · 🍎×3` once sessions complete (repeat style keeps its apple row); hover for `Planned 2 → 3 sessions · 75m`. The plugin hides dataview's estimate chip so the badge is the single estimate display. Both views stay in sync; the panel anchor, task picker and shared presence text strip the field so task text stays clean
 3. **Calibrate** — add a calibration view to any note:
 
 ````markdown
