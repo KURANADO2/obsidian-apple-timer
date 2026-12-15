@@ -1,6 +1,6 @@
 import { App, Editor, Modal, Notice, Platform, Plugin, requestUrl } from 'obsidian'
 import { anchorFromActiveFile, anchorFromTask, getTaskContextAtCursor } from './anchor/editor'
-import { ensureBlockId, newBlockId } from './anchor/taskLine'
+import { ensureBlockId, newBlockId, parseTaskEstimate, setTaskEstimate } from './anchor/taskLine'
 import { dayKey } from './format/time'
 import { PresenceClient, type HttpResult, type PresenceHttp } from './presence/client'
 import { mergeByPerson, upsertSlots, type PresencePanelState, type SlotEntry } from './presence/peerStore'
@@ -30,6 +30,7 @@ import { notifySystem, SoundPlayer } from './sound/sound'
 import { TimerEngine } from './timer/engine'
 import { ExpiredSessionModal } from './ui/restartModal'
 import { ConfirmModal } from './ui/confirmModal'
+import { EstimateModal } from './ui/estimateModal'
 import { StatusBarDisplay } from './ui/statusBar'
 import { StatsBlockRegistry } from './ui/statsBlock'
 import { BadgeRegistry } from './ui/badgeRegistry'
@@ -342,6 +343,18 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 							this.startTaskSession(editor)
 						})
 				})
+				// estimate entries (est-vs-actual design §5): presets for the
+				// common counts, custom modal for anything else / clearing
+				for (const n of [1, 3, 5]) {
+					menu.addItem((item) =>
+						item.setTitle(`🍎 Estimate ${n}`).onClick(() => this.writeEstimate(editor, n))
+					)
+				}
+				menu.addItem((item) =>
+					item.setTitle('🍎 Estimate custom…').onClick(() => {
+						new EstimateModal(this.app, parseTaskEstimate(ctx.parsed.text), (n) => this.writeEstimate(editor, n)).open()
+					})
+				)
 			})
 		)
 
@@ -363,6 +376,11 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.registerEvent(
 			this.app.vault.on('modify', (file) => {
 				if (inRecordFolder(file.path)) {
+					this.statsBlocks.markDirty()
+					this.badges.markDirty()
+				} else if (file.path.endsWith('.md')) {
+					// task-file edits (checkbox toggles, estimate changes) drive
+					// the calibration view and reading badges (design §7.4)
 					this.statsBlocks.markDirty()
 					this.badges.markDirty()
 				}
@@ -870,6 +888,32 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 		this.engine.startFocus({ anchor: anchorFromTask(file.path, ctx.parsed, blockId) })
 		void activateTimerView(this.app)
+	}
+
+	/** write/replace/clear the estimate on the cursor's task line (design §5) */
+	private writeEstimate(editor: Editor, n: number | null): void {
+		// re-fetch: the cursor may have moved while the custom modal was open
+		const ctx = getTaskContextAtCursor(editor)
+		if (!ctx || ctx.inCodeFence) {
+			new Notice('Apple Timer: put the cursor on a task line first')
+			return
+		}
+		const result = setTaskEstimate(editor.getLine(ctx.lineNo), n)
+		let line = result.line
+		let changed = result.changed
+		// an estimate without a block id can never collect actuals: ensure one
+		// under the same setting gate as startTaskSession (est before ^id)
+		if (n !== null && this.settings.autoBlockId) {
+			const ensured = ensureBlockId(line, () => newBlockId())
+			if (ensured.changed) {
+				line = ensured.line
+				changed = true
+			}
+		}
+		if (changed) editor.setLine(ctx.lineNo, line)
+		// reading badges + calibration refresh via the registry; live preview
+		// rebuilds its decorations on docChanged on its own
+		this.badges.markDirty()
 	}
 }
 

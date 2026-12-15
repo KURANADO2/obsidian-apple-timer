@@ -324,6 +324,11 @@ body.theme-dark .at-root {
 	width: 100%;
 }
 
+/* estimate modal: full-width numeric input (same class-only convention) */
+.at-estimate-input {
+	width: 100%;
+}
+
 /* ---- status bar mini timer ---- */
 
 .at-statusbar {
