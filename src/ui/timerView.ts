@@ -79,6 +79,9 @@ export class TimerView extends ItemView {
 	/** visibility signal (ruling R-d): re-arms the frame loop when a folded
 	 * sidebar returns — without it the ring would stay frozen after the first hide */
 	private visibilityObserver: IntersectionObserver | null = null
+	/** the ownerDocument the cadences/observer were last bound to — a popout
+	 * move swaps it under us with NO lifecycle callback (§8 R3③) */
+	private seamsDoc: Document | null = null
 	/** cached panel visibility (§8 R3②): the IntersectionObserver callback owns
 	 * updates; the per-frame seam reads this boolean instead of getClientRects(),
 	 * which forced a layout flush on EVERY frame while the DOM was dirty (the
@@ -154,6 +157,10 @@ export class TimerView extends ItemView {
 	}
 
 	private onSecondFire(): void {
+		// a popout move may have happened since the last fire — the second chain
+		// itself keeps firing from the old window (timers survive minimization),
+		// so this is the fallback detection point when no structure event landed
+		this.rebindOnWindowChange()
 		const snap = this.ctx.engine.getSnapshot()
 		const settings = this.ctx.getSettings()
 		const total = this.ctx.engine.plannedTotalMs()
@@ -205,6 +212,7 @@ export class TimerView extends ItemView {
 		this.ringComponent = createRingComponent()
 		this.ringComponent.mount(ringWrap, this.makePanelCtx())
 		this.dispatcher = new PanelDispatcher(this.makeDispatcherSeams())
+		this.seamsDoc = this.contentEl.ownerDocument
 		this.dispatcher.register(this.ringComponent)
 		this.observeVisibility()
 
@@ -287,6 +295,9 @@ export class TimerView extends ItemView {
 		const root = this.rootEl
 		const center = this.centerEl
 		if (!root || !center) return
+		// popout moves fire workspace events → this is the immediate detection
+		// point (the second chain is the ≤1s fallback)
+		this.rebindOnWindowChange()
 		const snap = this.ctx.engine.getSnapshot()
 		const settings = this.ctx.getSettings()
 
@@ -356,17 +367,25 @@ export class TimerView extends ItemView {
 		}
 	}
 
-	/** seams bound to THIS view's own window (§8 R3①): a popout animates with
-	 * its own rAF even while the main window is minimized. Re-created on every
-	 * buildSkeleton — never a cached global window (ruling R-b). */
+	/** seams resolved against the view's CURRENT window (§8 R3①/③):
+	 * moveLeafToPopout reuses this instance WITHOUT a skeleton rebuild and
+	 * adopts contentEl into the popout document — a window captured here at
+	 * build time would keep the rAF loop on the (possibly minimized) main
+	 * window and freeze the popout ring. Every call lazily reads the live
+	 * ownerDocument (detached / closed window falls back to the global one).
+	 * Cancel calls target the ISSUING window: rAF/timeout ids are only valid in
+	 * the window that produced them, and the dispatcher holds at most one
+	 * pending handle per kind, so one tracked window per kind suffices. */
 	private makeDispatcherSeams(): DispatcherSeams {
-		const win = this.contentEl.ownerDocument.defaultView ?? window
+		const win = (): Window => this.contentEl.ownerDocument.defaultView ?? window
+		let rafWin: Window | null = null
+		let timeoutWin: Window | null = null
 		return {
 			now: () => Date.now(),
-			raf: (cb) => win.requestAnimationFrame(cb),
-			cancelRaf: (id) => win.cancelAnimationFrame(id),
-			setTimeout: (cb, ms) => win.setTimeout(cb, ms),
-			clearTimeout: (id) => win.clearTimeout(id),
+			raf: (cb) => { const w = win(); rafWin = w; return w.requestAnimationFrame(cb) },
+			cancelRaf: (id) => { (rafWin ?? win()).cancelAnimationFrame(id); rafWin = null },
+			setTimeout: (cb, ms) => { const w = win(); timeoutWin = w; return w.setTimeout(cb, ms) },
+			clearTimeout: (id) => { (timeoutWin ?? win()).clearTimeout(id); timeoutWin = null },
 			isVisible: () => this.isPanelVisible(),
 		}
 	}
@@ -384,6 +403,34 @@ export class TimerView extends ItemView {
 	private panelRectsVisible(): boolean {
 		const rects = this.containerEl.getClientRects()
 		return rects.length > 0 && rects[0].width > 0 && rects[0].height > 0
+	}
+
+	/** §8 R3③ popout-move rebinding: moveLeafToPopout adopts contentEl into a
+	 * new document on the SAME view instance (no buildSkeleton re-run, no
+	 * lifecycle callback). Cheap identity check on every structure dispatch and
+	 * second fire; on a swap:
+	 * 1. rebuild the visibility observer — an IntersectionObserver belongs to
+	 *    its creating window's realm, and observing a node adopted into another
+	 *    document is unreliable (the folded-sidebar signal could go dead), so
+	 *    re-create it against the new window; observeVisibility also re-seeds
+	 *    the panelVisible cache from rects (the old realm's cache is stale)
+	 * 2. re-arm both cadences on the new window: setFrameActive(false→running)
+	 *    cancels the pending frame ON ITS ISSUING WINDOW (tracked in the seams)
+	 *    and schedules on the current one; scheduleClockTick likewise moves the
+	 *    second chain. Without the cancel-and-rearm, a frame parked on the
+	 *    minimized main window would never fire, and armFrame would see the
+	 *    stale pending handle and refuse to schedule on the new window. */
+	private rebindOnWindowChange(): void {
+		const doc = this.contentEl.ownerDocument
+		if (doc === this.seamsDoc) return
+		this.seamsDoc = doc
+		this.visibilityObserver?.disconnect()
+		this.visibilityObserver = null
+		this.observeVisibility()
+		const running = this.ctx.engine.getSnapshot().running
+		this.dispatcher?.setFrameActive(false)
+		this.dispatcher?.setFrameActive(running && this.isPanelVisible())
+		this.scheduleClockTick()
 	}
 
 	/** ruling R-d: the dispatcher stops self-scheduling while hidden; this
@@ -420,6 +467,7 @@ export class TimerView extends ItemView {
 		this.visibilityObserver = null
 		this.dispatcher?.dispose()
 		this.dispatcher = null
+		this.seamsDoc = null
 		// the layout refs go too: renderStructure is inert on a closed view
 		// (a late refreshUI from main must not write detached nodes)
 		this.rootEl = null

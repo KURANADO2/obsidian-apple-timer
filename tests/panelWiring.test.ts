@@ -322,6 +322,77 @@ describe('day-change structure entry (§8 R2③)', () => {
 	})
 })
 
+// ---- popout move (§8 R3①/③): seams follow the live ownerDocument ----
+
+/** a fully manual window double: rAF/timeout queues the test flushes by hand,
+ * with cancel tracking so cross-window cancel correctness is observable */
+function makeFakeWindow() {
+	const frames = new Map<number, (t: number) => void>()
+	const timeouts = new Map<number, () => void>()
+	const cancelledFrames: number[] = []
+	const clearedTimeouts: number[] = []
+	let nextId = 1
+	return {
+		frames,
+		timeouts,
+		cancelledFrames,
+		clearedTimeouts,
+		requestAnimationFrame: (cb: (t: number) => void): number => { const id = nextId++; frames.set(id, cb); return id },
+		cancelAnimationFrame: (id: number): void => { cancelledFrames.push(id); frames.delete(id) },
+		setTimeout: (cb: () => void, _ms: number): number => { const id = nextId++; timeouts.set(id, cb); return id },
+		clearTimeout: (id: number): void => { clearedTimeouts.push(id); timeouts.delete(id) },
+		flushFrame: (t = 16): void => { const cbs = [...frames.values()]; frames.clear(); for (const cb of cbs) cb(t) },
+		flushTimeouts: (): void => { const cbs = [...timeouts.values()]; timeouts.clear(); for (const cb of cbs) cb() },
+	}
+}
+
+describe('popout move rebinding (§8 R3①/③)', () => {
+	test('moveLeafToPopout-style ownerDocument swap re-arms rAF and the second chain on the NEW window', async () => {
+		const winA = makeFakeWindow()
+		const winB = makeFakeWindow()
+		const engine = new TimerEngine(CONFIG)
+		const settings = makeSettings()
+		const view = new TestTimerView({} as any, makeCtx(engine, settings))
+		openViews.push(view)
+		;(view.contentEl as any).ownerDocument = { defaultView: winA }
+		await view.onOpen() // second chain parked on window A
+		engine.startFocus({}) // structure event → frame loop armed on A
+		expect(winA.frames.size).toBe(1)
+		expect(winA.timeouts.size).toBe(1)
+		// Obsidian moves the leaf to a popout: SAME view instance, no skeleton
+		// rebuild — contentEl is adopted into the popout document
+		;(view.contentEl as any).ownerDocument = { defaultView: winB }
+		engine.registerInterruption() // any structure dispatch detects the swap
+		// the old window's pending handles are canceled ON THEIR ISSUING WINDOW
+		// (ids are only valid in the window that produced them)
+		expect(winA.cancelledFrames.length).toBe(1)
+		expect(winA.clearedTimeouts.length).toBe(1)
+		expect(winA.frames.size).toBe(0)
+		expect(winA.timeouts.size).toBe(0)
+		// both cadences re-armed on the popout window
+		expect(winB.frames.size).toBe(1)
+		expect(winB.timeouts.size).toBe(1)
+		// the new loop actually fires and self-schedules on B, never on A
+		winB.flushFrame(16)
+		expect(winB.frames.size).toBe(1)
+		expect(winA.frames.size).toBe(0)
+		// the second chain fires from B and reschedules on B
+		winB.flushTimeouts()
+		expect(winB.timeouts.size).toBe(1)
+		expect(winA.timeouts.size).toBe(0)
+		// moving back rebinds again (repeated moves stay correct)
+		;(view.contentEl as any).ownerDocument = { defaultView: winA }
+		engine.registerInterruption()
+		expect(winB.cancelledFrames.length).toBe(1)
+		expect(winA.frames.size).toBe(1)
+		await view.onClose()
+		expect(winA.frames.size).toBe(0)
+		expect(winA.timeouts.size).toBe(0)
+		expect(winB.frames.size).toBe(0)
+		expect(winB.timeouts.size).toBe(0)
+	})
+})
+
 // ---- per-second purity + discrete engine events ----
 
 describe('per-second path is time-cadence only (T6 hybrid seam retired)', () => {
