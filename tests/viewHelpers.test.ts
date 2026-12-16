@@ -406,6 +406,11 @@ describe('resolveRemaining (pure port of timerView.remainingMs, injected now)', 
 	test('running without endsAtMs (defensive) → falls through to totalMs, same as the old view logic', () => {
 		expect(resolveRemaining(snap({ endsAtMs: null }), 150_000, 30_000)).toBe(150_000)
 	})
+
+	test('paused without remainingMs (defensive) → falls through to totalMs, symmetric to the running case', () => {
+		const broken = snap({ running: false, endsAtMs: null, remainingMs: null })
+		expect(resolveRemaining(broken, 150_000, 30_000)).toBe(150_000)
+	})
 })
 
 describe('peerStructureChanged (peers DOM rebuild gate — spec §8 R1)', () => {

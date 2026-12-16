@@ -58,8 +58,9 @@ function spyComponent() {
 	return { component, calls }
 }
 
-// the dispatcher routes state opaquely — it never reads a field, so an empty
-// stand-in is enough to assert identity passthrough and routing purity
+// the dispatcher routes state opaquely — it never reads a field, so empty
+// stand-ins are enough; identity assertions use toBe (two distinct {} objects
+// are deep-equal, so toEqual could not tell state and otherState apart)
 const state = {} as PanelState
 const otherState = {} as PanelState
 
@@ -72,8 +73,10 @@ describe('PanelDispatcher routing (pure: one cadence, one hook)', () => {
 		d.register(a.component)
 		d.register(b.component)
 		d.dispatchStructure(state)
-		expect(a.calls.structure).toEqual([state])
-		expect(b.calls.structure).toEqual([state])
+		expect(a.calls.structure).toHaveLength(1)
+		expect(a.calls.structure[0]).toBe(state)
+		expect(b.calls.structure).toHaveLength(1)
+		expect(b.calls.structure[0]).toBe(state)
 		expect(a.calls.second).toEqual([])
 		expect(b.calls.second).toEqual([])
 		expect(a.calls.frame).toEqual([])
@@ -90,8 +93,12 @@ describe('PanelDispatcher routing (pure: one cadence, one hook)', () => {
 		d.register(b.component)
 		d.tickSecond(state)
 		d.tickSecond(otherState)
-		expect(a.calls.second).toEqual([state, otherState])
-		expect(b.calls.second).toEqual([state, otherState])
+		expect(a.calls.second).toHaveLength(2)
+		expect(a.calls.second[0]).toBe(state)
+		expect(a.calls.second[1]).toBe(otherState)
+		expect(b.calls.second).toHaveLength(2)
+		expect(b.calls.second[0]).toBe(state)
+		expect(b.calls.second[1]).toBe(otherState)
 		expect(a.calls.structure).toEqual([])
 		expect(b.calls.structure).toEqual([])
 		expect(a.calls.frame).toEqual([])
@@ -109,8 +116,10 @@ describe('PanelDispatcher routing (pure: one cadence, one hook)', () => {
 		d.tickSecond(state)
 		d.setFrameActive(true)
 		h.flushFrame(16)
-		expect(a.calls.structure).toEqual([state])
-		expect(a.calls.second).toEqual([state])
+		expect(a.calls.structure).toHaveLength(1)
+		expect(a.calls.structure[0]).toBe(state)
+		expect(a.calls.second).toHaveLength(1)
+		expect(a.calls.second[0]).toBe(state)
 		expect(a.calls.frame).toEqual([16])
 	})
 })
@@ -205,6 +214,58 @@ describe('PanelDispatcher frame loop (rAF cadence, visibility-gated)', () => {
 		d.tickSecond(state)
 		expect(h.pendingFrames()).toBe(1)
 		expect(a.calls.frame).toEqual([])
+	})
+})
+
+describe('PanelDispatcher frame-loop re-entrancy (onFrame may act on the dispatcher itself)', () => {
+	test('onFrame re-entering setFrameActive(false→true) does not fork a second parallel loop', () => {
+		const h = makeSeams()
+		const d = new PanelDispatcher(h.seams)
+		const reentrant: PanelComponent = {
+			mount: () => {},
+			dispose: () => {},
+			onFrame: () => { d.setFrameActive(false); d.setFrameActive(true) },
+		}
+		d.register(reentrant)
+		d.setFrameActive(true)
+		h.flushFrame(16)
+		// the re-entrant arm already scheduled the next frame; the fire tail
+		// must not schedule a second one (two loops = double onFrame per frame)
+		expect(h.pendingFrames()).toBe(1)
+		h.flushFrame(32)
+		expect(h.pendingFrames()).toBe(1) // still exactly one loop, one fire per generation
+	})
+
+	test('onFrame calling dispose() leaves no pending frame behind', () => {
+		const h = makeSeams()
+		const d = new PanelDispatcher(h.seams)
+		let fires = 0
+		const suicidal: PanelComponent = {
+			mount: () => {},
+			dispose: () => {},
+			onFrame: () => { fires++; d.dispose() },
+		}
+		d.register(suicidal)
+		d.setFrameActive(true)
+		h.flushFrame(16)
+		expect(fires).toBe(1)
+		expect(h.pendingFrames()).toBe(0) // no frame may survive dispose
+		h.flushFrame(32)
+		expect(fires).toBe(1)
+	})
+
+	test('onFrame calling setFrameActive(false) is not resurrected by the fire tail', () => {
+		const h = makeSeams()
+		const d = new PanelDispatcher(h.seams)
+		const stopper: PanelComponent = {
+			mount: () => {},
+			dispose: () => {},
+			onFrame: () => d.setFrameActive(false),
+		}
+		d.register(stopper)
+		d.setFrameActive(true)
+		h.flushFrame(16)
+		expect(h.pendingFrames()).toBe(0)
 	})
 })
 

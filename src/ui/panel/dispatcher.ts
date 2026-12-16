@@ -73,7 +73,12 @@ export class PanelDispatcher {
 		if (this.disposed || !this.frameActive) return
 		if (!this.seams.isVisible()) return // stop the loop: no component work, no self-schedule while hidden
 		for (const c of this.components) c.onFrame?.(t)
-		this.rafId = this.seams.raf((next) => this.fireFrame(next))
+		// tail guard: onFrame may have re-entered the dispatcher synchronously —
+		// setFrameActive(false→true) already re-armed through armFrame (scheduling
+		// again would fork a second parallel loop), setFrameActive(false) must not
+		// be resurrected, and dispose() must leave no pending frame behind.
+		// armFrame re-checks disposed / pending / visible; frameActive is on us.
+		if (this.frameActive) this.armFrame()
 	}
 
 	private stopFrame(): void {
