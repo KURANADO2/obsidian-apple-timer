@@ -1,17 +1,18 @@
 import { describe, expect, test } from 'vitest'
 import { appleRow, appleRenderUnchanged, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
 import type { AppleRenderState, TwigRenderState } from '../src/ui/viewHelpers'
+import { formatClock } from '../src/format/time'
 
 describe('msToNextSecondBoundary', () => {
-	test('fractional remainder → delay is exactly the fractional part (tick lands on the flip)', () => {
-		expect(msToNextSecondBoundary(23_400)).toBe(400)
-		expect(msToNextSecondBoundary(500)).toBe(500)
-		expect(msToNextSecondBoundary(4_500_999)).toBe(999)
+	test('fractional remainder → delay is the fractional part plus a 2ms overshoot (tick lands just past the flip)', () => {
+		expect(msToNextSecondBoundary(23_400)).toBe(402)
+		expect(msToNextSecondBoundary(500)).toBe(502)
+		expect(msToNextSecondBoundary(4_500_999)).toBe(1001)
 	})
 
-	test('exactly on a boundary → a full second, never 0 (no tight re-render loop)', () => {
-		expect(msToNextSecondBoundary(23_000)).toBe(1000)
-		expect(msToNextSecondBoundary(60_000)).toBe(1000)
+	test('exactly on a boundary → the overshoot only, never 0 and never a full extra second', () => {
+		expect(msToNextSecondBoundary(23_000)).toBe(2)
+		expect(msToNextSecondBoundary(60_000)).toBe(2)
 	})
 
 	test('zero remaining → a full second (completion is the engine event\'s job)', () => {
@@ -21,6 +22,56 @@ describe('msToNextSecondBoundary', () => {
 	test('negative remaining (clock past the end) → clamped, a full second', () => {
 		expect(msToNextSecondBoundary(-500)).toBe(1000)
 	})
+})
+
+describe('countdown chain — no skipped digits (regression: zero-lateness boundary fire)', () => {
+	// Mirrors timerView.scheduleClockTick + render: each fire lands after
+	// delay + lateness, the digit is formatClock(remaining), and the next delay
+	// is recomputed from the remaining at schedule time (a hair after the fire).
+	// A fire landing EXACTLY on a whole-second boundary (zero lateness) used to
+	// still show the old digit, hit the `|| 1000` branch, and skip the next
+	// digit — the intermittent "55 → 53" jump. The chain must decrement by
+	// exactly one under every realistic lateness pattern, including zeros.
+	function runChain(latenessSeq: number[], endsAt = 60_000): number[] {
+		const totalSec = (ms: number): number => {
+			const [m, s] = formatClock(Math.max(0, ms)).split(':').map(Number)
+			return m * 60 + s
+		}
+		let now = 0.5 // first render after startFocus is already ~0.5ms in
+		let remaining = endsAt - now
+		let prev = totalSec(remaining)
+		const visible = [prev]
+		let delay = msToNextSecondBoundary(remaining)
+		for (let i = 0; now < endsAt + 50 && i < 200; i++) {
+			now += delay + latenessSeq[i % latenessSeq.length]
+			remaining = endsAt - now
+			if (remaining < -50) break
+			const d = totalSec(remaining)
+			if (d !== prev) { visible.push(d); prev = d }
+			delay = msToNextSecondBoundary(endsAt - (now + 0.4))
+		}
+		return visible
+	}
+
+	const sequences: Array<[string, number[]]> = [
+		['steady 1ms', [1]],
+		['steady 2ms', [2]],
+		['occasional zero', [1, 1, 0, 1, 2, 1, 1, 2]],
+		['frequent zero', [1, 0, 2, 1, 1, 0, 1, 2, 1, 1]],
+		['mixed 0-3ms', [2, 1, 0, 3, 1, 2, 0, 1, 1, 2, 3, 0]],
+		['mixed 0-5ms', [0, 5, 1, 0, 2, 4, 0, 1, 3, 0, 2, 1]],
+	]
+
+	for (const [name, seq] of sequences) {
+		test(`no digit skipped under ${name} lateness`, () => {
+			const visible = runChain(seq)
+			for (let i = 1; i < visible.length; i++) {
+				expect(visible[i - 1] - visible[i]).toBe(1)
+			}
+			expect(visible[0]).toBe(59)
+			expect(visible[visible.length - 1]).toBe(0)
+		})
+	}
 })
 
 describe('ringDashOffset', () => {

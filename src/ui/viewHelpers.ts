@@ -17,17 +17,28 @@ export function ringDashOffset(remainingMs: number, totalMs: number): number {
 }
 
 /**
- * delay until the countdown's floor-displayed MM:SS next flips: the fractional
- * part of the remaining milliseconds. Scheduling the refresh with this delay
- * (instead of a fixed-phase 1s interval) makes the digit flip land on the
- * whole-second boundary, so stray renders (presence polls, engine events)
- * between boundaries can never advance the digit early — the uneven
- * "long second, short second" alternation disappears.
- * Exactly on a boundary (or past the end) → a full second, never 0.
+ * delay until the countdown's floor-displayed MM:SS has flipped: the fractional
+ * part of the remaining milliseconds plus a small overshoot, so the refresh
+ * lands just PAST the whole-second boundary, never exactly on it.
+ *
+ * The overshoot fixes an intermittent skipped digit ("55 → 53"): at remaining
+ * = N*1000 the floor-displayed digit is still N (it becomes N-1 only once
+ * remaining drops BELOW N*1000). A zero-lateness fire landing exactly on the
+ * boundary therefore showed the old digit, the fractional part was 0, and the
+ * old `|| 1000` fallback scheduled a full extra second — so the next fire jumped
+ * two digits. Overshooting by a couple of ms guarantees remaining < N*1000 at
+ * every fire, so the digit always flips by exactly one; the chain still
+ * self-corrects to a precise 1000ms cadence (regression: viewHelpers.test.ts).
+ *
+ * Aligning to the boundary (vs a fixed-phase 1s interval) keeps stray renders
+ * (presence polls, engine events) from advancing the digit early, so the uneven
+ * "long second, short second" alternation stays gone.
+ * Past the end (remaining <= 0) → a full second; completion is the engine's job.
  */
+const CLOCK_FLIP_OVERSHOOT_MS = 2
 export function msToNextSecondBoundary(remainingMs: number): number {
 	if (remainingMs <= 0) return 1000
-	return remainingMs % 1000 || 1000
+	return (remainingMs % 1000) + CLOCK_FLIP_OVERSHOOT_MS
 }
 
 export interface AppleRowState {
