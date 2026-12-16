@@ -175,3 +175,29 @@ export function mergeByPerson(
 		return a.name.localeCompare(b.name)
 	})
 }
+
+/**
+ * Settings-roster freshness gate (2026-12-16 ghost-peer report): a data.json
+ * reset regenerates presenceId, and the relay keeps the old identity's slot
+ * for up to 24h — the never-pruned discovered map then showed undeletable
+ * duplicate rows. A discovered peer stays visible iff at least one of its
+ * slots is fresh, OR the user holds pairing state for that personId (contact
+ * registration or any opt-in) so rows with sharing choices — and their reset
+ * button — never vanish. Registered contacts bypass this gate entirely
+ * (mergeMemberRoster always includes them).
+ */
+export function visibleDiscovered(
+	discovered: Array<{ personId: string; name: string }>,
+	slots: SlotEntry[],
+	nowLocalMs: number,
+	opts: { pollIntervalMs: number; statefulPersonIds: ReadonlySet<string> }
+): Array<{ personId: string; name: string }> {
+	const threshold = staleThresholdMs(opts.pollIntervalMs)
+	const fresh = new Set<string>()
+	for (const slot of slots) {
+		if (slotAgeMs(slot.seenAt, slot.relayNow, slot.localArrivalMs, nowLocalMs) <= threshold) {
+			fresh.add(slot.personId)
+		}
+	}
+	return discovered.filter((d) => fresh.has(d.personId) || opts.statefulPersonIds.has(d.personId))
+}

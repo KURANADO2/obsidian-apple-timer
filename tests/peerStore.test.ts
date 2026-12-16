@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { mergeByPerson, upsertSlots, type SlotEntry } from '../src/presence/peerStore'
+import { mergeByPerson, upsertSlots, visibleDiscovered, type SlotEntry } from '../src/presence/peerStore'
 import type { RoomMember, RoomState } from '../src/presence/protocol'
 
 const T = 1_700_000_000_000 // local "now" and relay "now" coincide unless stated
@@ -266,5 +266,50 @@ describe('countdown accuracy: data age at arrival (user report 2026-12-13)', () 
 		const trueRemaining = endsAt - (T + 3100)
 		expect(atT31).toBeGreaterThanOrEqual(trueRemaining)
 		expect(atT31 - trueRemaining).toBeLessThanOrEqual(100)
+	})
+})
+
+// 2026-12-16 ghost-peer report: a data.json reset regenerates presenceId, the
+// relay keeps the old identity's slot for up to 24h, and the settings roster
+// (fed by the never-pruned presenceDiscovered map) showed undeletable duplicate
+// rows. Rule: a discovered peer is visible iff fresh OR holding pairing state.
+describe('visibleDiscovered', () => {
+	const poll = { pollIntervalMs: 3000, statefulPersonIds: new Set<string>() }
+	const discovered = [
+		{ personId: 'ghost', name: 'regtime' },
+		{ personId: 'live', name: 'regtime' },
+	]
+	const ghostStale = slot({ slotId: 'ghost.d1', personId: 'ghost', seenAt: T - 20 * 3600_000 })
+	const liveFresh = slot({ slotId: 'live.d1', personId: 'live', seenAt: T - 1000 })
+
+	test('hides a discovered peer whose only slot is stale and holds no state', () => {
+		expect(visibleDiscovered(discovered, [ghostStale, liveFresh], T, poll)).toEqual([
+			{ personId: 'live', name: 'regtime' },
+		])
+	})
+
+	test('keeps a discovered peer with a fresh slot', () => {
+		const ghostFresh = slot({ slotId: 'ghost.d1', personId: 'ghost', seenAt: T - 1000 })
+		expect(visibleDiscovered(discovered, [ghostFresh, liveFresh], T, poll)).toEqual(discovered)
+	})
+
+	test('keeps a stale discovered peer that holds pairing state (reset button must survive)', () => {
+		const opts = { ...poll, statefulPersonIds: new Set(['ghost']) }
+		expect(visibleDiscovered(discovered, [ghostStale, liveFresh], T, opts)).toEqual(discovered)
+	})
+
+	test('one fresh slot among stale ones keeps the person visible', () => {
+		const ghostNew = slot({ slotId: 'ghost.new', personId: 'ghost', seenAt: T - 1000 })
+		expect(visibleDiscovered(discovered, [ghostStale, ghostNew, liveFresh], T, poll)).toEqual(discovered)
+	})
+
+	test('hides stateless discovered peers with no slots at all (relay evicted them)', () => {
+		expect(visibleDiscovered(discovered, [], T, poll)).toEqual([])
+	})
+
+	test('age exactly at the stale threshold still counts as fresh', () => {
+		// threshold = max(15s, 5 × 3s) = 15s — same boundary as mergeByPerson
+		const atBoundary = slot({ slotId: 'ghost.d1', personId: 'ghost', seenAt: T - 15_000 })
+		expect(visibleDiscovered(discovered, [atBoundary, liveFresh], T, poll)).toEqual(discovered)
 	})
 })
