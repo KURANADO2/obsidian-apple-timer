@@ -257,6 +257,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.registerEvent(this.app.workspace.on('file-open', () => this.badges.scheduleTitlePass()))
 		this.registerEvent(this.app.workspace.on('layout-change', () => this.badges.scheduleTitlePass()))
 		this.registerEvent(this.app.workspace.on('window-open', () => this.badges.scheduleTitlePass()))
+		this.registerPanelWorkspaceEntries()
 		// initial flush here too: onLayoutReady does not re-fire on plugin
 		// reload/update, which would leave badges empty until the first dirty
 		this.badges.markDirty()
@@ -490,6 +491,11 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		// change; startPresence() no-ops while the master switch is off
 		this.stopPresence()
 		this.startPresence()
+		// structure entry ① (panel design §8 R2): setConfig/setTitle emit no engine
+		// event, so the panel's structure regions (watchPeers section, cycle style,
+		// durations, waiting planned total) must be notified here — the retired
+		// per-second full render used to pick these up within a second
+		this.refreshUI()
 	}
 
 	/** settings-page Preview button */
@@ -768,7 +774,10 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		if (key !== this.statsDay) {
 			this.statsDay = key
 			this.todayStats = { count: 0, minutes: 0 }
-			void this.loadTodayBaseline()
+			// the reload is async and the panel no longer re-dispatches structure
+			// every second (panel design §5.3) — notify the views when the baseline
+			// lands, or the reloaded counts would wait for the next engine event
+			void this.loadTodayBaseline().then(() => this.refreshUI())
 		}
 		return this.todayStats
 	}
@@ -840,11 +849,24 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		await this.snapshots.save()
 	}
 
+	/** the shared discrete structure entry (panel design §5.3/§8 R2): engine
+	 * events, presence arrivals, settings saves, workspace anchor changes and
+	 * the midnight rollover all land here — every mounted view assembles a
+	 * PanelState and routes dispatchStructure (popouts included) */
 	private refreshUI(): void {
 		this.statusBar?.update()
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
 			if (leaf.view instanceof TimerView) leaf.view.requestRender()
 		}
+	}
+
+	/** structure entry ② (panel design §8 R2): the anchor row falls back to the
+	 * active file in idle/break, and switching notes emits no engine event — the
+	 * panel needs its own workspace entries (the retired per-second full render
+	 * used to cover the follow implicitly) */
+	private registerPanelWorkspaceEntries(): void {
+		this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.refreshUI()))
+		this.registerEvent(this.app.workspace.on('file-open', () => this.refreshUI()))
 	}
 
 	/** self-rescheduling heartbeat: each fire lands on the next MM:SS flip boundary */
@@ -859,11 +881,14 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			this.statusBar.update()
 			void this.snapshots.save()
 			// midnight rollover: mounted apple-stats blocks must re-anchor their
-			// "today" cell (design §7.3) — the panel's own day-change lives in getTodayStats
+			// "today" cell (design §7.3); the panel's today summary follows too
+			// (structure entry ③, panel design §8 R2) — getTodayStats, read while
+			// assembling PanelState, zeroes the counters and reloads the baseline
 			const dk = dayKey(Date.now())
 			if (dk !== this.heatmapDay) {
 				this.heatmapDay = dk
 				this.statsBlocks.markDirty()
+				this.refreshUI()
 			}
 			this.scheduleHeartbeat()
 		}, delay)

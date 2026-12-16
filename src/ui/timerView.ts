@@ -55,9 +55,10 @@ export class TimerView extends ItemView {
 	private ctx: TimerViewCtx
 
 	// view-owned layout (not component DOM): the root carries the phase classes,
-	// the ring center carries the dimmed class and the center-wide wheel gesture
-	private rootEl!: HTMLElement
-	private centerEl!: HTMLElement
+	// the ring center carries the dimmed class and the center-wide wheel gesture.
+	// Null once torn down — renderStructure is inert on a closed view.
+	private rootEl: HTMLElement | null = null
+	private centerEl: HTMLElement | null = null
 
 	private unsubscribe: (() => void) | null = null
 	// every panel region is a component now (Tasks 2–5): ring animates on the frame
@@ -80,7 +81,14 @@ export class TimerView extends ItemView {
 	private visibilityObserver: IntersectionObserver | null = null
 	/** thin view-level interaction layer (§8 R4): shared flags + click-time DOM
 	 * reads. The DOM getters stay live across a skeleton rebuild (popout/leaf reuse),
-	 * so the layer always reaches the CURRENT title/note nodes. */
+	 * so the layer always reaches the CURRENT title/note nodes.
+	 *
+	 * The non-null assertions encode a teardown invariant (T6 carry): these
+	 * getters are only reached from click/keydown handlers on MOUNTED component
+	 * DOM, and every such handler null-guards its component ctx before touching
+	 * the layer. teardownPanel stops the dispatcher first, then disposes the
+	 * components, which removes their DOM — detached nodes never fire click —
+	 * so a getter can never run against a torn-down view. */
 	private readonly interaction: InteractionState = createInteractionState({
 		titleInput: () => this.titleComponent!.inputEl!,
 		noteInput: () => this.noteComponent!.inputEl!,
@@ -108,7 +116,7 @@ export class TimerView extends ItemView {
 
 	async onOpen(): Promise<void> {
 		this.buildSkeleton()
-		this.unsubscribe = this.ctx.engine.on(() => this.render())
+		this.unsubscribe = this.ctx.engine.on(() => this.renderStructure())
 		// countdown refresh aligned to the whole-second boundaries of the remaining
 		// time, so the digit flips on the boundary and stray renders (presence
 		// polls, engine events) can never advance it early; engine events still
@@ -117,7 +125,7 @@ export class TimerView extends ItemView {
 		this.register(() => {
 			this.teardownPanel()
 		})
-		this.render()
+		this.renderStructure()
 	}
 
 	async onClose(): Promise<void> {
@@ -128,9 +136,9 @@ export class TimerView extends ItemView {
 
 	/** self-rescheduling tick: each fire lands on the next MM:SS flip boundary.
 	 * The timer is parked behind the dispatcher's seams (dispose clears it);
-	 * the fire assembles PanelState, routes the second cadence, then refreshes
-	 * the structure regions via render() (hybrid until Task 6 wires the discrete
-	 * structure entries) */
+	 * the fire assembles PanelState and routes the SECOND cadence only —
+	 * structure follows discrete events (engine/presence/settings/workspace/
+	 * day-change/UI actions), never the clock chain (design §5.3, T6) */
 	private scheduleClockTick(): void {
 		const snap = this.ctx.engine.getSnapshot()
 		const delay = snap.running && snap.endsAtMs !== null
@@ -145,18 +153,19 @@ export class TimerView extends ItemView {
 		const total = this.ctx.engine.plannedTotalMs()
 		const remaining = resolveRemaining(snap, total, Date.now())
 		const stats = this.ctx.getTodayStats()
+		// time cadence only: clock digits + peers model recompute/diff (R1).
+		// No structure dispatch here — the components' change-detection gates
+		// remain as defense, but the per-second path no longer touches them.
 		this.dispatcher?.tickSecond(this.buildPanelState(snap, settings, total, remaining, stats))
-		// hybrid remainder: render() re-dispatches structure every second exactly as
-		// before — the components' change detection (signature / render-state equality)
-		// makes the overlap idempotent (same model → zero extra DOM writes), so the
-		// pulse / twig animations and the button nodes survive the per-second dispatch
-		this.render()
 		this.scheduleClockTick()
 	}
 
-	/** Task 11 wiring calls this after engine/persistence events */
+	/** the discrete structure entry main.ts drives (requestRender): engine /
+	 * persistence events, presence arrivals, settings saves, workspace anchor
+	 * changes, day rollover — plus this view's own engine subscription and UI
+	 * actions (Pick task) */
 	requestRender(): void {
-		this.render()
+		this.renderStructure()
 	}
 
 	focusTitle(): void {
@@ -263,12 +272,15 @@ export class TimerView extends ItemView {
 		)
 	}
 
-	/** assemble the dispatch snapshot and route the structure cadence, then apply
+	/** assemble the dispatch snapshot and route the STRUCTURE cadence, then apply
 	 * the view-owned layout (root phase classes + center dimmed). Every region's
-	 * DOM is owned by its component and written in onStructure — render() no longer
-	 * touches buttons/apples/anchor/title/stats/phase/note directly. */
-	private render(): void {
-		if (!this.rootEl) return
+	 * DOM is owned by its component and written in onStructure; the clock/ring
+	 * components also refresh once here (ruling R-c) so a structure event never
+	 * leaves the time display a beat behind. Inert once torn down. */
+	private renderStructure(): void {
+		const root = this.rootEl
+		const center = this.centerEl
+		if (!root || !center) return
 		const snap = this.ctx.engine.getSnapshot()
 		const settings = this.ctx.getSettings()
 
@@ -283,8 +295,8 @@ export class TimerView extends ItemView {
 		this.dispatcher?.dispatchStructure(this.buildPanelState(snap, settings, total, remaining, stats))
 
 		// view-owned layout: phase classes on the root, dimmed on the ring center
-		this.rootEl.removeClass('at-phase-idle', 'at-phase-focus', 'at-phase-break')
-		this.rootEl.addClass(
+		root.removeClass('at-phase-idle', 'at-phase-focus', 'at-phase-break')
+		root.addClass(
 			snap.phase === 'focus'
 				? 'at-phase-focus'
 				: snap.phase === 'idle'
@@ -292,7 +304,7 @@ export class TimerView extends ItemView {
 					: 'at-phase-break'
 		)
 		const dimmed = !snap.running && snap.phase !== 'idle'
-		this.centerEl.toggleClass('at-dimmed', dimmed)
+		center.toggleClass('at-dimmed', dimmed)
 	}
 
 	// ---- panel component plumbing ----
@@ -383,6 +395,10 @@ export class TimerView extends ItemView {
 		this.visibilityObserver = null
 		this.dispatcher?.dispose()
 		this.dispatcher = null
+		// the layout refs go too: renderStructure is inert on a closed view
+		// (a late refreshUI from main must not write detached nodes)
+		this.rootEl = null
+		this.centerEl = null
 		this.ringComponent?.dispose()
 		this.ringComponent = null
 		this.clockComponent?.dispose()
@@ -451,6 +467,6 @@ export class TimerView extends ItemView {
 		const anchor = await this.ctx.pickTaskAnchor()
 		if (!anchor) return
 		this.interaction.pendingAnchor = anchor
-		this.render()
+		this.renderStructure()
 	}
 }
