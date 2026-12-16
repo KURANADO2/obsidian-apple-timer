@@ -33,17 +33,28 @@ const PHASE_LABEL: Record<Phase, string> = {
 
 export function createPhaseComponent(): PanelComponent {
 	let phaseEl: HTMLElement | null = null
+	/** last WRITTEN label — an equal label skips the text write (same gating
+	 * style as buttons/apples): the structure cadence can fire several times a
+	 * second and replacing an identical text node still costs DOM work. A fresh
+	 * mount resets it so a skeleton rebuild always writes the new node. */
+	let lastLabel: string | null = null
 	return {
 		mount(host: HTMLElement): void {
 			phaseEl?.remove()
 			phaseEl = host.createDiv({ cls: 'at-phase' })
+			lastLabel = null
 		},
 		dispose(): void {
 			phaseEl?.remove()
 			phaseEl = null
+			lastLabel = null
 		},
 		onStructure(s: PanelState): void {
-			phaseEl?.setText(PHASE_LABEL[s.phase])
+			if (phaseEl === null) return
+			const label = PHASE_LABEL[s.phase]
+			if (label === lastLabel) return
+			lastLabel = label
+			phaseEl.setText(label)
 		},
 	}
 }
@@ -52,17 +63,26 @@ export function createPhaseComponent(): PanelComponent {
 
 export function createStatsComponent(): PanelComponent {
 	let todayEl: HTMLElement | null = null
+	/** last WRITTEN summary — equal text skips the write (same gating style as
+	 * buttons/apples); a fresh mount resets it so a rebuild always writes */
+	let lastText: string | null = null
 	return {
 		mount(host: HTMLElement): void {
 			todayEl?.remove()
 			todayEl = host.createDiv({ cls: 'at-today' })
+			lastText = null
 		},
 		dispose(): void {
 			todayEl?.remove()
 			todayEl = null
+			lastText = null
 		},
 		onStructure(s: PanelState): void {
-			todayEl?.setText(`${s.today.count} done · ${s.today.minutes} min today`)
+			if (todayEl === null) return
+			const text = `${s.today.count} done · ${s.today.minutes} min today`
+			if (text === lastText) return
+			lastText = text
+			todayEl.setText(text)
 		},
 	}
 }

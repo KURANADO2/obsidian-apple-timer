@@ -79,6 +79,12 @@ export class TimerView extends ItemView {
 	/** visibility signal (ruling R-d): re-arms the frame loop when a folded
 	 * sidebar returns — without it the ring would stay frozen after the first hide */
 	private visibilityObserver: IntersectionObserver | null = null
+	/** cached panel visibility (§8 R3②): the IntersectionObserver callback owns
+	 * updates; the per-frame seam reads this boolean instead of getClientRects(),
+	 * which forced a layout flush on EVERY frame while the DOM was dirty (the
+	 * per-second setText writes). Seeded once from rects in observeVisibility
+	 * for the gap before the first IO callback lands. */
+	private panelVisible = true
 	/** thin view-level interaction layer (§8 R4): shared flags + click-time DOM
 	 * reads. The DOM getters stay live across a skeleton rebuild (popout/leaf reuse),
 	 * so the layer always reaches the CURRENT title/note nodes.
@@ -365,23 +371,42 @@ export class TimerView extends ItemView {
 		}
 	}
 
-	/** lightweight per-frame visibility probe (§8 R3②): a folded sidebar hides
-	 * the container (no client rects, or zero size) — cheap geometry read, no
-	 * frames burned while hidden */
+	/** per-frame visibility seam (§8 R3②) — reads the IO-cached boolean, never
+	 * geometry: a getClientRects() probe here forced a layout flush every frame
+	 * while the DOM was dirty. R-d semantics unchanged: hidden stops the loop,
+	 * the IO callback re-arms it (gated on running) when the sidebar unfolds. */
 	private isPanelVisible(): boolean {
+		return this.panelVisible
+	}
+
+	/** one-off geometry read, used ONLY to seed panelVisible at mount: a folded
+	 * sidebar hides the container (no client rects, or zero size) */
+	private panelRectsVisible(): boolean {
 		const rects = this.containerEl.getClientRects()
 		return rects.length > 0 && rects[0].width > 0 && rects[0].height > 0
 	}
 
 	/** ruling R-d: the dispatcher stops self-scheduling while hidden; this
 	 * observer is the signal that re-arms the loop when the view becomes
-	 * visible again (unfolded sidebar, restored popout). */
+	 * visible again (unfolded sidebar, restored popout). Its callback also
+	 * maintains the panelVisible cache the per-frame seam reads. */
 	private observeVisibility(): void {
 		const win = this.contentEl.ownerDocument.defaultView ?? window
-		if (typeof win.IntersectionObserver !== 'function') return
-		this.visibilityObserver = new win.IntersectionObserver(() => {
+		this.panelVisible = this.panelRectsVisible()
+		if (typeof win.IntersectionObserver !== 'function') {
+			// Theoretical-only fallback: Obsidian always runs on Chromium, where
+			// IntersectionObserver exists. If it were truly missing, visibility
+			// stays constant true and the frame loop simply follows running
+			// (setFrameActive) — a folded sidebar would burn frames, but no
+			// secondary recovery signal is worth building for a path that cannot
+			// occur in practice (YAGNI).
+			this.panelVisible = true
+			return
+		}
+		this.visibilityObserver = new win.IntersectionObserver((entries) => {
+			this.panelVisible = entries.some((e) => e.isIntersecting)
 			const running = this.ctx.engine.getSnapshot().running
-			this.dispatcher?.setFrameActive(running && this.isPanelVisible())
+			this.dispatcher?.setFrameActive(running && this.panelVisible)
 		})
 		this.visibilityObserver.observe(this.containerEl)
 	}
