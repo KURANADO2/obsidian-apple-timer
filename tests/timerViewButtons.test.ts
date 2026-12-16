@@ -16,10 +16,12 @@
  */
 import { describe, expect, it } from 'vitest'
 import { TimerEngine } from '../src/timer/engine'
+import { DEFAULT_SETTINGS } from '../src/settings'
 import type { TimerConfig, TimerSnapshot } from '../src/types'
 import { createButtonsComponent } from '../src/ui/panel/structure'
 import { createInteractionState } from '../src/ui/panel/interaction'
-import { buttonsSignature } from '../src/ui/viewHelpers'
+import { buttonsSignature, resolveRemaining } from '../src/ui/viewHelpers'
+import type { PanelCtx, PanelState } from '../src/ui/panel/types'
 import { makeStubEl } from './obsidian-stub'
 
 const CONFIG: TimerConfig = {
@@ -41,22 +43,46 @@ function setup(config: Partial<TimerConfig> = {}) {
 		noteInput: () => ({ value: '', focus: () => {} }),
 		noteRow: () => ({ addClass: () => {}, removeClass: () => {} }),
 	})
-	const ctx = { engine, getSettings: () => ({}), interaction }
+	const ctx: PanelCtx = { engine, getSettings: () => DEFAULT_SETTINGS, interaction }
 	const deps = { unlockSound: () => {}, getActiveFileAnchor: () => null }
 	const component = createButtonsComponent(deps)
 	const host = makeStubEl()
-	component.mount(host, ctx as any)
+	component.mount(host, ctx)
 	// the component owns a .at-buttons container inside the host
 	const buttonsHost = host.children[0]
-	// the buttons component reads only durationEditable from the snapshot; the
-	// rest comes from the live engine snapshot at structure time
-	const render = (): void => component.onStructure!({ durationEditable: engine.isDurationEditable() } as any)
+	// assemble the FULL dispatched snapshot from the live engine — the same
+	// shape the view's buildPanelState produces. Since the T6 carry fix the
+	// component reads ONLY s (no live engine read at dispatch time), so the
+	// test must dispatch a complete, faithful PanelState.
+	const state = (): PanelState => {
+		const snap = engine.getSnapshot()
+		const total = engine.plannedTotalMs()
+		const remaining = resolveRemaining(snap, total, nowMs)
+		return {
+			phase: snap.phase,
+			running: snap.running,
+			endsAtMs: snap.endsAtMs,
+			remainingMs: remaining,
+			totalMs: total,
+			remainingDisplayMs: remaining,
+			interruptions: snap.interruptions,
+			cycleIndex: snap.cycleIndex,
+			cycleFallen: snap.cycleFallen,
+			title: snap.title,
+			anchor: snap.anchor,
+			settings: DEFAULT_SETTINGS,
+			presence: null,
+			durationEditable: engine.isDurationEditable(),
+			today: { count: 0, minutes: 0 },
+		}
+	}
+	const render = (): void => component.onStructure!(state())
 	const buttons = (): any[] => buttonsHost.children
 	const labels = (): string[] => buttons().map((b) => b.text)
 	const click = (btn: any): void => {
 		for (const fn of btn.listeners.click ?? []) fn({})
 	}
-	return { engine, component, host, buttonsHost, titleInput, ctx, deps, render, buttons, labels, click, advance: (ms: number) => { nowMs += ms } }
+	return { engine, component, host, buttonsHost, titleInput, ctx, deps, state, render, buttons, labels, click, advance: (ms: number) => { nowMs += ms } }
 }
 
 /** a running-focus snapshot; vary the time-bearing fields freely */
@@ -83,7 +109,7 @@ describe('buttonsSignature (pure decision logic)', () => {
 			runningSnap({ endsAtMs: 2_000_001 }),
 			runningSnap({ startedAtMs: 499_999 }),
 			runningSnap({ title: 'another title' }),
-			runningSnap({ anchor: { path: 'n.md', display: 'n', blockId: null } as any }),
+			runningSnap({ anchor: { kind: 'note', path: 'n.md', display: 'n' } }),
 			runningSnap({ cycleIndex: 2, cycleFallen: 1 }),
 			runningSnap({ remainingMs: null }),
 		]
@@ -233,8 +259,8 @@ describe('buttons component DOM stability (click-swallow regression)', () => {
 		// exactly what buildSkeleton does on popout / leaf reuse
 		const component2 = createButtonsComponent(s.deps)
 		const host2 = makeStubEl()
-		component2.mount(host2, s.ctx as any)
-		component2.onStructure!({ durationEditable: s.engine.isDurationEditable() } as any)
+		component2.mount(host2, s.ctx)
+		component2.onStructure!(s.state())
 		const buttonsHost2 = host2.children[0]
 		expect(buttonsHost2.children.length).toBe(1)
 		expect(buttonsHost2.children[0]).not.toBe(old)

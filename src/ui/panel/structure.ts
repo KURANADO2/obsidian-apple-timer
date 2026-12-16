@@ -1,4 +1,4 @@
-import type { Anchor, Phase } from '../../types'
+import type { Anchor, Phase, TimerSnapshot } from '../../types'
 import type { TwigPrev } from '../twigBlock'
 import { renderTwigDom } from '../twigBlock'
 import type { AppleRenderState, TwigRenderState } from '../viewHelpers'
@@ -191,55 +191,81 @@ export function createButtonsComponent(deps: ButtonsDeps): PanelComponent {
 		},
 		onStructure(s: PanelState): void {
 			if (ctx === null || buttonsEl === null) return
-			const snap = ctx.engine.getSnapshot()
+			// capture the mounted ctx for the click handlers: no non-null assertions
+			// inside them, and a handler can never act on a disposed component's
+			// null ctx (dispose removes the DOM — detached nodes never fire click)
+			const c = ctx
+			// T6 carry: read ONLY the dispatched state, never the live engine.
+			// With the discrete structure entries the engine's instant can differ
+			// from the state this dispatch assembled; mixing a live snapshot with
+			// s.durationEditable could cache a signature that does not describe
+			// the row actually built, suppressing a later needed rebuild.
+			// PanelState carries the RESOLVED remaining (a number), so project it
+			// back to snapshot shape for the tested signature helper — the engine
+			// invariant (engine.ts header) makes the null-vs-set bit derivable:
+			// remainingMs !== null exactly when !running && phase !== 'idle'.
+			const dispatched: TimerSnapshot = {
+				phase: s.phase,
+				running: s.running,
+				endsAtMs: s.endsAtMs,
+				remainingMs: !s.running && s.phase !== 'idle' ? s.remainingMs : null,
+				startedAtMs: null, // not part of the signature
+				cycleIndex: s.cycleIndex,
+				cycleFallen: s.cycleFallen,
+				title: s.title,
+				anchor: s.anchor,
+				interruptions: s.interruptions,
+			}
 			// same row → keep the nodes; every handler reads live state (title input,
 			// pendingAnchor, engine) at CLICK time through the interaction layer
-			const sig = buttonsSignature(snap, s.durationEditable)
+			const sig = buttonsSignature(dispatched, s.durationEditable)
 			if (sig === lastSig) return
 			lastSig = sig
 			buttonsEl.empty()
-			const interaction = ctx.interaction
+			const interaction = c.interaction
 
-			if (snap.phase === 'idle') {
+			if (s.phase === 'idle') {
 				add('Start', 'at-primary', () => {
 					deps.unlockSound()
-					interaction.startFocus(ctx!.engine, () => deps.getActiveFileAnchor())
+					interaction.startFocus(c.engine, () => deps.getActiveFileAnchor())
 				})
 				return
 			}
 
-			if (snap.phase === 'focus') {
-				if (snap.running) {
-					add('Pause', 'at-primary', () => ctx!.engine.pause())
+			if (s.phase === 'focus') {
+				if (s.running) {
+					add('Pause', 'at-primary', () => c.engine.pause())
 				} else {
 					add('Resume', 'at-primary', () => {
 						deps.unlockSound()
-						ctx!.engine.start()
+						c.engine.start()
 					})
 				}
-				add('Abandon', 'at-danger', () => ctx!.engine.abandon())
-				add(interruptButtonLabel(snap.interruptions), '', () => {
-					ctx!.engine.registerInterruption()
+				add('Abandon', 'at-danger', () => c.engine.abandon())
+				add(interruptButtonLabel(s.interruptions), '', () => {
+					c.engine.registerInterruption()
 					interaction.armNote()
 				})
 				return
 			}
 
-			// break phases
-			if (snap.running) {
-				add('Pause', 'at-primary', () => ctx!.engine.pause())
-			} else if (snap.remainingMs !== null && s.durationEditable) {
+			// break phases: durationEditable is true exactly in the waiting window
+			// (break && !running && never started — engine.isDurationEditable), so
+			// it alone splits 'Start break' from a paused phase's 'Resume'
+			if (s.running) {
+				add('Pause', 'at-primary', () => c.engine.pause())
+			} else if (s.durationEditable) {
 				add('Start break', 'at-primary', () => {
 					deps.unlockSound()
-					ctx!.engine.start()
+					c.engine.start()
 				})
 			} else {
 				add('Resume', 'at-primary', () => {
 					deps.unlockSound()
-					ctx!.engine.start()
+					c.engine.start()
 				})
 			}
-			add('Skip break', '', () => ctx!.engine.skipBreak())
+			add('Skip break', '', () => c.engine.skipBreak())
 		},
 	}
 }
