@@ -501,12 +501,23 @@ body.theme-dark .at-root {
 .at-toggle-label {
 	font-size: 0.75rem;
 	color: var(--text-muted);
-	margin-left: 10px;
 	white-space: nowrap;
 }
 
-.at-toggle-label:first-child {
-	margin-left: 0;
+/* each label+toggle is one inline-flex unit so the control wraps whole pairs,
+   never splitting a label from its switch */
+.at-toggle-pair {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+/* Obsidian's @container (max-width:400px) vertical stacking excludes .mod-toggle
+   rows, so the member control must wrap itself or the three pairs + reset
+   button overflow the row on narrow settings panels */
+.at-member-control {
+	flex-wrap: wrap;
+	row-gap: 8px;
 }
 
 /* ---- apple-stats code block (heatmap) ----

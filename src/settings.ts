@@ -619,39 +619,52 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				.setDesc(`personId …${member.personId.slice(-4)}`)
 			// visible labels between the toggles: three bare switches in a row
 			// proved indistinguishable (user feedback 2026-12-09); tooltips stay
-			// as the long-form explanation
-			row.controlEl.createSpan({ text: 'share my title', cls: 'at-toggle-label' })
-			row.addToggle((toggle) =>
-				toggle
-					.setTooltip('Share my title with them')
-					.setValue(this.s.shareTitleWith[member.personId] === true)
-					.onChange(async (value) => {
-						if (value) this.s.shareTitleWith[member.personId] = true
-						else delete this.s.shareTitleWith[member.personId]
-						await this.save()
-					})
+			// as the long-form explanation. Each label+toggle lives in an
+			// inline-flex pair so the control can wrap whole pairs on narrow
+			// settings panels: Obsidian's @container (max-width:400px) stacking
+			// excludes .mod-toggle rows, so the control itself must wrap or the
+			// three pairs + reset button overflow the row.
+			row.controlEl.addClass('at-member-control')
+			const addOptInPair = (text: string, tooltip: string, isOn: boolean, apply: (value: boolean) => void) => {
+				const pair = row.controlEl.createSpan({ cls: 'at-toggle-pair' })
+				pair.createSpan({ text, cls: 'at-toggle-label' })
+				row.addToggle((toggle) => {
+					toggle
+						.setTooltip(tooltip)
+						.setValue(isOn)
+						.onChange(async (value) => {
+							apply(value)
+							await this.save()
+						})
+					pair.appendChild(toggle.toggleEl)
+				})
+			}
+			addOptInPair(
+				'share my title',
+				'Share my title with them',
+				this.s.shareTitleWith[member.personId] === true,
+				(value) => {
+					if (value) this.s.shareTitleWith[member.personId] = true
+					else delete this.s.shareTitleWith[member.personId]
+				},
 			)
-			row.controlEl.createSpan({ text: 'share my records', cls: 'at-toggle-label' })
-			row.addToggle((toggle) =>
-				toggle
-					.setTooltip('Share my settled focus/break records with them')
-					.setValue(this.s.shareRecordsWith[member.personId] === true)
-					.onChange(async (value) => {
-						if (value) this.s.shareRecordsWith[member.personId] = true
-						else delete this.s.shareRecordsWith[member.personId]
-						await this.save()
-					})
+			addOptInPair(
+				'share my records',
+				'Share my settled focus/break records with them',
+				this.s.shareRecordsWith[member.personId] === true,
+				(value) => {
+					if (value) this.s.shareRecordsWith[member.personId] = true
+					else delete this.s.shareRecordsWith[member.personId]
+				},
 			)
-			row.controlEl.createSpan({ text: 'copy their records', cls: 'at-toggle-label' })
-			row.addToggle((toggle) =>
-				toggle
-					.setTooltip('Copy their settled records into my log file')
-					.setValue(this.s.copyPeerLogFrom[member.personId] === true)
-					.onChange(async (value) => {
-						if (value) this.s.copyPeerLogFrom[member.personId] = true
-						else delete this.s.copyPeerLogFrom[member.personId]
-						await this.save()
-					})
+			addOptInPair(
+				'copy their records',
+				'Copy their settled records into my log file',
+				this.s.copyPeerLogFrom[member.personId] === true,
+				(value) => {
+					if (value) this.s.copyPeerLogFrom[member.personId] = true
+					else delete this.s.copyPeerLogFrom[member.personId]
+				},
 			)
 			// reset button: visible only when there is something to reset (a
 			// contact registration or any opt-in). Discovered peers with no state
