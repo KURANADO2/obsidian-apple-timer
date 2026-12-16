@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest'
-import { appleRow, appleRenderUnchanged, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
+import { appleRow, appleRenderUnchanged, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerStructureChanged, resolveRemaining, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
 import type { AppleRenderState, TwigRenderState } from '../src/ui/viewHelpers'
+import type { PersonView } from '../src/presence/peerStore'
+import type { TimerSnapshot } from '../src/types'
 import { formatClock } from '../src/format/time'
 
 describe('msToNextSecondBoundary', () => {
@@ -359,5 +361,125 @@ describe('noteKeyAction (quick-note input keys)', () => {
 	test('plain Esc skips; other keys are ignored', () => {
 		expect(noteKeyAction(ev({ key: 'Escape' }), 'x')).toBe('skip')
 		expect(noteKeyAction(ev({ key: 'a' }), 'x')).toBe('ignore')
+	})
+})
+
+describe('resolveRemaining (pure port of timerView.remainingMs, injected now)', () => {
+	const snap = (over: Partial<TimerSnapshot> = {}): TimerSnapshot => ({
+		phase: 'focus',
+		running: true,
+		endsAtMs: 60_000,
+		remainingMs: null,
+		startedAtMs: 0,
+		cycleIndex: 0,
+		cycleFallen: 0,
+		title: '',
+		anchor: null,
+		interruptions: 0,
+		...over,
+	})
+
+	test('running with endsAt → max(0, endsAt − now)', () => {
+		expect(resolveRemaining(snap({ endsAtMs: 90_000 }), 150_000, 30_000)).toBe(60_000)
+	})
+
+	test('running past the end → clamped to 0, never negative', () => {
+		expect(resolveRemaining(snap({ endsAtMs: 90_000 }), 150_000, 95_000)).toBe(0)
+	})
+
+	test('paused (non-idle, not running) → the snapshot remainingMs, now-independent', () => {
+		const paused = snap({ running: false, endsAtMs: null, remainingMs: 42_000 })
+		expect(resolveRemaining(paused, 150_000, 30_000)).toBe(42_000)
+		expect(resolveRemaining(paused, 150_000, 999_000)).toBe(42_000)
+	})
+
+	test('waiting break (non-idle, not running, full remaining) → remainingMs', () => {
+		const waiting = snap({ phase: 'shortBreak', running: false, endsAtMs: null, remainingMs: 300_000 })
+		expect(resolveRemaining(waiting, 300_000, 10_000)).toBe(300_000)
+	})
+
+	test('idle → totalMs (full ring)', () => {
+		const idle = snap({ phase: 'idle', running: false, endsAtMs: null, remainingMs: null })
+		expect(resolveRemaining(idle, 1_500_000, 30_000)).toBe(1_500_000)
+	})
+
+	test('running without endsAtMs (defensive) → falls through to totalMs, same as the old view logic', () => {
+		expect(resolveRemaining(snap({ endsAtMs: null }), 150_000, 30_000)).toBe(150_000)
+	})
+})
+
+describe('peerStructureChanged (peers DOM rebuild gate — spec §8 R1)', () => {
+	const person = (over: Partial<PersonView> = {}): PersonView => ({
+		personId: 'p1',
+		name: 'Alice',
+		phase: 'focus',
+		running: true,
+		remainingMs: 60_000,
+		cycleIndex: 1,
+		today: { count: 5, minutes: 125 },
+		activeDeviceCount: 1,
+		stale: false,
+		lastSeenAgeMs: 0,
+		...over,
+	})
+	const bob = person({ personId: 'p2', name: 'Bob', phase: 'shortBreak' })
+
+	test('identical structure (fresh objects) → false, keep the cards', () => {
+		expect(peerStructureChanged([person(), bob], [person(), bob])).toBe(false)
+	})
+
+	test('empty vs empty → false', () => {
+		expect(peerStructureChanged([], [])).toBe(false)
+	})
+
+	test('time-derived fields only (remainingMs / stale / lastSeen age) → false (updated per second on existing nodes)', () => {
+		const prev = [person()]
+		const next = [person({ remainingMs: 59_000, stale: true, lastSeenAgeMs: 180_000 })]
+		expect(peerStructureChanged(prev, next)).toBe(false)
+	})
+
+	test('running / today / cycleIndex / device count are not card structure → false', () => {
+		const prev = [person()]
+		const next = [person({ running: false, today: { count: 6, minutes: 150 }, cycleIndex: 2, activeDeviceCount: 2 })]
+		expect(peerStructureChanged(prev, next)).toBe(false)
+	})
+
+	test('person joins or leaves (id set differs) → true', () => {
+		expect(peerStructureChanged([person()], [person(), bob])).toBe(true)
+		expect(peerStructureChanged([person(), bob], [person()])).toBe(true)
+		expect(peerStructureChanged([], [person()])).toBe(true)
+	})
+
+	test('same people, different order → true (ordered id list is structure)', () => {
+		expect(peerStructureChanged([person(), bob], [bob, person()])).toBe(true)
+	})
+
+	test('id replaced at the same position → true', () => {
+		expect(peerStructureChanged([person()], [person({ personId: 'p9' })])).toBe(true)
+	})
+
+	test('name change → true', () => {
+		expect(peerStructureChanged([person()], [person({ name: 'Alicia' })])).toBe(true)
+	})
+
+	test('phase change → true', () => {
+		expect(peerStructureChanged([person()], [person({ phase: 'longBreak' })])).toBe(true)
+	})
+
+	test('title appears / changes / disappears → true', () => {
+		expect(peerStructureChanged([person()], [person({ title: 'Sprint 12' })])).toBe(true)
+		expect(peerStructureChanged([person({ title: 'Sprint 12' })], [person({ title: 'Sprint 13' })])).toBe(true)
+		expect(peerStructureChanged([person({ title: 'Sprint 12' })], [person()])).toBe(true)
+	})
+
+	test('task appears / changes / disappears → true', () => {
+		expect(peerStructureChanged([person()], [person({ task: 'Fix the relay' })])).toBe(true)
+		expect(peerStructureChanged([person({ task: 'Fix the relay' })], [person({ task: 'Ship 1.9.2' })])).toBe(true)
+		expect(peerStructureChanged([person({ task: 'Fix the relay' })], [person()])).toBe(true)
+	})
+
+	test('second person changes while the first is untouched → true (whole list is compared)', () => {
+		expect(peerStructureChanged([person(), bob], [person(), bob])).toBe(false)
+		expect(peerStructureChanged([person(), bob], [person(), { ...bob, name: 'Bobby' }])).toBe(true)
 	})
 })

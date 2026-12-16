@@ -41,6 +41,23 @@ export function msToNextSecondBoundary(remainingMs: number): number {
 	return (remainingMs % 1000) + CLOCK_FLIP_OVERSHOOT_MS
 }
 
+/**
+ * The remaining milliseconds the panel displays — pure port of the view's
+ * former private remainingMs(), with `now` injected so the rAF ring and the
+ * second clock can both call it without reading Date.now themselves.
+ * running → time left until endsAt (clamped at 0); paused/waiting (non-idle,
+ * not running) → the snapshot's frozen remainingMs; idle → totalMs (full ring).
+ */
+export function resolveRemaining(snap: TimerSnapshot, totalMs: number, nowMs: number): number {
+	if (snap.running && snap.endsAtMs !== null) {
+		return Math.max(0, snap.endsAtMs - nowMs)
+	}
+	if (!snap.running && snap.phase !== 'idle' && snap.remainingMs !== null) {
+		return snap.remainingMs
+	}
+	return totalMs // idle: full ring
+}
+
 export interface AppleRowState {
 	/** how many apples are filled (completed focuses in the current cycle) */
 	filled: number
@@ -235,6 +252,31 @@ export function twigRenderUnchanged(prev: TwigRenderState | null, next: TwigRend
 }
 
 // ---- peers section (presence) ----
+
+/**
+ * Structure gate for the peers cards (spec §8 R1): true when the ordered
+ * structural projection — personId / name / phase / title / task per person —
+ * differs, i.e. the cards must be rebuilt. Time-derived fields (remainingMs,
+ * stale, lastSeen age, running, today, cycleIndex, device count) are updated
+ * per second on the existing nodes and deliberately do NOT trigger a rebuild.
+ * Field-by-field comparison (not a joined key) so a '|' inside a name or title
+ * can never fake equality.
+ */
+export function peerStructureChanged(prev: PersonView[], next: PersonView[]): boolean {
+	if (prev.length !== next.length) return true
+	for (let i = 0; i < prev.length; i++) {
+		const a = prev[i]
+		const b = next[i]
+		if (
+			a.personId !== b.personId
+			|| a.name !== b.name
+			|| a.phase !== b.phase
+			|| (a.title ?? null) !== (b.title ?? null)
+			|| (a.task ?? null) !== (b.task ?? null)
+		) return true
+	}
+	return false
+}
 
 /** phase words for peer cards — same vocabulary as the panel's own phase label */
 const PEER_PHASE_LABEL: Record<PersonView['phase'], string> = {
