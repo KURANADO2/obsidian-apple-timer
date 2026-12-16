@@ -32,6 +32,8 @@ export function createRingComponent(): PanelComponent {
 
 	return {
 		mount(host: HTMLElement, c: PanelCtx): void {
+			// self-guard: a double mount without dispose must not leak the old SVG
+			svgEl?.remove()
 			ctx = c
 			// same structure and constants as the former buildSkeleton ring section
 			const svg = host.createSvg('svg')
