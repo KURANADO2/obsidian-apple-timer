@@ -8,11 +8,12 @@ import type { Anchor, Phase, TimerSnapshot } from '../types'
 import type { TwigPrev } from './twigBlock'
 import { renderTwigDom } from './twigBlock'
 import type { AppleRenderState, TwigRenderState } from './viewHelpers'
-import { appleRow, appleRenderUnchanged, buttonsSignature, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerCardModel, resolveRemaining, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
+import { appleRow, appleRenderUnchanged, buttonsSignature, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, resolveRemaining, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
 import { PanelDispatcher } from './panel/dispatcher'
 import { createRingComponent } from './panel/ring'
 import { createClockComponent } from './panel/clock'
 import type { ClockComponent } from './panel/clock'
+import { createPeersComponent } from './panel/peers'
 import type { DispatcherSeams, InteractionState, PanelComponent, PanelCtx, PanelState } from './panel/types'
 
 export const VIEW_TYPE = 'apple-timer-view'
@@ -22,13 +23,6 @@ const PHASE_LABEL: Record<Phase, string> = {
 	focus: 'Focus',
 	shortBreak: 'Short break',
 	longBreak: 'Long break',
-}
-
-/** connection dot tooltips (design §9.5.4) */
-const CONN_TOOLTIP: Record<'ok' | 'retrying' | 'failed', string> = {
-	ok: 'Relay reachable',
-	retrying: 'Retrying…',
-	failed: 'Relay unreachable — check settings',
 }
 
 export interface TimerViewCtx {
@@ -70,15 +64,16 @@ export class TimerView extends ItemView {
 	private noteArmed = false
 	private applesEl!: HTMLElement
 	private todayEl!: HTMLElement
-	private peersEl!: HTMLElement
 	private rootEl!: HTMLElement
 
 	private unsubscribe: (() => void) | null = null
-	/** ring + clock components and their dispatcher (Task 3 hybrid: the ring
-	 * animates on the frame cadence, the digits flip on the aligned second
-	 * chain; peers/structure regions still live in render() until Tasks 4–6) */
+	/** ring + clock + peers components and their dispatcher (Task 4 hybrid: the
+	 * ring animates on the frame cadence, the digits flip on the aligned second
+	 * chain, peers recompute + diff per second/structure; the remaining structure
+	 * regions still live in render() until Tasks 5–6) */
 	private ringComponent: PanelComponent | null = null
 	private clockComponent: ClockComponent | null = null
+	private peersComponent: PanelComponent | null = null
 	private dispatcher: PanelDispatcher | null = null
 	/** visibility signal (ruling R-d): re-arms the frame loop when a folded
 	 * sidebar returns — without it the ring would stay frozen after the first hide */
@@ -144,7 +139,7 @@ export class TimerView extends ItemView {
 	/** self-rescheduling tick: each fire lands on the next MM:SS flip boundary.
 	 * The timer is parked behind the dispatcher's seams (dispose clears it);
 	 * the fire assembles PanelState, routes the second cadence, then refreshes
-	 * the still-unmigrated regions via render() (hybrid, Tasks 4–6 shrink it) */
+	 * the still-unmigrated regions via render() (hybrid, Tasks 5–6 shrink it) */
 	private scheduleClockTick(): void {
 		const snap = this.ctx.engine.getSnapshot()
 		const delay = snap.running && snap.endsAtMs !== null
@@ -160,9 +155,10 @@ export class TimerView extends ItemView {
 		const remaining = resolveRemaining(snap, total, Date.now())
 		const stats = this.ctx.getTodayStats()
 		this.dispatcher?.tickSecond(this.buildPanelState(snap, settings, total, remaining, stats))
-		// hybrid remainder: peers interpolation / today stats / structure regions
-		// still refresh per second exactly as before (render also re-dispatches
-		// structure — the clock/ring one-shot writes are idempotent with the tick)
+		// hybrid remainder: today stats / structure regions still refresh per
+		// second exactly as before (render also re-dispatches structure — the
+		// clock/ring one-shot writes and the peers diff are idempotent with the
+		// tick: same model → zero extra DOM writes)
 		this.render()
 		this.scheduleClockTick()
 	}
@@ -242,7 +238,7 @@ export class TimerView extends ItemView {
 			}
 		})
 
-		// 5. buttons, 6. apples, 7. today summary, 8. peers (presence)
+		// 5. buttons, 6. apples, 7. today summary
 		this.buttonsEl = this.rootEl.createDiv({ cls: 'at-buttons' })
 		// quick-note row (design 2026-12-15): lives in the once-built skeleton so the
 		// per-second re-render never eats half-typed text; hidden until armed.
@@ -269,7 +265,12 @@ export class TimerView extends ItemView {
 		noteActionsLine.createEl('span', { cls: 'at-note-hint', text: 'Esc = count only' })
 		this.applesEl = this.rootEl.createDiv({ cls: 'at-apples' })
 		this.todayEl = this.rootEl.createDiv({ cls: 'at-today' })
-		this.peersEl = this.rootEl.createDiv({ cls: 'at-peers' })
+		// 8. peers (presence) — owned by the peers component (Task 4, ruling R1):
+		// per-second model recompute + DOM diff, driven by BOTH dispatcher cadences.
+		// Mounted last so its .at-peers container stays the last root child.
+		this.peersComponent = createPeersComponent()
+		this.peersComponent.mount(this.rootEl, this.makePanelCtx())
+		this.dispatcher.register(this.peersComponent)
 	}
 
 	// ---- render ----
@@ -303,10 +304,11 @@ export class TimerView extends ItemView {
 		const total = this.ctx.engine.plannedTotalMs()
 		const remaining = resolveRemaining(snap, total, Date.now())
 		const stats = this.ctx.getTodayStats()
-		// ring (Task 2) and clock digits (Task 3) migrated to components: the
-		// structure dispatch syncs both once (ruling R-c — immediate, running
-		// included), the shared rAF loop animates the ring, and the aligned
-		// second chain flips the digits. render() no longer touches either DOM.
+		// ring (Task 2), clock digits (Task 3) and peers (Task 4) migrated to
+		// components: the structure dispatch syncs them once (ruling R-c —
+		// immediate, running included), the shared rAF loop animates the ring,
+		// the aligned second chain flips the digits and recomputes the peers
+		// model. render() no longer touches any of their DOM.
 		// Hybrid cadence note: every render (engine event OR 1s tick) still
 		// dispatches structure — the components' one-shot writes are idempotent
 		// with their per-frame/per-second writes, so the overlap is harmless.
@@ -353,11 +355,9 @@ export class TimerView extends ItemView {
 		this.renderApples(snap, settings)
 
 		this.todayEl.setText(`${stats.count} done · ${stats.minutes} min today`)
-
-		this.renderPeers()
 	}
 
-	// ---- panel component plumbing (Task 3 hybrid; grows as Tasks 4–6 migrate) ----
+	// ---- panel component plumbing (Task 4 hybrid; grows as Tasks 5–6 migrate) ----
 
 	/** assemble the dispatch snapshot (§5.2). remainingDisplayMs carries what
 	 * the digits show: the resolved remaining, or the live in-place edit value
@@ -466,62 +466,8 @@ export class TimerView extends ItemView {
 		this.ringComponent = null
 		this.clockComponent?.dispose()
 		this.clockComponent = null
-	}
-
-	/**
-	 * Peers section (design §9.5): one card per person, rebuilt every render —
-	 * the 1s heartbeat re-calls this, so peer countdowns interpolate per second
-	 * without waiting for the next poll. Master switch (or watch) off → the
-	 * whole section disappears, zero UI trace.
-	 */
-	private renderPeers(): void {
-		const state = this.ctx.getPresence?.() ?? null
-		if (state === null) {
-			this.peersEl.empty()
-			this.peersEl.addClass('at-hidden')
-			return
-		}
-		this.peersEl.removeClass('at-hidden')
-		this.peersEl.empty()
-
-		const head = this.peersEl.createDiv({ cls: 'at-peers-head' })
-		head.createSpan({ cls: 'at-peers-title', text: 'Peers' })
-		const conn = head.createSpan({ cls: `at-conn-dot at-conn-${state.connection}` })
-		conn.setAttribute('aria-label', CONN_TOOLTIP[state.connection])
-		conn.setAttribute('title', CONN_TOOLTIP[state.connection])
-
-		if (state.persons.length === 0) {
-			this.peersEl.createDiv({
-				cls: 'at-peers-empty',
-				text: 'No peers yet — share your pairing string from Settings',
-			})
-			return
-		}
-
-		for (const person of state.persons) {
-			const model = peerCardModel(person)
-			const card = this.peersEl.createDiv({ cls: 'at-peer-card' })
-			if (person.stale) card.addClass('at-peer-stale')
-			card.createSpan({ cls: `at-peer-dot ${model.dotClass}` })
-			const nameEl = card.createSpan({ cls: 'at-peer-name', text: person.name })
-			if (model.deviceHint !== null) {
-				nameEl.createSpan({ cls: 'at-peer-devices', text: ` · ${model.deviceHint}` })
-			}
-			card.createSpan({ cls: 'at-peer-phase', text: model.phaseLabel })
-			if (model.clockText !== '') {
-				card.createSpan({ cls: 'at-peer-clock', text: model.clockText })
-			}
-			card.createDiv({ cls: 'at-peer-today', text: model.todayText })
-			if (model.title !== null) {
-				card.createDiv({ cls: 'at-peer-title', text: model.title })
-			}
-			if (model.task !== null) {
-				card.createDiv({ cls: 'at-peer-task', text: model.task })
-			}
-			if (model.lastSeenText !== null) {
-				card.createDiv({ cls: 'at-peer-lastseen', text: model.lastSeenText })
-			}
-		}
+		this.peersComponent?.dispose()
+		this.peersComponent = null
 	}
 
 	private renderButtons(snap: TimerSnapshot): void {
