@@ -1,9 +1,8 @@
 import { App, ItemView, Platform, TFile, WorkspaceLeaf } from 'obsidian'
-import { formatClock } from '../format/time'
 import type { PresencePanelState } from '../presence/peerStore'
 import type { Settings } from '../settings'
 import type { SoundPlayer } from '../sound/sound'
-import { clampDurationMs, durationStepMs, parseDurationInput, wheelSteps } from '../timer/duration'
+import { clampDurationMs, durationStepMs, wheelSteps } from '../timer/duration'
 import type { TimerEngine } from '../timer/engine'
 import type { Anchor, Phase, TimerSnapshot } from '../types'
 import type { TwigPrev } from './twigBlock'
@@ -12,6 +11,8 @@ import type { AppleRenderState, TwigRenderState } from './viewHelpers'
 import { appleRow, appleRenderUnchanged, buttonsSignature, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerCardModel, resolveRemaining, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
 import { PanelDispatcher } from './panel/dispatcher'
 import { createRingComponent } from './panel/ring'
+import { createClockComponent } from './panel/clock'
+import type { ClockComponent } from './panel/clock'
 import type { DispatcherSeams, InteractionState, PanelComponent, PanelCtx, PanelState } from './panel/types'
 
 export const VIEW_TYPE = 'apple-timer-view'
@@ -57,7 +58,6 @@ export async function activateTimerView(app: App): Promise<void> {
 export class TimerView extends ItemView {
 	private ctx: TimerViewCtx
 
-	private clockEl!: HTMLElement
 	private phaseEl!: HTMLElement
 	private centerEl!: HTMLElement
 	private anchorTextEl!: HTMLElement
@@ -74,19 +74,20 @@ export class TimerView extends ItemView {
 	private rootEl!: HTMLElement
 
 	private unsubscribe: (() => void) | null = null
-	/** continuous ring component + its dispatcher (Task 2 hybrid: the ring runs
-	 * on the component cadences, everything else still lives in render();
-	 * Tasks 3–6 migrate the remaining regions one by one) */
+	/** ring + clock components and their dispatcher (Task 3 hybrid: the ring
+	 * animates on the frame cadence, the digits flip on the aligned second
+	 * chain; peers/structure regions still live in render() until Tasks 4–6) */
 	private ringComponent: PanelComponent | null = null
+	private clockComponent: ClockComponent | null = null
 	private dispatcher: PanelDispatcher | null = null
 	/** visibility signal (ruling R-d): re-arms the frame loop when a folded
 	 * sidebar returns — without it the ring would stay frozen after the first hide */
 	private visibilityObserver: IntersectionObserver | null = null
-	/** pending aligned countdown refresh (setTimeout chain, not a fixed-phase interval) */
-	private clockTickId: number | null = null
 	/** anchor picked while idle — consumed by the next Start */
 	private pendingAnchor: Anchor | null = null
-	/** true while the big clock digits are being edited in place (contenteditable) */
+	/** true while the big clock digits are being edited in place (contenteditable);
+	 * written by the clock component through ctx.interaction, read by the wheel
+	 * guard and the snapshot assembly (Task 5 moves it to the interaction layer) */
 	private clockEditing = false
 	/** wheel delta accumulator — trackpad floods small deltas, notch fires past threshold */
 	private wheelAcc = 0
@@ -126,40 +127,44 @@ export class TimerView extends ItemView {
 		// countdown refresh aligned to the whole-second boundaries of the remaining
 		// time, so the digit flips on the boundary and stray renders (presence
 		// polls, engine events) can never advance it early; engine events still
-		// refresh immediately
+		// refresh immediately. The timeout handle lives in the dispatcher (seams)
 		this.scheduleClockTick()
 		this.register(() => {
-			this.clearClockTick()
 			this.teardownPanel()
 		})
 		this.render()
 	}
 
 	async onClose(): Promise<void> {
-		this.clearClockTick()
 		this.teardownPanel()
 		this.unsubscribe?.()
 		this.unsubscribe = null
 	}
 
-	private clearClockTick(): void {
-		if (this.clockTickId !== null) {
-			window.clearTimeout(this.clockTickId)
-			this.clockTickId = null
-		}
-	}
-
-	/** self-rescheduling tick: each fire lands on the next MM:SS flip boundary */
+	/** self-rescheduling tick: each fire lands on the next MM:SS flip boundary.
+	 * The timer is parked behind the dispatcher's seams (dispose clears it);
+	 * the fire assembles PanelState, routes the second cadence, then refreshes
+	 * the still-unmigrated regions via render() (hybrid, Tasks 4–6 shrink it) */
 	private scheduleClockTick(): void {
 		const snap = this.ctx.engine.getSnapshot()
 		const delay = snap.running && snap.endsAtMs !== null
 			? msToNextSecondBoundary(snap.endsAtMs - Date.now())
 			: 1000 // idle/paused: nothing flips, keep the cheap 1s cadence
-		this.clockTickId = window.setTimeout(() => {
-			this.clockTickId = null
-			this.render()
-			this.scheduleClockTick()
-		}, delay)
+		this.dispatcher?.scheduleSecond(delay, () => this.onSecondFire())
+	}
+
+	private onSecondFire(): void {
+		const snap = this.ctx.engine.getSnapshot()
+		const settings = this.ctx.getSettings()
+		const total = this.ctx.engine.plannedTotalMs()
+		const remaining = resolveRemaining(snap, total, Date.now())
+		const stats = this.ctx.getTodayStats()
+		this.dispatcher?.tickSecond(this.buildPanelState(snap, settings, total, remaining, stats))
+		// hybrid remainder: peers interpolation / today stats / structure regions
+		// still refresh per second exactly as before (render also re-dispatches
+		// structure — the clock/ring one-shot writes are idempotent with the tick)
+		this.render()
+		this.scheduleClockTick()
 	}
 
 	/** Task 11 wiring calls this after engine/persistence events */
@@ -198,8 +203,7 @@ export class TimerView extends ItemView {
 		this.rootEl = container.createDiv({ cls: 'at-root' })
 
 		// 1. progress ring — the SVG belongs to the continuous ring component;
-		// the wrap layout and the centered clock/phase stay view-owned (clock
-		// migrates in Task 3). The dispatcher drives its frame cadence.
+		// the wrap layout stays view-owned. The dispatcher drives its frame cadence.
 		const ringWrap = this.rootEl.createDiv({ cls: 'at-ring-wrap' })
 		this.ringComponent = createRingComponent()
 		this.ringComponent.mount(ringWrap, this.makePanelCtx())
@@ -208,14 +212,16 @@ export class TimerView extends ItemView {
 		this.observeVisibility()
 
 		this.centerEl = ringWrap.createDiv({ cls: 'at-ring-center' })
-		this.clockEl = this.centerEl.createDiv({ cls: 'at-clock' })
-		this.phaseEl = this.centerEl.createDiv({ cls: 'at-phase' })
-		// one-shot duration edit: click edits the big digits IN PLACE (contenteditable),
-		// wheel notches adjust directly (design 2026-12-14, user feedback 2026-12-14).
+		// 2. clock digits — owned by the per-second clock component, including the
+		// in-place duration editor (click / Enter / Esc / blur). The phase label
+		// stays view-owned until Task 5. The center-wide wheel gesture stays here:
+		// it spans the whole center (not just the digits) and registerDomEvent
+		// ties it to the ItemView lifecycle; it reads the shared clockEditing flag.
 		// Wheel needs passive:false to preventDefault.
-		this.clockEl.addEventListener('click', () => this.openClockEditor())
-		this.clockEl.addEventListener('keydown', (e) => this.onClockKeydown(e))
-		this.clockEl.addEventListener('blur', () => this.commitClockEditor())
+		this.clockComponent = createClockComponent()
+		this.clockComponent.mount(this.centerEl, this.makePanelCtx())
+		this.dispatcher.register(this.clockComponent)
+		this.phaseEl = this.centerEl.createDiv({ cls: 'at-phase' })
 		this.registerDomEvent(this.centerEl, 'wheel', (e) => this.onClockWheel(e), { passive: false })
 
 		// 3. anchor row (display + jump on text click, task picker button)
@@ -286,10 +292,10 @@ export class TimerView extends ItemView {
 		const snap = this.ctx.engine.getSnapshot()
 		const settings = this.ctx.getSettings()
 
-		// the editor only lives in waiting windows; a phase change underneath it
-		// (auto-start, another window) closes it without committing
+		// a non-editable phase resets the wheel accumulator; the editor itself is
+		// closed by the clock component's onStructure when durationEditable drops
+		// (phase change underneath an open editor — auto-start, another window)
 		const editable = this.ctx.engine.isDurationEditable()
-		if (this.clockEditing && !editable) this.cancelClockEdit()
 		if (!editable) this.wheelAcc = 0
 
 		// ring + clock + phase label — the planned total is override-aware, so an
@@ -297,17 +303,15 @@ export class TimerView extends ItemView {
 		const total = this.ctx.engine.plannedTotalMs()
 		const remaining = resolveRemaining(snap, total, Date.now())
 		const stats = this.ctx.getTodayStats()
-		// the ring migrated to the continuous component (Task 2): the structure
-		// dispatch sets the current offset once (ruling R-c — immediate sync,
-		// running included) and the shared rAF loop animates it while running;
-		// render() no longer touches the ring DOM. Hybrid cadence note: until
-		// Task 3 splits the clock chain, every render (engine event OR 1s tick)
-		// dispatches structure — the ring's one-shot write is idempotent with
-		// its per-frame writes, so the per-second dispatch is harmless.
+		// ring (Task 2) and clock digits (Task 3) migrated to components: the
+		// structure dispatch syncs both once (ruling R-c — immediate, running
+		// included), the shared rAF loop animates the ring, and the aligned
+		// second chain flips the digits. render() no longer touches either DOM.
+		// Hybrid cadence note: every render (engine event OR 1s tick) still
+		// dispatches structure — the components' one-shot writes are idempotent
+		// with their per-frame/per-second writes, so the overlap is harmless.
 		this.dispatcher?.setFrameActive(snap.running)
 		this.dispatcher?.dispatchStructure(this.buildPanelState(snap, settings, total, remaining, stats))
-		if (!this.clockEditing) this.clockEl.setText(formatClock(remaining))
-		this.clockEl.toggleClass('at-clock-editable', editable && !this.clockEditing)
 		this.phaseEl.setText(PHASE_LABEL[snap.phase])
 
 		this.rootEl.removeClass('at-phase-idle', 'at-phase-focus', 'at-phase-break')
@@ -353,11 +357,13 @@ export class TimerView extends ItemView {
 		this.renderPeers()
 	}
 
-	// ---- panel component plumbing (Task 2 hybrid; grows as Tasks 3–6 migrate) ----
+	// ---- panel component plumbing (Task 3 hybrid; grows as Tasks 4–6 migrate) ----
 
-	/** assemble the dispatch snapshot (§5.2). Only the ring consumes it so far;
-	 * remainingDisplayMs mirrors remainingMs until Task 3 defines the in-place
-	 * clock-edit display semantics. */
+	/** assemble the dispatch snapshot (§5.2). remainingDisplayMs carries what
+	 * the digits show: the resolved remaining, or the live in-place edit value
+	 * while the editor is open (unparseable half-typed text falls back to the
+	 * resolved remaining — the digits themselves keep the raw text either way,
+	 * the clock component's edit guard skips the write). */
 	private buildPanelState(
 		snap: TimerSnapshot,
 		settings: Settings,
@@ -371,7 +377,9 @@ export class TimerView extends ItemView {
 			endsAtMs: snap.endsAtMs,
 			remainingMs,
 			totalMs,
-			remainingDisplayMs: remainingMs,
+			remainingDisplayMs: this.clockEditing
+				? (this.clockComponent?.editValueMs() ?? remainingMs)
+				: remainingMs,
 			interruptions: snap.interruptions,
 			cycleIndex: snap.cycleIndex,
 			cycleFallen: snap.cycleFallen,
@@ -394,12 +402,17 @@ export class TimerView extends ItemView {
 		}
 	}
 
-	/** this-as-argument (not a local alias) keeps the getter live: the object
-	 * reads the view's CURRENT clockEditing, never a mount-time copy */
+	/** this-as-argument (not a local alias) keeps the accessors live: the object
+	 * reads/writes the view's CURRENT clockEditing, never a mount-time copy.
+	 * The clock component owns the editor but the flag stays view-level (Task 3
+	 * transition, ruling R4); Task 5 moves it into the shared interaction layer */
 	private interactionReadThrough(view: TimerView): InteractionState {
 		return {
 			get clockEditing(): boolean {
 				return view.clockEditing
+			},
+			set clockEditing(v: boolean) {
+				view.clockEditing = v
 			},
 		}
 	}
@@ -441,8 +454,9 @@ export class TimerView extends ItemView {
 	}
 
 	/** dispose order: visibility signal first, then the dispatcher (cancels any
-	 * pending rAF), then the component (removes its SVG). Idempotent — safe from
-	 * buildSkeleton re-entry, onClose and the registered unload hook alike. */
+	 * pending rAF AND the second-chain timeout), then the components (remove
+	 * their DOM). Idempotent — safe from buildSkeleton re-entry, onClose and the
+	 * registered unload hook alike. */
 	private teardownPanel(): void {
 		this.visibilityObserver?.disconnect()
 		this.visibilityObserver = null
@@ -450,6 +464,8 @@ export class TimerView extends ItemView {
 		this.dispatcher = null
 		this.ringComponent?.dispose()
 		this.ringComponent = null
+		this.clockComponent?.dispose()
+		this.clockComponent = null
 	}
 
 	/**
@@ -628,67 +644,12 @@ export class TimerView extends ItemView {
 
 	// ---- interactions ----
 
-	/** which duration the waiting window edits: idle → next focus, break → this break */
+	/** which duration the waiting window edits: idle → next focus, break → this break.
+	 * The in-place editor (open/commit/cancel/end + keydown) lives in the clock
+	 * component (Task 3); the wheel stays here — it spans the whole ring center
+	 * and reads the shared clockEditing flag */
 	private editWhich(): 'focus' | 'break' {
 		return this.ctx.engine.getSnapshot().phase === 'idle' ? 'focus' : 'break'
-	}
-
-	/** click on the clock in a waiting window → edit the big digits IN PLACE via
-	 *  contenteditable: same metrics and same position, no separate narrow box
-	 *  (user feedback 2026-12-14: the old appended input sat below and truncated) */
-	private openClockEditor(): void {
-		if (this.clockEditing || !this.ctx.engine.isDurationEditable()) return
-		this.clockEditing = true
-		this.clockEl.contentEditable = 'plaintext-only'
-		this.clockEl.addClass('at-clock-editing')
-		this.clockEl.focus()
-		// select all so the first keystroke replaces the whole MM:SS
-		const doc = this.clockEl.ownerDocument
-		const sel = doc.defaultView?.getSelection()
-		if (sel) {
-			const range = doc.createRange()
-			range.selectNodeContents(this.clockEl)
-			sel.removeAllRanges()
-			sel.addRange(range)
-		}
-	}
-
-	private onClockKeydown(e: KeyboardEvent): void {
-		if (!this.clockEditing) return
-		if (e.key === 'Enter') {
-			e.preventDefault()
-			this.commitClockEditor()
-		} else if (e.key === 'Escape') {
-			e.preventDefault()
-			this.cancelClockEdit()
-		}
-	}
-
-	/** parse + clamp + hand to the engine; invalid input just restores the clock */
-	private commitClockEditor(): void {
-		if (!this.clockEditing) return
-		const ms = parseDurationInput(this.clockEl.getText())
-		this.endClockEdit()
-		if (ms === null) {
-			this.render()
-			return
-		}
-		const which = this.editWhich()
-		this.ctx.engine.editPendingDuration(clampDurationMs(ms, which, this.ctx.getSettings().secondsMode))
-	}
-
-	/** Esc or a phase change underneath: restore the clock, engine untouched */
-	private cancelClockEdit(): void {
-		if (!this.clockEditing) return
-		this.endClockEdit()
-		this.render()
-	}
-
-	/** teardown only; clears the flag FIRST so a trailing blur is inert (RF5) */
-	private endClockEdit(): void {
-		this.clockEditing = false
-		this.clockEl.contentEditable = 'false'
-		this.clockEl.removeClass('at-clock-editing')
 	}
 
 	/** wheel over the ring center in a waiting window → notch the duration directly */

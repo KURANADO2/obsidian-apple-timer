@@ -36,6 +36,12 @@ function makeSeams(initialVisible = true) {
 			frames.clear()
 			for (const cb of cbs) cb(t)
 		},
+		/** fire every currently pending timeout callback once (one second generation) */
+		flushTimeouts: () => {
+			const cbs = [...timeouts.values()]
+			timeouts.clear()
+			for (const cb of cbs) cb()
+		},
 	}
 }
 
@@ -295,5 +301,87 @@ describe('PanelDispatcher dispose (no timer survives the view)', () => {
 		expect(h.cancelledFrames).toEqual([])
 		expect(h.pendingFrames()).toBe(0)
 		expect(h.pendingTimeouts()).toBe(0)
+	})
+})
+
+describe('PanelDispatcher second chain (timeout handle owned behind the seams)', () => {
+	test('scheduleSecond parks exactly one timeout; firing it invokes the callback once and releases the handle', () => {
+		const h = makeSeams()
+		const d = new PanelDispatcher(h.seams)
+		let fires = 0
+		d.scheduleSecond(402, () => { fires++ })
+		expect(h.pendingTimeouts()).toBe(1)
+		h.flushTimeouts()
+		expect(fires).toBe(1)
+		expect(h.pendingTimeouts()).toBe(0) // handle released — the chain reschedules explicitly
+		h.flushTimeouts()
+		expect(fires).toBe(1) // nothing self-reschedules inside the dispatcher
+	})
+
+	test('the fire callback may reschedule (chain re-entry) — still exactly one pending timeout', () => {
+		const h = makeSeams()
+		const d = new PanelDispatcher(h.seams)
+		let fires = 0
+		const chain = (): void => { fires++; d.scheduleSecond(1000, chain) }
+		d.scheduleSecond(402, chain)
+		h.flushTimeouts()
+		expect(fires).toBe(1)
+		expect(h.pendingTimeouts()).toBe(1) // the re-entrant schedule, not a forked second chain
+		h.flushTimeouts()
+		expect(fires).toBe(2)
+		expect(h.pendingTimeouts()).toBe(1)
+	})
+
+	test('rescheduling replaces a pending fire: the old timeout is cleared and never fires', () => {
+		const h = makeSeams()
+		const d = new PanelDispatcher(h.seams)
+		let oldFires = 0
+		let newFires = 0
+		d.scheduleSecond(402, () => { oldFires++ })
+		d.scheduleSecond(1000, () => { newFires++ })
+		expect(h.pendingTimeouts()).toBe(1)
+		expect(h.clearedTimeouts.length).toBe(1)
+		h.flushTimeouts()
+		expect(oldFires).toBe(0)
+		expect(newFires).toBe(1)
+	})
+
+	test('dispose clears the pending second timeout; the callback never fires and scheduling after dispose is a no-op', () => {
+		const h = makeSeams()
+		const d = new PanelDispatcher(h.seams)
+		let fires = 0
+		d.scheduleSecond(402, () => { fires++ })
+		d.dispose()
+		expect(h.clearedTimeouts.length).toBe(1)
+		expect(h.pendingTimeouts()).toBe(0)
+		h.flushTimeouts()
+		expect(fires).toBe(0)
+		d.scheduleSecond(1000, () => { fires++ }) // a disposed dispatcher never schedules again
+		expect(h.pendingTimeouts()).toBe(0)
+		h.flushTimeouts()
+		expect(fires).toBe(0)
+	})
+
+	test('the fire callback calling dispose() leaves no pending timeout behind', () => {
+		const h = makeSeams()
+		const d = new PanelDispatcher(h.seams)
+		let fires = 0
+		d.scheduleSecond(402, () => { fires++; d.dispose() })
+		h.flushTimeouts()
+		expect(fires).toBe(1)
+		expect(h.pendingTimeouts()).toBe(0)
+	})
+
+	test('scheduling alone routes nothing: no component hook fires until tickSecond/dispatchStructure is called', () => {
+		const h = makeSeams()
+		const d = new PanelDispatcher(h.seams)
+		const a = spyComponent()
+		d.register(a.component)
+		d.scheduleSecond(402, () => {})
+		h.flushTimeouts()
+		expect(a.calls.second).toEqual([])
+		expect(a.calls.structure).toEqual([])
+		expect(a.calls.frame).toEqual([])
+		expect(h.pendingFrames()).toBe(0) // the second chain never starts the frame loop
 	})
 })

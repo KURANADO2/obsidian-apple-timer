@@ -10,6 +10,10 @@ import type { DispatcherSeams, PanelComponent, PanelState } from './types'
  *   refresh digits or the ring on a structure event do so in their own
  *   onStructure (clock/ring, Tasks 2–3).
  * - tickSecond(state) → every component's onSecond (aligned clock chain).
+ * - scheduleSecond(delay, fire) → parks the chain's next timeout behind the
+ *   seams (handle tracked here so dispose clears it); the callback is opaque —
+ *   the view assembles PanelState and calls tickSecond inside it, then
+ *   reschedules. Scheduling is not routing: it never touches component hooks.
  * - setFrameActive(active) → starts/stops the ONE shared rAF loop feeding
  *   every component's onFrame. The loop runs only while active AND visible:
  *   each fire re-checks seams.isVisible() and stops self-scheduling when the
@@ -51,10 +55,35 @@ export class PanelDispatcher {
 		else this.stopFrame()
 	}
 
+	/**
+	 * Park the aligned second chain's next fire behind the seams (Task 3).
+	 * The handle lives HERE so dispose() leaves no pending timeout behind
+	 * (§7.4, popout/multi-instance safety). Routing stays pure: the callback
+	 * is opaque — the caller (view) assembles PanelState, invokes tickSecond
+	 * inside it, then reschedules the next boundary. Replaces any pending
+	 * fire; a no-op after dispose. The dispatcher never self-reschedules:
+	 * exactly one timeout is pending per scheduleSecond call.
+	 */
+	scheduleSecond(delayMs: number, fire: () => void): void {
+		if (this.disposed) return
+		this.cancelSecond()
+		this.timeoutId = this.seams.setTimeout(() => {
+			// release the handle BEFORE firing so the callback may reschedule
+			// (the chain) or dispose without this wrapper resurrecting anything
+			this.timeoutId = null
+			if (this.disposed) return
+			fire()
+		}, delayMs)
+	}
+
 	dispose(): void {
 		this.disposed = true
 		this.frameActive = false
 		this.stopFrame()
+		this.cancelSecond()
+	}
+
+	private cancelSecond(): void {
 		if (this.timeoutId !== null) {
 			this.seams.clearTimeout(this.timeoutId)
 			this.timeoutId = null
