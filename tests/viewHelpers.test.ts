@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { appleRow, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
-import type { TwigRenderState } from '../src/ui/viewHelpers'
+import { appleRow, appleRenderUnchanged, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
+import type { AppleRenderState, TwigRenderState } from '../src/ui/viewHelpers'
 
 describe('msToNextSecondBoundary', () => {
 	test('fractional remainder → delay is exactly the fractional part (tick lands on the flip)', () => {
@@ -245,6 +245,46 @@ describe('twigRenderUnchanged (skip-rebuild equality, fix D1)', () => {
 		const a: TwigRenderState = { interval: 4, state: twigRow(4, 2, 1, true) }
 		const b: TwigRenderState = { interval: 4, state: twigRow(4, 2, 1, true) }
 		expect(twigRenderUnchanged(a, b)).toBe(true)
+	})
+})
+
+describe('appleRenderUnchanged (dots skip-rebuild equality — steady pulse)', () => {
+	const base: AppleRenderState = { interval: 4, state: { filled: 2, pulsingIndex: 2 } }
+	const clone = (): AppleRenderState => ({ interval: base.interval, state: { ...base.state } })
+
+	test('null prev (first dots frame / after twig / skeleton rebuild) → must rebuild', () => {
+		expect(appleRenderUnchanged(null, base)).toBe(false)
+	})
+
+	test('all fields equal (fresh objects) → skip rebuild, keep the running pulse animation', () => {
+		expect(appleRenderUnchanged(base, clone())).toBe(true)
+	})
+
+	test('filled change (focus completed) → rebuild', () => {
+		const next = clone()
+		next.state.filled = 3
+		expect(appleRenderUnchanged(base, next)).toBe(false)
+	})
+
+	test('pulsingIndex change (focus start/stop/move) → rebuild', () => {
+		const stopped = clone()
+		stopped.state.pulsingIndex = null
+		expect(appleRenderUnchanged(base, stopped)).toBe(false)
+		const moved = clone()
+		moved.state.pulsingIndex = 3
+		expect(appleRenderUnchanged(base, moved)).toBe(false)
+	})
+
+	test('interval change (slot count differs) → rebuild even when row state is equal', () => {
+		const next = clone()
+		next.interval = 6
+		expect(appleRenderUnchanged(base, next)).toBe(false)
+	})
+
+	test('per-second tick and 3s presence poll with identical appleRow output → skip (pulse keeps its own 1.2s cadence)', () => {
+		const a: AppleRenderState = { interval: 4, state: appleRow(4, 2, true) }
+		const b: AppleRenderState = { interval: 4, state: appleRow(4, 2, true) }
+		expect(appleRenderUnchanged(a, b)).toBe(true)
 	})
 })
 

@@ -46,6 +46,32 @@ export function appleRow(interval: number, cycleIndex: number, focusRunning: boo
 	}
 }
 
+/** everything the dots row draws from: the row state plus the slot count */
+export interface AppleRenderState {
+	interval: number
+	state: AppleRowState
+}
+
+/**
+ * Skip-rebuild equality for the dots row — the dots counterpart of
+ * twigRenderUnchanged (fix D1). The panel re-renders on every clock tick (1s)
+ * AND every presence poll (default 3s); rebuilding the dots each time restarts
+ * the 1.2s at-pulse CSS animation from 0%, so the pulse inherits the render
+ * cadence instead of its own — the poll lands mid-second and splits one 1s gap
+ * into two ~0.5s gaps, heard as "two slow blinks, two fast blinks" per 3s.
+ * When the full render state is unchanged, the mounted dots and their running
+ * pulse animation are kept as-is; any change rebuilds. null prev = first dots
+ * frame (or return from twig, whose DOM replaced the dots) → always rebuild.
+ */
+export function appleRenderUnchanged(prev: AppleRenderState | null, next: AppleRenderState): boolean {
+	if (prev === null) return false
+	return (
+		prev.interval === next.interval
+		&& prev.state.filled === next.state.filled
+		&& prev.state.pulsingIndex === next.state.pulsingIndex
+	)
+}
+
 /**
  * Label of the interruption button — carries the running count so every click
  * gives visible feedback (the number also lands in the record's interruptions field).

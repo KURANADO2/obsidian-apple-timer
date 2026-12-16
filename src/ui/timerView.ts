@@ -8,8 +8,8 @@ import type { TimerEngine } from '../timer/engine'
 import type { Anchor, Phase, TimerSnapshot } from '../types'
 import type { TwigPrev } from './twigBlock'
 import { renderTwigDom } from './twigBlock'
-import type { TwigRenderState } from './viewHelpers'
-import { appleRow, buttonsSignature, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
+import type { AppleRenderState, TwigRenderState } from './viewHelpers'
+import { appleRow, appleRenderUnchanged, buttonsSignature, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
 
 export const VIEW_TYPE = 'apple-timer-view'
 
@@ -84,6 +84,8 @@ export class TimerView extends ItemView {
 	private lastTwigState: TwigPrev | null = null
 	/** last BUILT twig render state (full row + interval); equal state skips the DOM rebuild so in-flight animations survive same-tick re-renders (fix D1) */
 	private lastTwigRender: TwigRenderState | null = null
+	/** last BUILT dots render state (row + interval); equal state skips the DOM rebuild so the pulse animation keeps its own 1.2s cadence instead of restarting on every clock tick / presence poll */
+	private lastAppleRender: AppleRenderState | null = null
 	/** last BUILT button row signature + its container; equal signature on the SAME
 	 * container skips the rebuild, so a click straddling a tick re-render keeps its
 	 * mousedown target alive (a rebuilt button never receives that click). A fresh
@@ -160,12 +162,13 @@ export class TimerView extends ItemView {
 	private buildSkeleton(): void {
 		const container = this.contentEl
 		container.empty()
-		// the skeleton rebuild wipes the twig DOM, so the diff/render caches must go
-		// too: otherwise an unchanged-state render would early-return via
-		// twigRenderUnchanged and leave the fresh twig row blank until the next
-		// engine state change (no-op on first open — caches start null)
+		// the skeleton rebuild wipes the twig/dots DOM, so the diff/render caches
+		// must go too: otherwise an unchanged-state render would early-return via
+		// twigRenderUnchanged/appleRenderUnchanged and leave the fresh row blank
+		// until the next engine state change (no-op on first open — caches start null)
 		this.lastTwigState = null
 		this.lastTwigRender = null
+		this.lastAppleRender = null
 		// a rebuild can land on a live instance (popout / leaf reuse): a dangling
 		// editor field would blank the clock and wedge click/wheel — reset alongside
 		// the twig caches (same rationale as 6c592bb)
@@ -480,6 +483,9 @@ export class TimerView extends ItemView {
 
 	private renderApples(snap: TimerSnapshot, settings: Settings): void {
 		if (settings.panelCycleStyle === 'twig') {
+			// switching to twig replaces the dots DOM; reset the dots cache so a
+			// later return to dots rebuilds (first frame, pulse starts fresh)
+			this.lastAppleRender = null
 			const state = twigRow(settings.longBreakInterval, snap.cycleIndex, snap.cycleFallen, snap.phase === 'focus' && snap.running)
 			const render: TwigRenderState = { interval: settings.longBreakInterval, state }
 			// full state unchanged → keep the mounted SVG and its in-flight
@@ -493,17 +499,24 @@ export class TimerView extends ItemView {
 			this.lastTwigRender = render
 			return
 		}
-		// dots: pixel-identical legacy path; switching back resets both twig
+		// dots: pixel-identical legacy look; switching back resets both twig
 		// caches so a later return to twig rebuilds calmly (first frame, no pop)
 		this.lastTwigState = null
 		this.lastTwigRender = null
-		this.applesEl.empty()
 		const state = appleRow(settings.longBreakInterval, snap.cycleIndex, snap.phase === 'focus' && snap.running)
+		const render: AppleRenderState = { interval: settings.longBreakInterval, state }
+		// full state unchanged → keep the mounted dots and their running pulse
+		// animation; rebuilding on every clock tick (1s) and presence poll (3s)
+		// restarted the 1.2s at-pulse from 0%, so the blink cadence followed the
+		// render cadence — the mid-second poll split one gap into two fast blinks
+		if (appleRenderUnchanged(this.lastAppleRender, render)) return
+		this.applesEl.empty()
 		for (let i = 0; i < settings.longBreakInterval; i++) {
 			const apple = this.applesEl.createDiv({ cls: 'at-apple' })
 			if (i < state.filled) apple.addClass('at-filled')
 			if (state.pulsingIndex === i) apple.addClass('at-pulsing')
 		}
+		this.lastAppleRender = render
 	}
 
 	// ---- interactions ----
