@@ -15,6 +15,9 @@ const CONN_TOOLTIP: Record<ConnectionState, string> = {
  * title/task/name are NOT here: they are part of the structure gate, so a
  * change rebuilds the card instead of being patched in place. */
 interface PeerCardRefs {
+	/** identity key for in-place reordering (model order can change without
+	 * any structure change — stale/running drive mergeByPerson's comparator) */
+	personId: string
 	card: HTMLElement
 	dot: HTMLElement
 	nameEl: HTMLElement
@@ -47,12 +50,14 @@ interface PeerCardRefs {
  *   keeps stale gray-out (threshold max(15s, 5×poll)), lastSeen minutes, dot
  *   color and card order alive during the relay backoff (up to 30s with no
  *   room arrival, client.ts BACKOFF_CAP_MS) instead of freezing them.
- * - DOM is DIFFED: peerStructureChanged (ordered personId/name/phase/title/
- *   task projection) decides rebuild vs patch. Structure unchanged → only the
- *   time-derived parts are written on the existing nodes (countdown text,
- *   stale class, lastSeen, dot color, phase '(paused)' suffix, today text,
- *   device hint). A reorder changes the ordered projection, so it takes the
- *   rebuild path — cards always sit in model order.
+ * - DOM is DIFFED: peerStructureChanged (personId/name/phase/title/task
+ *   projection) decides rebuild vs patch, applied in canonical personId order
+ *   so a pure stale/running-driven reorder does NOT rebuild: the in-place path
+ *   MOVES the existing card nodes into the fresh model order (insertBefore
+ *   moves preserve node state) and then patches the time-derived parts
+ *   (countdown text, stale class, lastSeen, dot color, phase '(paused)' suffix,
+ *   today text, device hint). Membership/name/phase/title/task changes still
+ *   take the rebuild path.
  *
  * presence null (master switch or watchPeers off) → the whole section is
  * emptied and hidden, zero UI trace. mount is re-entrant after dispose
@@ -66,7 +71,8 @@ export function createPeersComponent(): PanelComponent {
 	/** last applied connection state — the head dot is patched, never rebuilt */
 	let connState: ConnectionState | null = null
 	let cards: PeerCardRefs[] = []
-	/** persons of the last BUILD; null = nothing mounted (first frame / hidden) */
+	/** persons of the last applied model (build or in-place patch), kept in
+	 * display order; null = nothing mounted (first frame / hidden) */
 	let builtPersons: PersonView[] | null = null
 	let hidden = true
 
@@ -107,7 +113,7 @@ export function createPeersComponent(): PanelComponent {
 		if (model.lastSeenText !== null) {
 			lastSeenEl = card.createDiv({ cls: 'at-peer-lastseen', text: model.lastSeenText })
 		}
-		return { card, dot, nameEl, devicesEl, phaseEl, clockEl, todayEl, lastSeenEl, model, stale: person.stale }
+		return { personId: person.personId, card, dot, nameEl, devicesEl, phaseEl, clockEl, todayEl, lastSeenEl, model, stale: person.stale }
 	}
 
 	const rebuild = (presence: PresencePanelState): void => {
@@ -173,6 +179,37 @@ export function createPeersComponent(): PanelComponent {
 		refs.model = model
 	}
 
+	/** canonical order for the structure gate: comparing both projections
+	 * sorted by personId makes the gate order-insensitive AT THE CALL SITE
+	 * (the tested helper itself is unchanged). Rank lives in mergeByPerson's
+	 * comparator — stale and running are time-derived, NOT part of the
+	 * structure projection — so a pure reorder must reach the in-place path
+	 * (§8 R1: 排序每秒在已有节点上更新). Membership changes still fire the
+	 * gate: length mismatch or a personId the baseline does not have. */
+	const byPersonId = (a: PersonView, b: PersonView): number =>
+		a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : 0
+
+	/** move the existing card nodes into the fresh model order — insertBefore
+	 * MOVES a node (its state survives), never rebuilds it. A card already in
+	 * its target position is not touched: unchanged order = zero DOM writes. */
+	const reorderCards = (persons: PersonView[]): void => {
+		if (cards.length === 0) return
+		const byId = new Map(cards.map((r): [string, PeerCardRefs] => [r.personId, r]))
+		const ordered: PeerCardRefs[] = []
+		// cards always sit after the head; walk the target order placing each
+		// card right after the previous one (the head anchors the first)
+		let anchor: Element | null = peersEl!.firstElementChild
+		for (const person of persons) {
+			// the gate passed → same membership, every personId has a card
+			const refs = byId.get(person.personId)!
+			ordered.push(refs)
+			const sibling: Element | null = anchor?.nextElementSibling ?? null
+			if (sibling !== refs.card) peersEl!.insertBefore(refs.card, sibling)
+			anchor = refs.card
+		}
+		cards = ordered
+	}
+
 	const update = (presence: PresencePanelState | null): void => {
 		if (peersEl === null) return
 		if (presence === null) {
@@ -193,13 +230,23 @@ export function createPeersComponent(): PanelComponent {
 			peersEl.removeClass('at-hidden')
 			hidden = false
 		}
-		if (builtPersons === null || peerStructureChanged(builtPersons, presence.persons)) {
+		if (
+			builtPersons === null
+			|| peerStructureChanged(
+				[...builtPersons].sort(byPersonId),
+				[...presence.persons].sort(byPersonId),
+			)
+		) {
 			rebuild(presence)
 			return
 		}
-		// structure unchanged: patch the time-derived parts in place
+		// structure unchanged: move the cards into the fresh model order
+		// (stale/running can reorder without any structure change), then patch
+		// the time-derived parts on the existing nodes
+		reorderCards(presence.persons)
 		applyConnection(presence.connection)
 		for (let i = 0; i < cards.length; i++) applyCard(cards[i], presence.persons[i])
+		builtPersons = presence.persons
 	}
 
 	return {
