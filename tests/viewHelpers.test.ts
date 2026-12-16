@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { appleRow, appleRenderUnchanged, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerStructureChanged, resolveRemaining, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
+import { appleRow, appleRenderUnchanged, durationEditWhich, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerStructureChanged, resolveRemaining, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
 import type { AppleRenderState, TwigRenderState } from '../src/ui/viewHelpers'
 import type { PersonView } from '../src/presence/peerStore'
 import type { TimerSnapshot } from '../src/types'
@@ -410,6 +410,21 @@ describe('resolveRemaining (pure port of timerView.remainingMs, injected now)', 
 	test('paused without remainingMs (defensive) → falls through to totalMs, symmetric to the running case', () => {
 		const broken = snap({ running: false, endsAtMs: null, remainingMs: null })
 		expect(resolveRemaining(broken, 150_000, 30_000)).toBe(150_000)
+	})
+})
+
+describe('durationEditWhich (shared by clock editor commit + wheel gesture)', () => {
+	test('idle → edits the NEXT focus', () => {
+		expect(durationEditWhich('idle')).toBe('focus')
+	})
+
+	test('every break phase → edits THIS break', () => {
+		expect(durationEditWhich('shortBreak')).toBe('break')
+		expect(durationEditWhich('longBreak')).toBe('break')
+	})
+
+	test('focus (running/paused, not a waiting window) → break branch, matching the legacy ternary', () => {
+		expect(durationEditWhich('focus')).toBe('break')
 	})
 })
 

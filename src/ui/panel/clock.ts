@@ -1,6 +1,6 @@
 import { formatClock } from '../../format/time'
 import { clampDurationMs, parseDurationInput } from '../../timer/duration'
-import { resolveRemaining } from '../viewHelpers'
+import { durationEditWhich, resolveRemaining } from '../viewHelpers'
 import type { PanelComponent, PanelCtx, PanelState } from './types'
 
 /**
@@ -8,8 +8,7 @@ import type { PanelComponent, PanelCtx, PanelState } from './types'
  * .at-clock digits and their in-place duration editor (click / Enter / Esc /
  * blur, design 2026-12-14). The surrounding .at-ring-center layout, the phase
  * label and the center-wide wheel gesture stay view-owned (the wheel reads the
- * shared clockEditing flag through the view; Task 5 lands the full interaction
- * layer).
+ * shared clockEditing flag through the view-level interaction layer).
  *
  * Cadences:
  * - onSecond: flip the digits to formatClock(remainingDisplayMs) on the aligned
@@ -19,12 +18,12 @@ import type { PanelComponent, PanelCtx, PanelState } from './types'
  *   and the phase-change cancel: a phase shift underneath an open editor
  *   (auto-start, another window) closes it WITHOUT committing (§5.6).
  *
- * The editing flag lives in the view-level interaction state (§8 R4, Task 3
- * transition: ctx.interaction reads/writes the view's clockEditing field;
- * Task 5 moves it into the shared interaction layer). All formatting/parsing/
- * clamping math stays in the pure helpers (formatClock / parseDurationInput /
- * clampDurationMs / resolveRemaining) — this module is thin DOM glue with zero
- * obsidian imports. mount is re-entrant after dispose (§8 R3③).
+ * The editing flag lives in the view-level interaction layer (§8 R4): the clock
+ * component reads/writes ctx.interaction.clockEditing, the shared field owned by
+ * interaction.ts (Task 5 normalized it off the view's private field). All
+ * formatting/parsing/clamping math stays in the pure helpers (formatClock /
+ * parseDurationInput / clampDurationMs / resolveRemaining) — this module is thin
+ * DOM glue with zero obsidian imports. mount is re-entrant after dispose (§8 R3③).
  */
 export interface ClockComponent extends PanelComponent {
 	/** the live in-place edit value in ms (parsed editor text); null when not
@@ -88,7 +87,7 @@ export function createClockComponent(): ClockComponent {
 			return
 		}
 		// which duration the waiting window edits: idle → next focus, break → this break
-		const which = ctx.engine.getSnapshot().phase === 'idle' ? 'focus' : 'break'
+		const which = durationEditWhich(ctx.engine.getSnapshot().phase)
 		ctx.engine.editPendingDuration(clampDurationMs(ms, which, ctx.getSettings().secondsMode))
 	}
 
@@ -121,7 +120,13 @@ export function createClockComponent(): ClockComponent {
 	return {
 		mount(host: HTMLElement, c: PanelCtx): void {
 			// self-guard: a double mount without dispose must not leak the old digits
-			clockEl?.remove()
+			// nor a dangling edit flag — close the editor the previous mount may have
+			// left open (Task 5 carry: the shared flag would otherwise wedge the new
+			// mount's click/wheel guards, same rationale as dispose)
+			if (clockEl !== null) {
+				clockEl.remove()
+				if (ctx !== null) ctx.interaction.clockEditing = false
+			}
 			ctx = c
 			// same structure as the former buildSkeleton clock section
 			const el = host.createDiv({ cls: 'at-clock' })

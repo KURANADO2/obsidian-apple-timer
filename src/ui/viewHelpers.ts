@@ -1,6 +1,6 @@
 import { formatClock } from '../format/time'
 import type { PersonView } from '../presence/peerStore'
-import type { TimerSnapshot } from '../types'
+import type { Phase, TimerSnapshot } from '../types'
 
 /** geometry of the progress ring — SVG circle, r=54 in a 120×120 viewBox */
 export const RING_RADIUS = 54
@@ -56,6 +56,16 @@ export function resolveRemaining(snap: TimerSnapshot, totalMs: number, nowMs: nu
 		return snap.remainingMs
 	}
 	return totalMs // idle: full ring
+}
+
+/**
+ * Which duration a waiting window edits: idle → the NEXT focus, any break →
+ * THIS break. Shared by the clock's in-place editor commit and the center-wide
+ * wheel gesture so the two can never drift (Task 5 carry: the ternary used to be
+ * duplicated in clock.ts and timerView.editWhich).
+ */
+export function durationEditWhich(phase: Phase): 'focus' | 'break' {
+	return phase === 'idle' ? 'focus' : 'break'
 }
 
 export interface AppleRowState {
@@ -261,6 +271,11 @@ export function twigRenderUnchanged(prev: TwigRenderState | null, next: TwigRend
  * per second on the existing nodes and deliberately do NOT trigger a rebuild.
  * Field-by-field comparison (not a joined key) so a '|' inside a name or title
  * can never fake equality.
+ *
+ * The helper itself is an ORDERED projection (a pure reorder reads as a change).
+ * Callers that want a pure stale/running-driven reorder to reach the in-place
+ * path instead of rebuilding canonicalize BOTH lists by personId before calling
+ * (peers.ts does exactly this); the tested implementation here stays unchanged.
  */
 export function peerStructureChanged(prev: PersonView[], next: PersonView[]): boolean {
 	if (prev.length !== next.length) return true
