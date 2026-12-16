@@ -4,17 +4,21 @@
  * click — the mousedown target was gone before mouseup, so the browser never
  * dispatched click to the fresh button ("first click does nothing").
  *
- * Contract: same-state re-renders MUST preserve the button DOM nodes; only a
+ * Contract: same-state re-dispatches MUST preserve the button DOM nodes; only a
  * real state change (phase / running / waiting-vs-paused / interruption count)
- * or a fresh container (skeleton rebuild) may rebuild them.
+ * or a fresh mount (skeleton rebuild) may rebuild them.
  *
- * Runs the REAL TimerEngine (pure, injectable clock) against the view's
- * renderButtons with identity-tracking stub elements (tests/obsidian-stub.ts).
+ * Task 5 moved the row into createButtonsComponent (structure cadence). These
+ * tests drive the REAL component against the REAL TimerEngine (pure, injectable
+ * clock) with identity-tracking stub elements (tests/obsidian-stub.ts) and the
+ * real interaction layer (structural DOM fakes), so the click-time live-title
+ * read (R4) is exercised end to end.
  */
 import { describe, expect, it } from 'vitest'
 import { TimerEngine } from '../src/timer/engine'
 import type { TimerConfig, TimerSnapshot } from '../src/types'
-import { TimerView } from '../src/ui/timerView'
+import { createButtonsComponent } from '../src/ui/panel/structure'
+import { createInteractionState } from '../src/ui/panel/interaction'
 import { buttonsSignature } from '../src/ui/viewHelpers'
 import { makeStubEl } from './obsidian-stub'
 
@@ -31,27 +35,28 @@ const CONFIG: TimerConfig = {
 function setup(config: Partial<TimerConfig> = {}) {
 	let nowMs = 1_000_000
 	const engine = new TimerEngine({ ...CONFIG, ...config }, () => nowMs)
-	const ctx = {
-		engine,
-		sound: { unlock(): void { /* noop */ } },
-		getSettings: () => ({}),
-		getTodayStats: () => ({ count: 0, minutes: 0 }),
-		pickTaskAnchor: async () => null,
-		getActiveFileAnchor: () => null,
-	}
-	const view = new TimerView({} as any, ctx as any)
+	const titleInput = { value: '' }
+	const interaction = createInteractionState({
+		titleInput: () => titleInput,
+		noteInput: () => ({ value: '', focus: () => {} }),
+		noteRow: () => ({ addClass: () => {}, removeClass: () => {} }),
+	})
+	const ctx = { engine, getSettings: () => ({}), interaction }
+	const deps = { unlockSound: () => {}, getActiveFileAnchor: () => null }
+	const component = createButtonsComponent(deps)
 	const host = makeStubEl()
-	;(view as any).buttonsEl = host
-	const titleInput = makeStubEl('input')
-	titleInput.value = ''
-	;(view as any).titleInputEl = titleInput
-	const render = (): void => (view as any).renderButtons(engine.getSnapshot())
-	const buttons = (): any[] => host.children
+	component.mount(host, ctx as any)
+	// the component owns a .at-buttons container inside the host
+	const buttonsHost = host.children[0]
+	// the buttons component reads only durationEditable from the snapshot; the
+	// rest comes from the live engine snapshot at structure time
+	const render = (): void => component.onStructure!({ durationEditable: engine.isDurationEditable() } as any)
+	const buttons = (): any[] => buttonsHost.children
 	const labels = (): string[] => buttons().map((b) => b.text)
 	const click = (btn: any): void => {
 		for (const fn of btn.listeners.click ?? []) fn({})
 	}
-	return { engine, view, host, titleInput, render, buttons, labels, click, advance: (ms: number) => { nowMs += ms } }
+	return { engine, component, host, buttonsHost, titleInput, ctx, deps, render, buttons, labels, click, advance: (ms: number) => { nowMs += ms } }
 }
 
 /** a running-focus snapshot; vary the time-bearing fields freely */
@@ -106,8 +111,8 @@ describe('buttonsSignature (pure decision logic)', () => {
 	})
 })
 
-describe('renderButtons DOM stability (click-swallow regression)', () => {
-	it('idle: Start button node survives same-state re-renders', () => {
+describe('buttons component DOM stability (click-swallow regression)', () => {
+	it('idle: Start button node survives same-state re-dispatches', () => {
 		const s = setup()
 		s.render()
 		expect(s.labels()).toEqual(['Start'])
@@ -130,7 +135,7 @@ describe('renderButtons DOM stability (click-swallow regression)', () => {
 		expect(snap.title).toBe('typed after render')
 	})
 
-	it('running focus: Pause/Abandon/Interrupted nodes survive tick re-renders', () => {
+	it('running focus: Pause/Abandon/Interrupted nodes survive tick re-dispatches', () => {
 		const s = setup()
 		s.engine.startFocus({})
 		s.render()
@@ -152,7 +157,7 @@ describe('renderButtons DOM stability (click-swallow regression)', () => {
 		expect(s.labels()[2]).toBe('Interrupted +1 (1)')
 	})
 
-	it('paused focus: Resume node survives re-renders', () => {
+	it('paused focus: Resume node survives re-dispatches', () => {
 		const s = setup()
 		s.engine.startFocus({})
 		s.advance(60_000)
@@ -164,7 +169,7 @@ describe('renderButtons DOM stability (click-swallow regression)', () => {
 		expect(s.buttons()[0]).toBe(resume)
 	})
 
-	it('waiting break: Start break + Skip break nodes survive re-renders', () => {
+	it('waiting break: Start break + Skip break nodes survive re-dispatches', () => {
 		const s = setup()
 		s.engine.startFocus({})
 		s.advance(25 * 60_000)
@@ -180,7 +185,7 @@ describe('renderButtons DOM stability (click-swallow regression)', () => {
 		expect(s.buttons()[1]).toBe(skip)
 	})
 
-	it('running break: Pause + Skip break nodes survive re-renders', () => {
+	it('running break: Pause + Skip break nodes survive re-dispatches', () => {
 		const s = setup()
 		s.engine.startFocus({})
 		s.advance(25 * 60_000)
@@ -194,7 +199,7 @@ describe('renderButtons DOM stability (click-swallow regression)', () => {
 		expect(s.buttons()[0]).toBe(pause)
 	})
 
-	it('paused break shows Resume (not Start break) and survives re-renders', () => {
+	it('paused break shows Resume (not Start break) and survives re-dispatches', () => {
 		const s = setup()
 		s.engine.startFocus({})
 		s.advance(25 * 60_000)
@@ -220,15 +225,19 @@ describe('renderButtons DOM stability (click-swallow regression)', () => {
 		expect(s.labels()).toEqual(['Start'])
 	})
 
-	it('a fresh container (skeleton rebuild) forces a rebuild even with unchanged state', () => {
+	it('a fresh mount (skeleton rebuild) forces a rebuild even with unchanged state', () => {
 		const s = setup()
 		s.render()
 		const old = s.buttons()[0]
+		// a new component instance on a new host = a fresh mount (lastSig reset),
+		// exactly what buildSkeleton does on popout / leaf reuse
+		const component2 = createButtonsComponent(s.deps)
 		const host2 = makeStubEl()
-		;(s.view as any).buttonsEl = host2
-		s.render()
-		expect(host2.children.length).toBe(1)
-		expect(host2.children[0]).not.toBe(old)
-		expect(host2.children[0].text).toBe('Start')
+		component2.mount(host2, s.ctx as any)
+		component2.onStructure!({ durationEditable: s.engine.isDurationEditable() } as any)
+		const buttonsHost2 = host2.children[0]
+		expect(buttonsHost2.children.length).toBe(1)
+		expect(buttonsHost2.children[0]).not.toBe(old)
+		expect(buttonsHost2.children[0].text).toBe('Start')
 	})
 })

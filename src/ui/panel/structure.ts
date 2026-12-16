@@ -1,0 +1,390 @@
+import type { Anchor, Phase } from '../../types'
+import type { TwigPrev } from '../twigBlock'
+import { renderTwigDom } from '../twigBlock'
+import type { AppleRenderState, TwigRenderState } from '../viewHelpers'
+import { appleRow, appleRenderUnchanged, buttonsSignature, interruptButtonLabel, noteKeyAction, twigLayout, twigRenderUnchanged, twigRow } from '../viewHelpers'
+import type { PanelComponent, PanelCtx, PanelState } from './types'
+
+/**
+ * Structural panel components (design §5.4) — buttons / apples / anchor / title /
+ * stats / phase / note. Each owns ONLY its own DOM and writes it on the structure
+ * cadence (onStructure), driven by the dispatcher. They never rebuild or write
+ * another component's DOM (§5.3 invariant); shared interaction state and the
+ * click-time cross-component DOM reads go through ctx.interaction (§8 R4).
+ *
+ * Change detection lives INSIDE each component now (it used to be the view's
+ * per-second signature-skip patches): the apples component keeps its mounted
+ * dots/SVG when the render state is unchanged so the pulse / increment animations
+ * survive, and the buttons component keeps its nodes on an equal signature so a
+ * click straddling a dispatch is never swallowed (37785b3). The pure equality /
+ * signature helpers stay in viewHelpers (unit-tested); this module is thin DOM
+ * glue. mount is re-entrant after dispose (§8 R3③) — a fresh mount resets the
+ * caches, so a skeleton rebuild (popout / leaf reuse) always rebuilds.
+ */
+
+const PHASE_LABEL: Record<Phase, string> = {
+	idle: 'Ready',
+	focus: 'Focus',
+	shortBreak: 'Short break',
+	longBreak: 'Long break',
+}
+
+// ---- phase label ----
+
+export function createPhaseComponent(): PanelComponent {
+	let phaseEl: HTMLElement | null = null
+	return {
+		mount(host: HTMLElement): void {
+			phaseEl?.remove()
+			phaseEl = host.createDiv({ cls: 'at-phase' })
+		},
+		dispose(): void {
+			phaseEl?.remove()
+			phaseEl = null
+		},
+		onStructure(s: PanelState): void {
+			phaseEl?.setText(PHASE_LABEL[s.phase])
+		},
+	}
+}
+
+// ---- today summary ----
+
+export function createStatsComponent(): PanelComponent {
+	let todayEl: HTMLElement | null = null
+	return {
+		mount(host: HTMLElement): void {
+			todayEl?.remove()
+			todayEl = host.createDiv({ cls: 'at-today' })
+		},
+		dispose(): void {
+			todayEl?.remove()
+			todayEl = null
+		},
+		onStructure(s: PanelState): void {
+			todayEl?.setText(`${s.today.count} done · ${s.today.minutes} min today`)
+		},
+	}
+}
+
+// ---- title input ----
+
+export interface TitleComponent extends PanelComponent {
+	/** the live input element (the interaction layer reads its value at Start
+	 * click time, and the view's focusTitle command focuses it); null before mount */
+	readonly inputEl: HTMLInputElement | null
+}
+
+export function createTitleComponent(): TitleComponent {
+	let ctx: PanelCtx | null = null
+	let inputEl: HTMLInputElement | null = null
+	return {
+		get inputEl(): HTMLInputElement | null {
+			return inputEl
+		},
+		mount(host: HTMLElement, c: PanelCtx): void {
+			inputEl?.remove()
+			ctx = c
+			const input = host.createEl('input', { cls: 'at-title' })
+			input.type = 'text'
+			input.placeholder = 'What are you working on? (optional)'
+			input.addEventListener('input', () => {
+				if (ctx === null || inputEl === null) return
+				const phase = ctx.engine.getSnapshot().phase
+				if (phase === 'idle' || phase === 'focus') ctx.engine.setTitle(inputEl.value)
+			})
+			inputEl = input
+		},
+		dispose(): void {
+			inputEl?.remove()
+			inputEl = null
+			ctx = null
+		},
+		onStructure(s: PanelState): void {
+			if (inputEl === null) return
+			// editable in idle and focus only
+			inputEl.disabled = s.phase !== 'idle' && s.phase !== 'focus'
+			// activeDocument, not document: this view can live in a popout window,
+			// where the global document is the main window's and activeElement would
+			// never match the title input. Never overwrite the caret while typing.
+			if (activeDocument.activeElement !== inputEl && inputEl.value !== s.title) {
+				inputEl.value = s.title
+			}
+		},
+	}
+}
+
+// ---- anchor row ----
+
+export interface AnchorDeps {
+	/** jump to the displayed anchor (obsidian workspace glue stays in the view) */
+	onJump(): void
+	/** open the task picker (obsidian modal glue stays in the view) */
+	onPick(): void
+}
+
+export function createAnchorComponent(deps: AnchorDeps): PanelComponent {
+	let textEl: HTMLElement | null = null
+	let pickEl: HTMLButtonElement | null = null
+	let rowEl: HTMLElement | null = null
+	return {
+		mount(host: HTMLElement): void {
+			rowEl?.remove()
+			rowEl = host.createDiv({ cls: 'at-anchor-row' })
+			textEl = rowEl.createSpan({ cls: 'at-anchor-text' })
+			textEl.addEventListener('click', () => deps.onJump())
+			pickEl = rowEl.createEl('button', { cls: 'at-anchor-pick', text: 'Pick task' })
+			pickEl.addEventListener('click', () => deps.onPick())
+		},
+		dispose(): void {
+			rowEl?.remove()
+			rowEl = null
+			textEl = null
+			pickEl = null
+		},
+		onStructure(s: PanelState): void {
+			if (textEl === null || pickEl === null) return
+			// the snapshot already carries the resolved display anchor (pendingAnchor
+			// ?? engine anchor ?? active file) — display and jump target stay identical
+			textEl.setText(s.anchor?.display ?? 'No anchor')
+			textEl.toggleClass('at-clickable', s.anchor !== null)
+			// a focus session in progress is never re-anchored (spec §8.5.4)
+			pickEl.disabled = s.phase === 'focus'
+		},
+	}
+}
+
+// ---- buttons ----
+
+export interface ButtonsDeps {
+	/** unlock the audio context on a user gesture (Start / Resume / Start break) */
+	unlockSound(): void
+	/** the active file anchor, read at Start click time when nothing was picked */
+	getActiveFileAnchor(): Anchor | null
+}
+
+export function createButtonsComponent(deps: ButtonsDeps): PanelComponent {
+	let ctx: PanelCtx | null = null
+	let buttonsEl: HTMLElement | null = null
+	/** last BUILT row signature; equal signature keeps the nodes so a click
+	 * straddling a dispatch keeps its mousedown target alive (37785b3). A fresh
+	 * mount resets it, so a skeleton rebuild always rebuilds. */
+	let lastSig: string | null = null
+
+	const add = (label: string, cls: string, onClick: () => void): void => {
+		const btn = buttonsEl!.createEl('button', { cls: `at-btn ${cls}`, text: label })
+		btn.addEventListener('click', onClick)
+	}
+
+	return {
+		mount(host: HTMLElement, c: PanelCtx): void {
+			buttonsEl?.remove()
+			ctx = c
+			lastSig = null
+			buttonsEl = host.createDiv({ cls: 'at-buttons' })
+		},
+		dispose(): void {
+			buttonsEl?.remove()
+			buttonsEl = null
+			ctx = null
+			lastSig = null
+		},
+		onStructure(s: PanelState): void {
+			if (ctx === null || buttonsEl === null) return
+			const snap = ctx.engine.getSnapshot()
+			// same row → keep the nodes; every handler reads live state (title input,
+			// pendingAnchor, engine) at CLICK time through the interaction layer
+			const sig = buttonsSignature(snap, s.durationEditable)
+			if (sig === lastSig) return
+			lastSig = sig
+			buttonsEl.empty()
+			const interaction = ctx.interaction
+
+			if (snap.phase === 'idle') {
+				add('Start', 'at-primary', () => {
+					deps.unlockSound()
+					interaction.startFocus(ctx!.engine, () => deps.getActiveFileAnchor())
+				})
+				return
+			}
+
+			if (snap.phase === 'focus') {
+				if (snap.running) {
+					add('Pause', 'at-primary', () => ctx!.engine.pause())
+				} else {
+					add('Resume', 'at-primary', () => {
+						deps.unlockSound()
+						ctx!.engine.start()
+					})
+				}
+				add('Abandon', 'at-danger', () => ctx!.engine.abandon())
+				add(interruptButtonLabel(snap.interruptions), '', () => {
+					ctx!.engine.registerInterruption()
+					interaction.armNote()
+				})
+				return
+			}
+
+			// break phases
+			if (snap.running) {
+				add('Pause', 'at-primary', () => ctx!.engine.pause())
+			} else if (snap.remainingMs !== null && s.durationEditable) {
+				add('Start break', 'at-primary', () => {
+					deps.unlockSound()
+					ctx!.engine.start()
+				})
+			} else {
+				add('Resume', 'at-primary', () => {
+					deps.unlockSound()
+					ctx!.engine.start()
+				})
+			}
+			add('Skip break', '', () => ctx!.engine.skipBreak())
+		},
+	}
+}
+
+// ---- quick-note row ----
+
+export interface NoteComponent extends PanelComponent {
+	/** the live input / row (the interaction layer arms/disarms them at click time
+	 * and on phase leave); null before mount */
+	readonly inputEl: HTMLInputElement | null
+	readonly rowEl: HTMLElement | null
+}
+
+export function createNoteComponent(): NoteComponent {
+	let ctx: PanelCtx | null = null
+	let rowEl: HTMLElement | null = null
+	let inputEl: HTMLInputElement | null = null
+
+	/** Enter with text = unclassified submit; empty Enter / Esc = count-only skip.
+	 * IME composition keys never act — confirming/cancelling candidates belongs to
+	 * the input method, and a wrong submit is permanent in the append-only log */
+	const onKeydown = (e: KeyboardEvent): void => {
+		if (ctx === null || inputEl === null) return
+		const action = noteKeyAction(e, inputEl.value)
+		if (action === 'ignore') return
+		e.preventDefault()
+		if (action === 'submit') ctx.engine.noteInterruption(inputEl.value, null)
+		ctx.interaction.disarmNote()
+	}
+
+	return {
+		get inputEl(): HTMLInputElement | null {
+			return inputEl
+		},
+		get rowEl(): HTMLElement | null {
+			return rowEl
+		},
+		mount(host: HTMLElement, c: PanelCtx): void {
+			rowEl?.remove()
+			ctx = c
+			// lives in the once-built skeleton so a structure dispatch never eats
+			// half-typed text; hidden until armed. Two lines: the input owns the full
+			// row width so the placeholder stays fully visible; the actions line
+			// carries a persistent skip hint.
+			rowEl = host.createDiv({ cls: 'at-note-row' })
+			const inputLine = rowEl.createDiv({ cls: 'at-note-line-input' })
+			inputEl = inputLine.createEl('input', { cls: 'at-note-input' })
+			inputEl.type = 'text'
+			inputEl.placeholder = 'What pulled you away? (optional)'
+			inputEl.addEventListener('keydown', onKeydown)
+			const actionsLine = rowEl.createDiv({ cls: 'at-note-line-actions' })
+			const noteBtn = (label: string, tip: string, type: 'internal' | 'external'): void => {
+				const btn = actionsLine.createEl('button', { cls: 'at-note-btn', text: label })
+				btn.setAttribute('title', tip)
+				btn.setAttribute('aria-label', tip)
+				btn.addEventListener('click', () => {
+					if (ctx === null || inputEl === null) return
+					ctx.engine.noteInterruption(inputEl.value, type)
+					ctx.interaction.disarmNote()
+				})
+			}
+			noteBtn('Internal', 'I remembered something', 'internal')
+			noteBtn('External', 'Someone interrupted me', 'external')
+			actionsLine.createSpan({ cls: 'at-note-hint', text: 'Esc = count only' })
+		},
+		dispose(): void {
+			rowEl?.remove()
+			rowEl = null
+			inputEl = null
+			ctx = null
+		},
+		onStructure(s: PanelState): void {
+			if (ctx === null || rowEl === null) return
+			// armed only while focusing; a phase change underneath drops uncommitted
+			// text (the count already lives in the engine)
+			if (ctx.interaction.noteArmed && s.phase !== 'focus') ctx.interaction.disarmNote()
+			rowEl.toggleClass('at-note-open', ctx.interaction.noteArmed && s.phase === 'focus')
+		},
+	}
+}
+
+// ---- apples / twig cycle display ----
+
+export function createApplesComponent(): PanelComponent {
+	let applesEl: HTMLElement | null = null
+	/** twig animation diff baseline; null = first twig frame (no animation), reset
+	 * when switching back to dots */
+	let lastTwigState: TwigPrev | null = null
+	/** last BUILT twig render state (full row + interval); equal state skips the DOM
+	 * rebuild so in-flight animations survive same-tick re-dispatches (fix D1) */
+	let lastTwigRender: TwigRenderState | null = null
+	/** last BUILT dots render state; equal state skips the rebuild so the pulse keeps
+	 * its own 1.2s cadence instead of restarting on every dispatch */
+	let lastAppleRender: AppleRenderState | null = null
+
+	return {
+		mount(host: HTMLElement): void {
+			applesEl?.remove()
+			applesEl = host.createDiv({ cls: 'at-apples' })
+			lastTwigState = null
+			lastTwigRender = null
+			lastAppleRender = null
+		},
+		dispose(): void {
+			applesEl?.remove()
+			applesEl = null
+			lastTwigState = null
+			lastTwigRender = null
+			lastAppleRender = null
+		},
+		onStructure(s: PanelState): void {
+			if (applesEl === null) return
+			const settings = s.settings
+			const focusRunning = s.phase === 'focus' && s.running
+			if (settings.panelCycleStyle === 'twig') {
+				// switching to twig replaces the dots DOM; reset the dots cache so a
+				// later return to dots rebuilds (first frame, pulse starts fresh)
+				lastAppleRender = null
+				const state = twigRow(settings.longBreakInterval, s.cycleIndex, s.cycleFallen, focusRunning)
+				const render: TwigRenderState = { interval: settings.longBreakInterval, state }
+				// full state unchanged → keep the mounted SVG and its in-flight
+				// pop/drop/pulse animations (D1)
+				if (twigRenderUnchanged(lastTwigRender, render)) return
+				const layout = twigLayout(settings.longBreakInterval)
+				applesEl.empty()
+				lastTwigState = renderTwigDom(applesEl, state, layout, lastTwigState)
+				lastTwigRender = render
+				return
+			}
+			// dots: pixel-identical legacy look; switching back resets both twig
+			// caches so a later return to twig rebuilds calmly (first frame, no pop)
+			lastTwigState = null
+			lastTwigRender = null
+			const state = appleRow(settings.longBreakInterval, s.cycleIndex, focusRunning)
+			const render: AppleRenderState = { interval: settings.longBreakInterval, state }
+			// full state unchanged → keep the mounted dots and their running pulse
+			// animation (rebuilding per dispatch restarted the 1.2s at-pulse from 0%)
+			if (appleRenderUnchanged(lastAppleRender, render)) return
+			applesEl.empty()
+			for (let i = 0; i < settings.longBreakInterval; i++) {
+				const apple = applesEl.createDiv({ cls: 'at-apple' })
+				if (i < state.filled) apple.addClass('at-filled')
+				if (state.pulsingIndex === i) apple.addClass('at-pulsing')
+			}
+			lastAppleRender = render
+		},
+	}
+}

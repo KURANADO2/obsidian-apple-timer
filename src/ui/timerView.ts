@@ -4,26 +4,28 @@ import type { Settings } from '../settings'
 import type { SoundPlayer } from '../sound/sound'
 import { clampDurationMs, durationStepMs, wheelSteps } from '../timer/duration'
 import type { TimerEngine } from '../timer/engine'
-import type { Anchor, Phase, TimerSnapshot } from '../types'
-import type { TwigPrev } from './twigBlock'
-import { renderTwigDom } from './twigBlock'
-import type { AppleRenderState, TwigRenderState } from './viewHelpers'
-import { appleRow, appleRenderUnchanged, buttonsSignature, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, resolveRemaining, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
+import type { Anchor, TimerSnapshot } from '../types'
+import { durationEditWhich, msToNextSecondBoundary, resolveRemaining } from './viewHelpers'
 import { PanelDispatcher } from './panel/dispatcher'
 import { createRingComponent } from './panel/ring'
 import { createClockComponent } from './panel/clock'
 import type { ClockComponent } from './panel/clock'
 import { createPeersComponent } from './panel/peers'
-import type { DispatcherSeams, InteractionState, PanelComponent, PanelCtx, PanelState } from './panel/types'
+import { createInteractionState } from './panel/interaction'
+import type { InteractionState } from './panel/interaction'
+import {
+	createAnchorComponent,
+	createApplesComponent,
+	createButtonsComponent,
+	createNoteComponent,
+	createPhaseComponent,
+	createStatsComponent,
+	createTitleComponent,
+} from './panel/structure'
+import type { NoteComponent, TitleComponent } from './panel/structure'
+import type { DispatcherSeams, PanelComponent, PanelCtx, PanelState } from './panel/types'
 
 export const VIEW_TYPE = 'apple-timer-view'
-
-const PHASE_LABEL: Record<Phase, string> = {
-	idle: 'Ready',
-	focus: 'Focus',
-	shortBreak: 'Short break',
-	longBreak: 'Long break',
-}
 
 export interface TimerViewCtx {
 	engine: TimerEngine
@@ -52,52 +54,40 @@ export async function activateTimerView(app: App): Promise<void> {
 export class TimerView extends ItemView {
 	private ctx: TimerViewCtx
 
-	private phaseEl!: HTMLElement
-	private centerEl!: HTMLElement
-	private anchorTextEl!: HTMLElement
-	private pickBtnEl!: HTMLButtonElement
-	private titleInputEl!: HTMLInputElement
-	private buttonsEl!: HTMLElement
-	private noteRowEl!: HTMLElement
-	private noteInputEl!: HTMLInputElement
-	/** quick-note row armed by an Interrupted +1 click; per-view, dropped on phase leave */
-	private noteArmed = false
-	private applesEl!: HTMLElement
-	private todayEl!: HTMLElement
+	// view-owned layout (not component DOM): the root carries the phase classes,
+	// the ring center carries the dimmed class and the center-wide wheel gesture
 	private rootEl!: HTMLElement
+	private centerEl!: HTMLElement
 
 	private unsubscribe: (() => void) | null = null
-	/** ring + clock + peers components and their dispatcher (Task 4 hybrid: the
-	 * ring animates on the frame cadence, the digits flip on the aligned second
-	 * chain, peers recompute + diff per second/structure; the remaining structure
-	 * regions still live in render() until Tasks 5–6) */
+	// every panel region is a component now (Tasks 2–5): ring animates on the frame
+	// cadence, clock digits flip on the aligned second chain, peers recompute + diff
+	// per second/structure, and the structural regions (buttons/apples/anchor/title/
+	// stats/phase/note) update on the structure cadence. The dispatcher routes all three.
 	private ringComponent: PanelComponent | null = null
 	private clockComponent: ClockComponent | null = null
 	private peersComponent: PanelComponent | null = null
+	private phaseComponent: PanelComponent | null = null
+	private anchorComponent: PanelComponent | null = null
+	private titleComponent: TitleComponent | null = null
+	private buttonsComponent: PanelComponent | null = null
+	private noteComponent: NoteComponent | null = null
+	private applesComponent: PanelComponent | null = null
+	private statsComponent: PanelComponent | null = null
 	private dispatcher: PanelDispatcher | null = null
 	/** visibility signal (ruling R-d): re-arms the frame loop when a folded
 	 * sidebar returns — without it the ring would stay frozen after the first hide */
 	private visibilityObserver: IntersectionObserver | null = null
-	/** anchor picked while idle — consumed by the next Start */
-	private pendingAnchor: Anchor | null = null
-	/** true while the big clock digits are being edited in place (contenteditable);
-	 * written by the clock component through ctx.interaction, read by the wheel
-	 * guard and the snapshot assembly (Task 5 moves it to the interaction layer) */
-	private clockEditing = false
+	/** thin view-level interaction layer (§8 R4): shared flags + click-time DOM
+	 * reads. The DOM getters stay live across a skeleton rebuild (popout/leaf reuse),
+	 * so the layer always reaches the CURRENT title/note nodes. */
+	private readonly interaction: InteractionState = createInteractionState({
+		titleInput: () => this.titleComponent!.inputEl!,
+		noteInput: () => this.noteComponent!.inputEl!,
+		noteRow: () => this.noteComponent!.rowEl!,
+	})
 	/** wheel delta accumulator — trackpad floods small deltas, notch fires past threshold */
 	private wheelAcc = 0
-	/** twig animation diff baseline; null = first twig frame (no animation), reset when switching back to dots */
-	private lastTwigState: TwigPrev | null = null
-	/** last BUILT twig render state (full row + interval); equal state skips the DOM rebuild so in-flight animations survive same-tick re-renders (fix D1) */
-	private lastTwigRender: TwigRenderState | null = null
-	/** last BUILT dots render state (row + interval); equal state skips the DOM rebuild so the pulse animation keeps its own 1.2s cadence instead of restarting on every clock tick / presence poll */
-	private lastAppleRender: AppleRenderState | null = null
-	/** last BUILT button row signature + its container; equal signature on the SAME
-	 * container skips the rebuild, so a click straddling a tick re-render keeps its
-	 * mousedown target alive (a rebuilt button never receives that click). A fresh
-	 * container (skeleton rebuild on popout/leaf reuse) always rebuilds. */
-	private lastButtonsSig: string | null = null
-	private lastButtonsHost: HTMLElement | null = null
 
 	constructor(leaf: WorkspaceLeaf, ctx: TimerViewCtx) {
 		super(leaf)
@@ -139,7 +129,8 @@ export class TimerView extends ItemView {
 	/** self-rescheduling tick: each fire lands on the next MM:SS flip boundary.
 	 * The timer is parked behind the dispatcher's seams (dispose clears it);
 	 * the fire assembles PanelState, routes the second cadence, then refreshes
-	 * the still-unmigrated regions via render() (hybrid, Tasks 5–6 shrink it) */
+	 * the structure regions via render() (hybrid until Task 6 wires the discrete
+	 * structure entries) */
 	private scheduleClockTick(): void {
 		const snap = this.ctx.engine.getSnapshot()
 		const delay = snap.running && snap.endsAtMs !== null
@@ -155,10 +146,10 @@ export class TimerView extends ItemView {
 		const remaining = resolveRemaining(snap, total, Date.now())
 		const stats = this.ctx.getTodayStats()
 		this.dispatcher?.tickSecond(this.buildPanelState(snap, settings, total, remaining, stats))
-		// hybrid remainder: today stats / structure regions still refresh per
-		// second exactly as before (render also re-dispatches structure — the
-		// clock/ring one-shot writes and the peers diff are idempotent with the
-		// tick: same model → zero extra DOM writes)
+		// hybrid remainder: render() re-dispatches structure every second exactly as
+		// before — the components' change detection (signature / render-state equality)
+		// makes the overlap idempotent (same model → zero extra DOM writes), so the
+		// pulse / twig animations and the button nodes survive the per-second dispatch
 		this.render()
 		this.scheduleClockTick()
 	}
@@ -169,32 +160,27 @@ export class TimerView extends ItemView {
 	}
 
 	focusTitle(): void {
-		this.titleInputEl?.focus()
+		this.titleComponent?.inputEl?.focus()
 	}
 
-	// ---- DOM skeleton (built once; render() only updates values) ----
+	// ---- DOM skeleton (built once; components own their regions) ----
 
 	private buildSkeleton(): void {
 		// §8 R3③: a rebuild can land on a live instance (popout / leaf reuse) —
-		// tear down the old dispatcher (kills its rAF loop) and ring component
-		// BEFORE mounting fresh ones; the seams are re-created below so rAF
-		// rebinds to the (possibly new) ownerDocument's window
+		// tear down the old dispatcher (kills its rAF loop) and components BEFORE
+		// mounting fresh ones; the seams are re-created below so rAF rebinds to the
+		// (possibly new) ownerDocument's window
 		this.teardownPanel()
 		const container = this.contentEl
 		container.empty()
-		// the skeleton rebuild wipes the twig/dots DOM, so the diff/render caches
-		// must go too: otherwise an unchanged-state render would early-return via
-		// twigRenderUnchanged/appleRenderUnchanged and leave the fresh row blank
-		// until the next engine state change (no-op on first open — caches start null)
-		this.lastTwigState = null
-		this.lastTwigRender = null
-		this.lastAppleRender = null
-		// a rebuild can land on a live instance (popout / leaf reuse): a dangling
-		// editor field would blank the clock and wedge click/wheel — reset alongside
-		// the twig caches (same rationale as 6c592bb)
-		this.clockEditing = false
+		// a rebuild can land on a live instance: a dangling editor field would blank
+		// the clock and wedge click/wheel, and an armed note row would reopen on a
+		// fresh skeleton — reset the shared flags (same rationale as 6c592bb).
+		// pendingAnchor deliberately survives a rebuild (it is consumed by the next
+		// Start, not tied to the DOM). Each component's mount resets its own caches.
+		this.interaction.clockEditing = false
+		this.interaction.noteArmed = false
 		this.wheelAcc = 0
-		this.noteArmed = false
 		container.addClass('at-panel')
 		this.rootEl = container.createDiv({ cls: 'at-root' })
 
@@ -208,64 +194,53 @@ export class TimerView extends ItemView {
 		this.observeVisibility()
 
 		this.centerEl = ringWrap.createDiv({ cls: 'at-ring-center' })
-		// 2. clock digits — owned by the per-second clock component, including the
-		// in-place duration editor (click / Enter / Esc / blur). The phase label
-		// stays view-owned until Task 5. The center-wide wheel gesture stays here:
-		// it spans the whole center (not just the digits) and registerDomEvent
-		// ties it to the ItemView lifecycle; it reads the shared clockEditing flag.
-		// Wheel needs passive:false to preventDefault.
+		// 2. clock digits + in-place editor (per-second component); 3. phase label
+		// (structure component). The center-wide wheel gesture stays view-owned: it
+		// spans the whole center (not just the digits) and registerDomEvent ties it to
+		// the ItemView lifecycle; it reads the shared clockEditing flag. Wheel needs
+		// passive:false to preventDefault.
 		this.clockComponent = createClockComponent()
 		this.clockComponent.mount(this.centerEl, this.makePanelCtx())
 		this.dispatcher.register(this.clockComponent)
-		this.phaseEl = this.centerEl.createDiv({ cls: 'at-phase' })
+		this.phaseComponent = createPhaseComponent()
+		this.phaseComponent.mount(this.centerEl, this.makePanelCtx())
+		this.dispatcher.register(this.phaseComponent)
 		this.registerDomEvent(this.centerEl, 'wheel', (e) => this.onClockWheel(e), { passive: false })
 
-		// 3. anchor row (display + jump on text click, task picker button)
-		const anchorRow = this.rootEl.createDiv({ cls: 'at-anchor-row' })
-		this.anchorTextEl = anchorRow.createSpan({ cls: 'at-anchor-text' })
-		this.anchorTextEl.addEventListener('click', () => this.jumpToAnchor())
-		this.pickBtnEl = anchorRow.createEl('button', { cls: 'at-anchor-pick', text: 'Pick task' })
-		this.pickBtnEl.addEventListener('click', () => void this.pickTask())
-
-		// 4. title input (persists across renders — never rebuilt, keeps caret)
-		this.titleInputEl = this.rootEl.createEl('input', { cls: 'at-title' })
-		this.titleInputEl.type = 'text'
-		this.titleInputEl.placeholder = 'What are you working on? (optional)'
-		this.titleInputEl.addEventListener('input', () => {
-			const phase = this.ctx.engine.getSnapshot().phase
-			if (phase === 'idle' || phase === 'focus') {
-				this.ctx.engine.setTitle(this.titleInputEl.value)
-			}
+		// 4. anchor row, 5. title input, 6. buttons, 7. quick-note row, 8. apples,
+		// 9. today summary — each a structure component owning its DOM. Mounted in
+		// this order so the root children keep the legacy layout order.
+		this.anchorComponent = createAnchorComponent({
+			onJump: () => this.jumpToAnchor(),
+			onPick: () => void this.pickTask(),
 		})
+		this.anchorComponent.mount(this.rootEl, this.makePanelCtx())
+		this.dispatcher.register(this.anchorComponent)
 
-		// 5. buttons, 6. apples, 7. today summary
-		this.buttonsEl = this.rootEl.createDiv({ cls: 'at-buttons' })
-		// quick-note row (design 2026-12-15): lives in the once-built skeleton so the
-		// per-second re-render never eats half-typed text; hidden until armed.
-		// Two lines: the input owns the full row width so the placeholder stays
-		// fully visible; the actions line carries a persistent skip hint
-		this.noteRowEl = this.rootEl.createDiv({ cls: 'at-note-row' })
-		const noteInputLine = this.noteRowEl.createDiv({ cls: 'at-note-line-input' })
-		this.noteInputEl = noteInputLine.createEl('input', { cls: 'at-note-input' })
-		this.noteInputEl.type = 'text'
-		this.noteInputEl.placeholder = 'What pulled you away? (optional)'
-		this.noteInputEl.addEventListener('keydown', (e) => this.onNoteKeydown(e))
-		const noteActionsLine = this.noteRowEl.createDiv({ cls: 'at-note-line-actions' })
-		const noteBtn = (label: string, tip: string, type: 'internal' | 'external'): void => {
-			const btn = noteActionsLine.createEl('button', { cls: 'at-note-btn', text: label })
-			btn.setAttribute('title', tip)
-			btn.setAttribute('aria-label', tip)
-			btn.addEventListener('click', () => {
-				this.ctx.engine.noteInterruption(this.noteInputEl.value, type)
-				this.disarmNote()
-			})
-		}
-		noteBtn('Internal', 'I remembered something', 'internal')
-		noteBtn('External', 'Someone interrupted me', 'external')
-		noteActionsLine.createEl('span', { cls: 'at-note-hint', text: 'Esc = count only' })
-		this.applesEl = this.rootEl.createDiv({ cls: 'at-apples' })
-		this.todayEl = this.rootEl.createDiv({ cls: 'at-today' })
-		// 8. peers (presence) — owned by the peers component (Task 4, ruling R1):
+		this.titleComponent = createTitleComponent()
+		this.titleComponent.mount(this.rootEl, this.makePanelCtx())
+		this.dispatcher.register(this.titleComponent)
+
+		this.buttonsComponent = createButtonsComponent({
+			unlockSound: () => this.ctx.sound.unlock(),
+			getActiveFileAnchor: () => this.ctx.getActiveFileAnchor(),
+		})
+		this.buttonsComponent.mount(this.rootEl, this.makePanelCtx())
+		this.dispatcher.register(this.buttonsComponent)
+
+		this.noteComponent = createNoteComponent()
+		this.noteComponent.mount(this.rootEl, this.makePanelCtx())
+		this.dispatcher.register(this.noteComponent)
+
+		this.applesComponent = createApplesComponent()
+		this.applesComponent.mount(this.rootEl, this.makePanelCtx())
+		this.dispatcher.register(this.applesComponent)
+
+		this.statsComponent = createStatsComponent()
+		this.statsComponent.mount(this.rootEl, this.makePanelCtx())
+		this.dispatcher.register(this.statsComponent)
+
+		// 10. peers (presence) — owned by the peers component (Task 4, ruling R1):
 		// per-second model recompute + DOM diff, driven by BOTH dispatcher cadences.
 		// Mounted last so its .at-peers container stays the last root child.
 		this.peersComponent = createPeersComponent()
@@ -282,12 +257,16 @@ export class TimerView extends ItemView {
 	 */
 	private displayAnchor(): Anchor | null {
 		return (
-			this.pendingAnchor ??
+			this.interaction.pendingAnchor ??
 			this.ctx.engine.getSnapshot().anchor ??
 			this.ctx.getActiveFileAnchor()
 		)
 	}
 
+	/** assemble the dispatch snapshot and route the structure cadence, then apply
+	 * the view-owned layout (root phase classes + center dimmed). Every region's
+	 * DOM is owned by its component and written in onStructure — render() no longer
+	 * touches buttons/apples/anchor/title/stats/phase/note directly. */
 	private render(): void {
 		if (!this.rootEl) return
 		const snap = this.ctx.engine.getSnapshot()
@@ -295,27 +274,15 @@ export class TimerView extends ItemView {
 
 		// a non-editable phase resets the wheel accumulator; the editor itself is
 		// closed by the clock component's onStructure when durationEditable drops
-		// (phase change underneath an open editor — auto-start, another window)
-		const editable = this.ctx.engine.isDurationEditable()
-		if (!editable) this.wheelAcc = 0
+		if (!this.ctx.engine.isDurationEditable()) this.wheelAcc = 0
 
-		// ring + clock + phase label — the planned total is override-aware, so an
-		// edited waiting phase still shows a full ring
 		const total = this.ctx.engine.plannedTotalMs()
 		const remaining = resolveRemaining(snap, total, Date.now())
 		const stats = this.ctx.getTodayStats()
-		// ring (Task 2), clock digits (Task 3) and peers (Task 4) migrated to
-		// components: the structure dispatch syncs them once (ruling R-c —
-		// immediate, running included), the shared rAF loop animates the ring,
-		// the aligned second chain flips the digits and recomputes the peers
-		// model. render() no longer touches any of their DOM.
-		// Hybrid cadence note: every render (engine event OR 1s tick) still
-		// dispatches structure — the components' one-shot writes are idempotent
-		// with their per-frame/per-second writes, so the overlap is harmless.
 		this.dispatcher?.setFrameActive(snap.running)
 		this.dispatcher?.dispatchStructure(this.buildPanelState(snap, settings, total, remaining, stats))
-		this.phaseEl.setText(PHASE_LABEL[snap.phase])
 
+		// view-owned layout: phase classes on the root, dimmed on the ring center
 		this.rootEl.removeClass('at-phase-idle', 'at-phase-focus', 'at-phase-break')
 		this.rootEl.addClass(
 			snap.phase === 'focus'
@@ -324,40 +291,11 @@ export class TimerView extends ItemView {
 					? 'at-phase-idle'
 					: 'at-phase-break'
 		)
-		// paused or waiting-to-start → dimmed
 		const dimmed = !snap.running && snap.phase !== 'idle'
 		this.centerEl.toggleClass('at-dimmed', dimmed)
-
-		// anchor row — a freshly picked anchor wins over the finished session's
-		// (during focus picking is disabled, so pendingAnchor is null then);
-		// idle falls back to the active note, and clicking always jumps to
-		// exactly what is displayed
-		const anchor = this.displayAnchor()
-		this.anchorTextEl.setText(anchor?.display ?? 'No anchor')
-		this.anchorTextEl.toggleClass('at-clickable', anchor !== null)
-		// a focus session in progress is never re-anchored (spec §8.5.4)
-		this.pickBtnEl.disabled = snap.phase === 'focus'
-
-		// title input: editable in idle and focus only
-		this.titleInputEl.disabled = snap.phase !== 'idle' && snap.phase !== 'focus'
-		// activeDocument, not document: this view can live in a popout window,
-		// where the global document is the main window's and activeElement would
-		// never match the title input (declared as a global by the obsidian typings)
-		if (activeDocument.activeElement !== this.titleInputEl && this.titleInputEl.value !== snap.title) {
-			this.titleInputEl.value = snap.title
-		}
-
-		this.renderButtons(snap)
-		// quick-note row: armed only while focusing; a phase change underneath drops
-		// uncommitted text (the count already lives in the engine)
-		if (this.noteArmed && snap.phase !== 'focus') this.disarmNote()
-		this.noteRowEl.toggleClass('at-note-open', this.noteArmed && snap.phase === 'focus')
-		this.renderApples(snap, settings)
-
-		this.todayEl.setText(`${stats.count} done · ${stats.minutes} min today`)
 	}
 
-	// ---- panel component plumbing (Task 4 hybrid; grows as Tasks 5–6 migrate) ----
+	// ---- panel component plumbing ----
 
 	/** assemble the dispatch snapshot (§5.2). remainingDisplayMs carries what
 	 * the digits show: the resolved remaining, or the live in-place edit value
@@ -377,7 +315,7 @@ export class TimerView extends ItemView {
 			endsAtMs: snap.endsAtMs,
 			remainingMs,
 			totalMs,
-			remainingDisplayMs: this.clockEditing
+			remainingDisplayMs: this.interaction.clockEditing
 				? (this.clockComponent?.editValueMs() ?? remainingMs)
 				: remainingMs,
 			interruptions: snap.interruptions,
@@ -396,24 +334,7 @@ export class TimerView extends ItemView {
 		return {
 			engine: this.ctx.engine,
 			getSettings: () => this.ctx.getSettings(),
-			// live read-through to the view's editor flag; Task 5 lands the full
-			// shared interaction layer (pendingAnchor / noteArmed / …) here
-			interaction: this.interactionReadThrough(this),
-		}
-	}
-
-	/** this-as-argument (not a local alias) keeps the accessors live: the object
-	 * reads/writes the view's CURRENT clockEditing, never a mount-time copy.
-	 * The clock component owns the editor but the flag stays view-level (Task 3
-	 * transition, ruling R4); Task 5 moves it into the shared interaction layer */
-	private interactionReadThrough(view: TimerView): InteractionState {
-		return {
-			get clockEditing(): boolean {
-				return view.clockEditing
-			},
-			set clockEditing(v: boolean) {
-				view.clockEditing = v
-			},
+			interaction: this.interaction,
 		}
 	}
 
@@ -468,146 +389,34 @@ export class TimerView extends ItemView {
 		this.clockComponent = null
 		this.peersComponent?.dispose()
 		this.peersComponent = null
+		this.phaseComponent?.dispose()
+		this.phaseComponent = null
+		this.anchorComponent?.dispose()
+		this.anchorComponent = null
+		this.titleComponent?.dispose()
+		this.titleComponent = null
+		this.buttonsComponent?.dispose()
+		this.buttonsComponent = null
+		this.noteComponent?.dispose()
+		this.noteComponent = null
+		this.applesComponent?.dispose()
+		this.applesComponent = null
+		this.statsComponent?.dispose()
+		this.statsComponent = null
 	}
 
-	private renderButtons(snap: TimerSnapshot): void {
-		// same row on the same container → keep the nodes; every handler reads live
-		// state (title input, pendingAnchor, engine) at CLICK time, never at build time
-		const sig = buttonsSignature(snap, this.ctx.engine.isDurationEditable())
-		if (sig === this.lastButtonsSig && this.lastButtonsHost === this.buttonsEl) return
-		this.lastButtonsSig = sig
-		this.lastButtonsHost = this.buttonsEl
-		this.buttonsEl.empty()
-		const add = (label: string, cls: string, onClick: () => void): void => {
-			const btn = this.buttonsEl.createEl('button', { cls: `at-btn ${cls}`, text: label })
-			btn.addEventListener('click', onClick)
-		}
-
-		if (snap.phase === 'idle') {
-			add('Start', 'at-primary', () => {
-				this.ctx.sound.unlock()
-				this.ctx.engine.startFocus({
-					title: this.titleInputEl.value,
-					anchor: this.pendingAnchor ?? this.ctx.getActiveFileAnchor(),
-				})
-				this.pendingAnchor = null
-			})
-			return
-		}
-
-		if (snap.phase === 'focus') {
-			if (snap.running) {
-				add('Pause', 'at-primary', () => this.ctx.engine.pause())
-			} else {
-				add('Resume', 'at-primary', () => {
-					this.ctx.sound.unlock()
-					this.ctx.engine.start()
-				})
-			}
-			add('Abandon', 'at-danger', () => this.ctx.engine.abandon())
-			add(interruptButtonLabel(snap.interruptions), '', () => {
-				this.ctx.engine.registerInterruption()
-				this.noteArmed = true
-				this.noteInputEl.value = ''
-				this.noteRowEl.addClass('at-note-open')
-				this.noteInputEl.focus()
-			})
-			return
-		}
-
-		// break phases
-		if (snap.running) {
-			add('Pause', 'at-primary', () => this.ctx.engine.pause())
-		} else if (snap.remainingMs !== null && this.ctx.engine.isDurationEditable()) {
-			add('Start break', 'at-primary', () => {
-				this.ctx.sound.unlock()
-				this.ctx.engine.start()
-			})
-		} else {
-			add('Resume', 'at-primary', () => {
-				this.ctx.sound.unlock()
-				this.ctx.engine.start()
-			})
-		}
-		add('Skip break', '', () => this.ctx.engine.skipBreak())
-	}
-
-	/** collapse the quick-note row and clear its input (count stays in the engine) */
-	private disarmNote(): void {
-		this.noteArmed = false
-		this.noteInputEl.value = ''
-		this.noteRowEl.removeClass('at-note-open')
-	}
-
-	/** Enter with text = unclassified submit; empty Enter / Esc = count-only skip.
-	 * IME composition keys never act — confirming/cancelling candidates belongs
-	 * to the input method, and a wrong submit is permanent in the append-only log */
-	private onNoteKeydown(e: KeyboardEvent): void {
-		const action = noteKeyAction(e, this.noteInputEl.value)
-		if (action === 'ignore') return
-		e.preventDefault()
-		if (action === 'submit') this.ctx.engine.noteInterruption(this.noteInputEl.value, null)
-		this.disarmNote()
-	}
-
-	private renderApples(snap: TimerSnapshot, settings: Settings): void {
-		if (settings.panelCycleStyle === 'twig') {
-			// switching to twig replaces the dots DOM; reset the dots cache so a
-			// later return to dots rebuilds (first frame, pulse starts fresh)
-			this.lastAppleRender = null
-			const state = twigRow(settings.longBreakInterval, snap.cycleIndex, snap.cycleFallen, snap.phase === 'focus' && snap.running)
-			const render: TwigRenderState = { interval: settings.longBreakInterval, state }
-			// full state unchanged → keep the mounted SVG and its in-flight
-			// pop/drop/pulse animations; engine events, clock ticks and heartbeats
-			// re-render several times per second boundary, and rebuilding here
-			// used to kill the increment animations within milliseconds (D1)
-			if (twigRenderUnchanged(this.lastTwigRender, render)) return
-			const layout = twigLayout(settings.longBreakInterval)
-			this.applesEl.empty()
-			this.lastTwigState = renderTwigDom(this.applesEl, state, layout, this.lastTwigState)
-			this.lastTwigRender = render
-			return
-		}
-		// dots: pixel-identical legacy look; switching back resets both twig
-		// caches so a later return to twig rebuilds calmly (first frame, no pop)
-		this.lastTwigState = null
-		this.lastTwigRender = null
-		const state = appleRow(settings.longBreakInterval, snap.cycleIndex, snap.phase === 'focus' && snap.running)
-		const render: AppleRenderState = { interval: settings.longBreakInterval, state }
-		// full state unchanged → keep the mounted dots and their running pulse
-		// animation; rebuilding on every clock tick (1s) and presence poll (3s)
-		// restarted the 1.2s at-pulse from 0%, so the blink cadence followed the
-		// render cadence — the mid-second poll split one gap into two fast blinks
-		if (appleRenderUnchanged(this.lastAppleRender, render)) return
-		this.applesEl.empty()
-		for (let i = 0; i < settings.longBreakInterval; i++) {
-			const apple = this.applesEl.createDiv({ cls: 'at-apple' })
-			if (i < state.filled) apple.addClass('at-filled')
-			if (state.pulsingIndex === i) apple.addClass('at-pulsing')
-		}
-		this.lastAppleRender = render
-	}
-
-	// ---- interactions ----
-
-	/** which duration the waiting window edits: idle → next focus, break → this break.
-	 * The in-place editor (open/commit/cancel/end + keydown) lives in the clock
-	 * component (Task 3); the wheel stays here — it spans the whole ring center
-	 * and reads the shared clockEditing flag */
-	private editWhich(): 'focus' | 'break' {
-		return this.ctx.engine.getSnapshot().phase === 'idle' ? 'focus' : 'break'
-	}
+	// ---- interactions (obsidian glue stays in the view; components own the DOM) ----
 
 	/** wheel over the ring center in a waiting window → notch the duration directly */
 	private onClockWheel(e: WheelEvent): void {
-		if (this.clockEditing || !this.ctx.engine.isDurationEditable()) return
+		if (this.interaction.clockEditing || !this.ctx.engine.isDurationEditable()) return
 		e.preventDefault()
 		// normalize line/page delta modes to pixels so the threshold means one gesture
 		const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY
 		const { acc, steps } = wheelSteps(this.wheelAcc, dy)
 		this.wheelAcc = acc
 		if (steps === 0) return
-		const which = this.editWhich()
+		const which = durationEditWhich(this.ctx.engine.getSnapshot().phase)
 		const secondsMode = this.ctx.getSettings().secondsMode
 		// Platform-aware so PHYSICAL scroll-up lengthens on both defaults (user
 		// feedback 2026-12-14): Mac natural scrolling reports physical-up as
@@ -641,7 +450,7 @@ export class TimerView extends ItemView {
 		if (snap.phase === 'focus') return
 		const anchor = await this.ctx.pickTaskAnchor()
 		if (!anchor) return
-		this.pendingAnchor = anchor
+		this.interaction.pendingAnchor = anchor
 		this.render()
 	}
 }

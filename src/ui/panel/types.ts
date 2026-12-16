@@ -2,6 +2,7 @@ import type { PresencePanelState } from '../../presence/peerStore'
 import type { Settings } from '../../settings'
 import type { TimerEngine } from '../../timer/engine'
 import type { Anchor, Phase } from '../../types'
+import type { InteractionState } from './interaction'
 
 /**
  * Component contract for the panel regions (design §5.1). Each component owns
@@ -25,15 +26,12 @@ export interface PanelComponent {
 }
 
 /**
- * Shared view-level interaction state (§8 R4) — components read it through
- * ctx.interaction instead of owning copies. Task 1 placeholder: Task 5 lands
- * the full interaction layer (pendingAnchor / noteArmed / DOM-reading helpers)
- * by EXTENDING this interface here, not by redefining it in another module.
+ * Shared view-level interaction state (§8 R4) — the real definition lives in
+ * interaction.ts (state flags + click-time DOM helpers); re-exported here so
+ * components keep importing it from './types'. Components read/write it through
+ * ctx.interaction instead of owning copies.
  */
-export interface InteractionState {
-	/** the clock digits are being edited; onSecond must not overwrite them */
-	clockEditing: boolean
-}
+export type { InteractionState }
 
 /** everything a component may reach outside its own DOM */
 export interface PanelCtx {
