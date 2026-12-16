@@ -1,5 +1,6 @@
 import { formatClock } from '../format/time'
 import type { PersonView } from '../presence/peerStore'
+import type { TimerSnapshot } from '../types'
 
 /** geometry of the progress ring — SVG circle, r=54 in a 120×120 viewBox */
 export const RING_RADIUS = 54
@@ -51,6 +52,23 @@ export function appleRow(interval: number, cycleIndex: number, focusRunning: boo
  */
 export function interruptButtonLabel(interruptions: number): string {
 	return interruptions > 0 ? `Interrupted +1 (${interruptions})` : 'Interrupted +1'
+}
+
+/**
+ * Signature of everything the button row's OUTPUT depends on: which buttons
+ * exist, their labels, and which handler branch they take. Equal signature →
+ * the row may keep its DOM nodes; rebuilding it per render would swallow any
+ * click whose mousedown lands before the rebuild and mouseup after (the browser
+ * only dispatches click when both land on the same element).
+ *
+ * Deliberately EXCLUDES the time-bearing values (endsAtMs, remainingMs value,
+ * startedAtMs) and title/anchor/cycle counters — those change per tick or per
+ * session without changing a single button. remainingMs enters only as
+ * null-vs-set (waiting break vs running/paused), and durationEditable splits
+ * the waiting break's "Start break" from a paused phase's "Resume".
+ */
+export function buttonsSignature(snap: TimerSnapshot, durationEditable: boolean): string {
+	return [snap.phase, snap.running, snap.remainingMs !== null, durationEditable, snap.interruptions].join('|')
 }
 
 export type NoteKeyAction = 'submit' | 'skip' | 'ignore'

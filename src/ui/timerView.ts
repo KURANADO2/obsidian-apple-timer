@@ -9,7 +9,7 @@ import type { Anchor, Phase, TimerSnapshot } from '../types'
 import type { TwigPrev } from './twigBlock'
 import { renderTwigDom } from './twigBlock'
 import type { TwigRenderState } from './viewHelpers'
-import { appleRow, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
+import { appleRow, buttonsSignature, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
 
 export const VIEW_TYPE = 'apple-timer-view'
 
@@ -84,6 +84,12 @@ export class TimerView extends ItemView {
 	private lastTwigState: TwigPrev | null = null
 	/** last BUILT twig render state (full row + interval); equal state skips the DOM rebuild so in-flight animations survive same-tick re-renders (fix D1) */
 	private lastTwigRender: TwigRenderState | null = null
+	/** last BUILT button row signature + its container; equal signature on the SAME
+	 * container skips the rebuild, so a click straddling a tick re-render keeps its
+	 * mousedown target alive (a rebuilt button never receives that click). A fresh
+	 * container (skeleton rebuild on popout/leaf reuse) always rebuilds. */
+	private lastButtonsSig: string | null = null
+	private lastButtonsHost: HTMLElement | null = null
 
 	constructor(leaf: WorkspaceLeaf, ctx: TimerViewCtx) {
 		super(leaf)
@@ -393,6 +399,12 @@ export class TimerView extends ItemView {
 	}
 
 	private renderButtons(snap: TimerSnapshot): void {
+		// same row on the same container → keep the nodes; every handler reads live
+		// state (title input, pendingAnchor, engine) at CLICK time, never at build time
+		const sig = buttonsSignature(snap, this.ctx.engine.isDurationEditable())
+		if (sig === this.lastButtonsSig && this.lastButtonsHost === this.buttonsEl) return
+		this.lastButtonsSig = sig
+		this.lastButtonsHost = this.buttonsEl
 		this.buttonsEl.empty()
 		const add = (label: string, cls: string, onClick: () => void): void => {
 			const btn = this.buttonsEl.createEl('button', { cls: `at-btn ${cls}`, text: label })

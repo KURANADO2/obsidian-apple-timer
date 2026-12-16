@@ -139,20 +139,37 @@ export async function requestUrl(_req: any): Promise<any> {
 	return { status: 200, text: '', json: {} }
 }
 
-function makeStubEl(): any {
+/**
+ * Identity-tracking fake element: createEl/createDiv/createSpan append real
+ * child objects, empty() detaches them, addEventListener records handlers.
+ * Lets view tests assert DOM node identity across re-renders (the click-swallow
+ * regression: a rebuilt button never receives the click whose mousedown landed
+ * on the old node) and dispatch stored click handlers.
+ */
+export function makeStubEl(tag = 'div', opts: { cls?: string; text?: string } = {}): any {
 	const el: any = {
+		tag,
+		cls: opts.cls ?? '',
+		text: opts.text ?? '',
 		style: {},
 		children: [],
-		setText: () => el,
+		listeners: {} as Record<string, Array<(e?: any) => void>>,
+		setText: (t: string) => { el.text = t; return el },
 		setAttribute: () => el,
 		addClass: () => el,
 		removeClass: () => el,
 		toggleClass: () => el,
-		empty: () => undefined,
-		addEventListener: () => undefined,
-		createEl: () => makeStubEl(),
-		createDiv: () => makeStubEl(),
-		createSpan: () => makeStubEl(),
+		empty: () => { el.children.length = 0; return el },
+		addEventListener: (type: string, fn: (e?: any) => void) => {
+			;(el.listeners[type] ??= []).push(fn)
+		},
+		createEl: (t: string, o?: { cls?: string; text?: string }) => {
+			const child = makeStubEl(t, o)
+			el.children.push(child)
+			return child
+		},
+		createDiv: (o?: { cls?: string; text?: string }) => el.createEl('div', o),
+		createSpan: (o?: { cls?: string; text?: string }) => el.createEl('span', o),
 	}
 	return el
 }
