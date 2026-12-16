@@ -44,7 +44,6 @@ body.theme-dark .at-root {
 	stroke: var(--interactive-accent);
 	stroke-width: 8;
 	stroke-linecap: round;
-	transition: stroke-dashoffset 0.4s linear;
 }
 
 .at-phase-focus .at-ring-progress {

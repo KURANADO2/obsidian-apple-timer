@@ -9,7 +9,10 @@ import type { Anchor, Phase, TimerSnapshot } from '../types'
 import type { TwigPrev } from './twigBlock'
 import { renderTwigDom } from './twigBlock'
 import type { AppleRenderState, TwigRenderState } from './viewHelpers'
-import { appleRow, appleRenderUnchanged, buttonsSignature, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerCardModel, RING_CIRCUMFERENCE, RING_RADIUS, ringDashOffset, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
+import { appleRow, appleRenderUnchanged, buttonsSignature, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerCardModel, resolveRemaining, twigLayout, twigRenderUnchanged, twigRow } from './viewHelpers'
+import { PanelDispatcher } from './panel/dispatcher'
+import { createRingComponent } from './panel/ring'
+import type { DispatcherSeams, InteractionState, PanelComponent, PanelCtx, PanelState } from './panel/types'
 
 export const VIEW_TYPE = 'apple-timer-view'
 
@@ -57,7 +60,6 @@ export class TimerView extends ItemView {
 	private clockEl!: HTMLElement
 	private phaseEl!: HTMLElement
 	private centerEl!: HTMLElement
-	private progressEl!: SVGCircleElement
 	private anchorTextEl!: HTMLElement
 	private pickBtnEl!: HTMLButtonElement
 	private titleInputEl!: HTMLInputElement
@@ -72,6 +74,14 @@ export class TimerView extends ItemView {
 	private rootEl!: HTMLElement
 
 	private unsubscribe: (() => void) | null = null
+	/** continuous ring component + its dispatcher (Task 2 hybrid: the ring runs
+	 * on the component cadences, everything else still lives in render();
+	 * Tasks 3–6 migrate the remaining regions one by one) */
+	private ringComponent: PanelComponent | null = null
+	private dispatcher: PanelDispatcher | null = null
+	/** visibility signal (ruling R-d): re-arms the frame loop when a folded
+	 * sidebar returns — without it the ring would stay frozen after the first hide */
+	private visibilityObserver: IntersectionObserver | null = null
 	/** pending aligned countdown refresh (setTimeout chain, not a fixed-phase interval) */
 	private clockTickId: number | null = null
 	/** anchor picked while idle — consumed by the next Start */
@@ -118,12 +128,16 @@ export class TimerView extends ItemView {
 		// polls, engine events) can never advance it early; engine events still
 		// refresh immediately
 		this.scheduleClockTick()
-		this.register(() => this.clearClockTick())
+		this.register(() => {
+			this.clearClockTick()
+			this.teardownPanel()
+		})
 		this.render()
 	}
 
 	async onClose(): Promise<void> {
 		this.clearClockTick()
+		this.teardownPanel()
 		this.unsubscribe?.()
 		this.unsubscribe = null
 	}
@@ -160,6 +174,11 @@ export class TimerView extends ItemView {
 	// ---- DOM skeleton (built once; render() only updates values) ----
 
 	private buildSkeleton(): void {
+		// §8 R3③: a rebuild can land on a live instance (popout / leaf reuse) —
+		// tear down the old dispatcher (kills its rAF loop) and ring component
+		// BEFORE mounting fresh ones; the seams are re-created below so rAF
+		// rebinds to the (possibly new) ownerDocument's window
+		this.teardownPanel()
 		const container = this.contentEl
 		container.empty()
 		// the skeleton rebuild wipes the twig/dots DOM, so the diff/render caches
@@ -178,24 +197,15 @@ export class TimerView extends ItemView {
 		container.addClass('at-panel')
 		this.rootEl = container.createDiv({ cls: 'at-root' })
 
-		// 1. progress ring
+		// 1. progress ring — the SVG belongs to the continuous ring component;
+		// the wrap layout and the centered clock/phase stay view-owned (clock
+		// migrates in Task 3). The dispatcher drives its frame cadence.
 		const ringWrap = this.rootEl.createDiv({ cls: 'at-ring-wrap' })
-		const svg = ringWrap.createSvg('svg')
-		svg.setAttribute('viewBox', '0 0 120 120')
-		svg.addClass('at-ring')
-		const track = svg.createSvg('circle')
-		track.setAttribute('cx', '60')
-		track.setAttribute('cy', '60')
-		track.setAttribute('r', String(RING_RADIUS))
-		track.addClass('at-ring-track')
-		this.progressEl = svg.createSvg('circle')
-		this.progressEl.setAttribute('cx', '60')
-		this.progressEl.setAttribute('cy', '60')
-		this.progressEl.setAttribute('r', String(RING_RADIUS))
-		this.progressEl.setAttribute('transform', 'rotate(-90 60 60)')
-		this.progressEl.setAttribute('stroke-dasharray', String(RING_CIRCUMFERENCE))
-		this.progressEl.addClass('at-ring-progress')
-		ringWrap.appendChild(svg)
+		this.ringComponent = createRingComponent()
+		this.ringComponent.mount(ringWrap, this.makePanelCtx())
+		this.dispatcher = new PanelDispatcher(this.makeDispatcherSeams())
+		this.dispatcher.register(this.ringComponent)
+		this.observeVisibility()
 
 		this.centerEl = ringWrap.createDiv({ cls: 'at-ring-center' })
 		this.clockEl = this.centerEl.createDiv({ cls: 'at-clock' })
@@ -258,16 +268,6 @@ export class TimerView extends ItemView {
 
 	// ---- render ----
 
-	private remainingMs(snap: TimerSnapshot, totalMs: number): number {
-		if (snap.running && snap.endsAtMs !== null) {
-			return Math.max(0, snap.endsAtMs - Date.now())
-		}
-		if (!snap.running && snap.phase !== 'idle' && snap.remainingMs !== null) {
-			return snap.remainingMs
-		}
-		return totalMs // idle: full ring
-	}
-
 	/**
 	 * the anchor shown in the summary row — and the jump target when it is
 	 * clicked. Display and click MUST resolve identically, otherwise the row
@@ -295,8 +295,17 @@ export class TimerView extends ItemView {
 		// ring + clock + phase label — the planned total is override-aware, so an
 		// edited waiting phase still shows a full ring
 		const total = this.ctx.engine.plannedTotalMs()
-		const remaining = this.remainingMs(snap, total)
-		this.progressEl.setAttribute('stroke-dashoffset', String(ringDashOffset(remaining, total)))
+		const remaining = resolveRemaining(snap, total, Date.now())
+		const stats = this.ctx.getTodayStats()
+		// the ring migrated to the continuous component (Task 2): the structure
+		// dispatch sets the current offset once (ruling R-c — immediate sync,
+		// running included) and the shared rAF loop animates it while running;
+		// render() no longer touches the ring DOM. Hybrid cadence note: until
+		// Task 3 splits the clock chain, every render (engine event OR 1s tick)
+		// dispatches structure — the ring's one-shot write is idempotent with
+		// its per-frame writes, so the per-second dispatch is harmless.
+		this.dispatcher?.setFrameActive(snap.running)
+		this.dispatcher?.dispatchStructure(this.buildPanelState(snap, settings, total, remaining, stats))
 		if (!this.clockEditing) this.clockEl.setText(formatClock(remaining))
 		this.clockEl.toggleClass('at-clock-editable', editable && !this.clockEditing)
 		this.phaseEl.setText(PHASE_LABEL[snap.phase])
@@ -339,10 +348,108 @@ export class TimerView extends ItemView {
 		this.noteRowEl.toggleClass('at-note-open', this.noteArmed && snap.phase === 'focus')
 		this.renderApples(snap, settings)
 
-		const stats = this.ctx.getTodayStats()
 		this.todayEl.setText(`${stats.count} done · ${stats.minutes} min today`)
 
 		this.renderPeers()
+	}
+
+	// ---- panel component plumbing (Task 2 hybrid; grows as Tasks 3–6 migrate) ----
+
+	/** assemble the dispatch snapshot (§5.2). Only the ring consumes it so far;
+	 * remainingDisplayMs mirrors remainingMs until Task 3 defines the in-place
+	 * clock-edit display semantics. */
+	private buildPanelState(
+		snap: TimerSnapshot,
+		settings: Settings,
+		totalMs: number,
+		remainingMs: number,
+		today: { count: number; minutes: number },
+	): PanelState {
+		return {
+			phase: snap.phase,
+			running: snap.running,
+			endsAtMs: snap.endsAtMs,
+			remainingMs,
+			totalMs,
+			remainingDisplayMs: remainingMs,
+			interruptions: snap.interruptions,
+			cycleIndex: snap.cycleIndex,
+			cycleFallen: snap.cycleFallen,
+			title: snap.title,
+			anchor: this.displayAnchor(),
+			settings,
+			presence: this.ctx.getPresence?.() ?? null,
+			durationEditable: this.ctx.engine.isDurationEditable(),
+			today,
+		}
+	}
+
+	private makePanelCtx(): PanelCtx {
+		return {
+			engine: this.ctx.engine,
+			getSettings: () => this.ctx.getSettings(),
+			// live read-through to the view's editor flag; Task 5 lands the full
+			// shared interaction layer (pendingAnchor / noteArmed / …) here
+			interaction: this.interactionReadThrough(this),
+		}
+	}
+
+	/** this-as-argument (not a local alias) keeps the getter live: the object
+	 * reads the view's CURRENT clockEditing, never a mount-time copy */
+	private interactionReadThrough(view: TimerView): InteractionState {
+		return {
+			get clockEditing(): boolean {
+				return view.clockEditing
+			},
+		}
+	}
+
+	/** seams bound to THIS view's own window (§8 R3①): a popout animates with
+	 * its own rAF even while the main window is minimized. Re-created on every
+	 * buildSkeleton — never a cached global window (ruling R-b). */
+	private makeDispatcherSeams(): DispatcherSeams {
+		const win = this.contentEl.ownerDocument.defaultView ?? window
+		return {
+			now: () => Date.now(),
+			raf: (cb) => win.requestAnimationFrame(cb),
+			cancelRaf: (id) => win.cancelAnimationFrame(id),
+			setTimeout: (cb, ms) => win.setTimeout(cb, ms),
+			clearTimeout: (id) => win.clearTimeout(id),
+			isVisible: () => this.isPanelVisible(),
+		}
+	}
+
+	/** lightweight per-frame visibility probe (§8 R3②): a folded sidebar hides
+	 * the container (no client rects, or zero size) — cheap geometry read, no
+	 * frames burned while hidden */
+	private isPanelVisible(): boolean {
+		const rects = this.containerEl.getClientRects()
+		return rects.length > 0 && rects[0].width > 0 && rects[0].height > 0
+	}
+
+	/** ruling R-d: the dispatcher stops self-scheduling while hidden; this
+	 * observer is the signal that re-arms the loop when the view becomes
+	 * visible again (unfolded sidebar, restored popout). */
+	private observeVisibility(): void {
+		const win = this.contentEl.ownerDocument.defaultView ?? window
+		if (typeof win.IntersectionObserver !== 'function') return
+		this.visibilityObserver = new win.IntersectionObserver(() => {
+			const running = this.ctx.engine.getSnapshot().running
+			this.dispatcher?.setFrameActive(running && this.isPanelVisible())
+		})
+		this.visibilityObserver.observe(this.containerEl)
+	}
+
+	/** dispose order: visibility signal first, then the dispatcher (cancels any
+	 * pending rAF), then the component (removes its SVG). Idempotent — safe from
+	 * buildSkeleton re-entry, onClose and the registered unload hook alike. */
+	private teardownPanel(): void {
+		this.visibilityObserver?.disconnect()
+		this.visibilityObserver = null
+		this.dispatcher?.dispose()
+		this.dispatcher = null
+		this.ringComponent?.dispose()
+		this.ringComponent = null
 	}
 
 	/**
