@@ -30,6 +30,10 @@ export interface InteractionDomRefs {
 	titleInput(): { value: string }
 	noteInput(): { value: string; focus(): void }
 	noteRow(): { addClass(cls: string): void; removeClass(cls: string): void }
+	/** optional structure refresh after arm/disarm — the emit-driven dispatch runs
+	 * BEFORE armNote sets noteArmed, so chips need a dispatch on the armed edge
+	 * (design 2026-12-17 §6). Optional: test fakes omit it (no-op). */
+	requestRender?(): void
 }
 
 /**
@@ -76,12 +80,14 @@ class InteractionLayer implements InteractionState {
 		input.value = ''
 		this.refs.noteRow().addClass('at-note-open')
 		input.focus()
+		this.refs.requestRender?.()
 	}
 
 	disarmNote(): void {
 		this.noteArmed = false
 		this.refs.noteInput().value = ''
 		this.refs.noteRow().removeClass('at-note-open')
+		this.refs.requestRender?.()
 	}
 }
 

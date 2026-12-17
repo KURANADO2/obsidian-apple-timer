@@ -271,6 +271,36 @@ body.theme-dark .at-root {
 	border-color: var(--background-modifier-border-hover);
 }
 
+/* recent-reason chips (design 2026-12-17 §6): hidden until populated */
+.at-note-chips {
+	display: none;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.at-note-chips.at-note-chips-open {
+	display: flex;
+}
+
+.at-note-chip {
+	padding: 2px 8px;
+	border-radius: 10px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	color: var(--text-muted);
+	font-size: 0.72rem;
+	cursor: pointer;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.at-note-chip:hover {
+	border-color: var(--background-modifier-border-hover);
+	color: var(--text-normal);
+}
+
 /* ---- wrap-up note row (design 2026-12-17, mirrors the quick-note row) ---- */
 .at-wrapup-row {
 	display: none;

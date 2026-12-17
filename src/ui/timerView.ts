@@ -1,5 +1,6 @@
 import { App, ItemView, Platform, TFile, WorkspaceLeaf } from 'obsidian'
 import type { PresencePanelState } from '../presence/peerStore'
+import type { ReasonChip } from '../records/interruptions'
 import type { Settings } from '../settings'
 import type { SoundPlayer } from '../sound/sound'
 import { clampDurationMs, durationStepMs, wheelSteps } from '../timer/duration'
@@ -41,6 +42,8 @@ export interface TimerViewCtx {
 	getWrapUpPending?: () => boolean
 	submitWrapUp?: (text: string) => void
 	dismissWrapUp?: () => void
+	/** recent-reason chips (design 2026-12-17 §6): main reads the record index */
+	getRecentReasons?: () => Promise<ReasonChip[]>
 }
 
 /** open (or focus) the timer panel in the right sidebar */
@@ -108,6 +111,7 @@ export class TimerView extends ItemView {
 		titleInput: () => this.titleComponent!.inputEl!,
 		noteInput: () => this.noteComponent!.inputEl!,
 		noteRow: () => this.noteComponent!.rowEl!,
+		requestRender: () => this.requestRender(),
 	})
 	/** wheel delta accumulator — trackpad floods small deltas, notch fires past threshold */
 	private wheelAcc = 0
@@ -378,6 +382,7 @@ export class TimerView extends ItemView {
 			interaction: this.interaction,
 			submitWrapUp: this.ctx.submitWrapUp,
 			dismissWrapUp: this.ctx.dismissWrapUp,
+			getRecentReasons: this.ctx.getRecentReasons,
 		}
 	}
 

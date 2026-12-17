@@ -1,4 +1,5 @@
 import type { PresencePanelState } from '../../presence/peerStore'
+import type { ReasonChip } from '../../records/interruptions'
 import type { Settings } from '../../settings'
 import type { TimerEngine } from '../../timer/engine'
 import type { Anchor, Phase } from '../../types'
@@ -41,6 +42,8 @@ export interface PanelCtx {
 	/** wrap-up note actions (design 2026-12-17 §7.2) — provided by main via the view */
 	submitWrapUp?(text: string): void
 	dismissWrapUp?(): void
+	/** recent-reason chips for the quick-note row (design 2026-12-17 §6) — main reads the index */
+	getRecentReasons?(): Promise<ReasonChip[]>
 }
 
 /**

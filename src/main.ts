@@ -22,6 +22,7 @@ import {
 import { executePlan, planCopies, pruneCopiedKeys } from './presence/peerCopy'
 import { parseRecordLines } from './records/format'
 import { RecordIndex } from './records/index'
+import { buildRecentReasons } from './records/interruptions'
 import { TaskFactIndex } from './records/taskFacts'
 import { todayStats as computeTodayStats } from './records/stats'
 import { obsidianVaultIO, RecordStore } from './records/store'
@@ -310,6 +311,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				getWrapUpPending: () => this.pendingWrapUp !== null,
 				submitWrapUp: (text) => { void this.submitWrapUp(text) },
 				dismissWrapUp: () => this.dismissWrapUp(),
+				getRecentReasons: async () => buildRecentReasons(await this.recordIndex.getAllRecords(), 5),
 			})
 		)
 

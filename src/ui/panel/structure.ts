@@ -303,6 +303,9 @@ export function createNoteComponent(): NoteComponent {
 	let ctx: PanelCtx | null = null
 	let rowEl: HTMLElement | null = null
 	let inputEl: HTMLInputElement | null = null
+	let chipsEl: HTMLElement | null = null
+	/** armed-edge latch: fetch once per arm, reset on close (design 2026-12-17 §6) */
+	let chipsLoaded = false
 
 	/** Enter with text = unclassified submit; empty Enter / Esc = count-only skip.
 	 * IME composition keys never act — confirming/cancelling candidates belongs to
@@ -316,6 +319,40 @@ export function createNoteComponent(): NoteComponent {
 		ctx.interaction.disarmNote()
 	}
 
+	const clearChips = (): void => {
+		chipsEl?.empty()
+		chipsEl?.removeClass('at-note-chips-open')
+		chipsLoaded = false
+	}
+
+	const loadChips = (): void => {
+		const c = ctx
+		if (c === null || chipsEl === null || c.getRecentReasons === undefined) return
+		chipsLoaded = true
+		void c.getRecentReasons().then((chips) => {
+			// race guard: phase may have left or the row unmounted while the index read
+			if (ctx === null || chipsEl === null || rowEl === null) return
+			if (!ctx.interaction.noteArmed || !rowEl.isConnected) return
+			chipsEl.empty()
+			if (chips.length === 0) {
+				chipsEl.removeClass('at-note-chips-open')
+				return
+			}
+			for (const chip of chips) {
+				const btn = chipsEl.createEl('button', { cls: 'at-note-chip', text: chip.label })
+				// chip click fills the input only — classification stays the user's call
+				btn.addEventListener('click', () => {
+					if (inputEl === null) return
+					inputEl.value = chip.label
+					inputEl.focus()
+				})
+			}
+			chipsEl.addClass('at-note-chips-open')
+		}).catch(() => {
+			chipsLoaded = false
+		})
+	}
+
 	return {
 		get inputEl(): HTMLInputElement | null {
 			return inputEl
@@ -326,16 +363,18 @@ export function createNoteComponent(): NoteComponent {
 		mount(host: HTMLElement, c: PanelCtx): void {
 			rowEl?.remove()
 			ctx = c
+			chipsLoaded = false
 			// lives in the once-built skeleton so a structure dispatch never eats
-			// half-typed text; hidden until armed. Two lines: the input owns the full
-			// row width so the placeholder stays fully visible; the actions line
-			// carries a persistent skip hint.
+			// half-typed text; hidden until armed. The input owns the full row width;
+			// a recent-reason chips row sits between input and actions; the actions
+			// line carries a persistent skip hint.
 			rowEl = host.createDiv({ cls: 'at-note-row' })
 			const inputLine = rowEl.createDiv({ cls: 'at-note-line-input' })
 			inputEl = inputLine.createEl('input', { cls: 'at-note-input' })
 			inputEl.type = 'text'
 			inputEl.placeholder = 'What pulled you away? (optional)'
 			inputEl.addEventListener('keydown', onKeydown)
+			chipsEl = rowEl.createDiv({ cls: 'at-note-chips' })
 			const actionsLine = rowEl.createDiv({ cls: 'at-note-line-actions' })
 			const noteBtn = (label: string, tip: string, type: 'internal' | 'external'): void => {
 				const btn = actionsLine.createEl('button', { cls: 'at-note-btn', text: label })
@@ -355,14 +394,22 @@ export function createNoteComponent(): NoteComponent {
 			rowEl?.remove()
 			rowEl = null
 			inputEl = null
+			chipsEl = null
 			ctx = null
+			chipsLoaded = false
 		},
 		onStructure(s: PanelState): void {
 			if (ctx === null || rowEl === null) return
 			// armed only while focusing; a phase change underneath drops uncommitted
 			// text (the count already lives in the engine)
 			if (ctx.interaction.noteArmed && s.phase !== 'focus') ctx.interaction.disarmNote()
-			rowEl.toggleClass('at-note-open', ctx.interaction.noteArmed && s.phase === 'focus')
+			const open = ctx.interaction.noteArmed && s.phase === 'focus'
+			rowEl.toggleClass('at-note-open', open)
+			if (open) {
+				if (!chipsLoaded) loadChips()
+			} else {
+				clearChips()
+			}
 		},
 	}
 }
