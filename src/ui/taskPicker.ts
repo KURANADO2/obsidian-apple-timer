@@ -71,12 +71,15 @@ export class TaskSuggestModal extends FuzzySuggestModal<VaultTaskItem> {
 	}
 }
 
-/** path → live editor for notes open in a markdown view (first leaf wins) */
+/** path → live editor for notes open in a SOURCE-mode markdown view (first
+ *  leaf wins). Reading-mode views are excluded: their hidden edit buffer goes
+ *  stale while external changes land on disk, and editor.setLine writes would
+ *  be discarded on the next mode switch — a dangling blockId anchor. */
 function openEditors(app: App): Map<string, Editor> {
 	const editors = new Map<string, Editor>()
 	app.workspace.iterateAllLeaves((leaf) => {
 		const view = leaf.view
-		if (view instanceof MarkdownView && view.file && !editors.has(view.file.path)) {
+		if (view instanceof MarkdownView && view.getMode() === 'source' && view.file && !editors.has(view.file.path)) {
 			editors.set(view.file.path, view.editor)
 		}
 	})
@@ -115,20 +118,29 @@ export async function pickTaskAnchorVaultWide(app: App, settings: Settings): Pro
 			}
 			void (async () => {
 				let blockId = item.parsed.blockId
-				if (blockId === null && settings.autoBlockId) {
-					const editor = editors.get(item.path)
-					if (editor) {
-						// live-buffer path: re-read the line at pick time; a stale
-						// lineNo (buffer edited since the scan) yields blockId ''
-						// → degrade to no blockId rather than corrupt the line
-						const ensured = ensureBlockId(editor.getLine(item.lineNo), () => newBlockId())
-						blockId = ensured.blockId || null
-						if (ensured.changed) editor.setLine(item.lineNo, ensured.line)
-					} else {
-						const id = newBlockId()
-						const ok = await appendBlockIdViaVault(app.vault, item.path, item.lineNo, id)
-						blockId = ok ? id : null
+				try {
+					if (blockId === null && settings.autoBlockId) {
+						// rebuild the map at PICK time: notes opened since the scan
+						// get the live-editor path (no vault.modify over a fresh dirty
+						// buffer), notes closed since the scan fall back to the vault
+						const editor = openEditors(app).get(item.path)
+						if (editor) {
+							// live-buffer path: re-read the line at pick time; a stale
+							// lineNo (buffer edited since the scan) yields blockId ''
+							// → degrade to no blockId rather than corrupt the line
+							const ensured = ensureBlockId(editor.getLine(item.lineNo), () => newBlockId())
+							blockId = ensured.blockId || null
+							if (ensured.changed) editor.setLine(item.lineNo, ensured.line)
+						} else {
+							const id = newBlockId()
+							const ok = await appendBlockIdViaVault(app.vault, item.path, item.lineNo, id)
+							blockId = ok ? id : null
+						}
 					}
+				} catch {
+					// IO failure or a detached editor: spec §5.3 promises degradation,
+					// never a hung picker — the anchor simply carries no blockId
+					blockId = null
 				}
 				resolve(anchorFromTask(item.path, item.parsed, blockId))
 			})()

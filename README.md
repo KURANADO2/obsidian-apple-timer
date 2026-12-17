@@ -40,7 +40,7 @@ Requires Obsidian 1.7.2 or newer. [BRAT](https://github.com/TfTHacker/obsidian42
 
 - **Zero-input start**: click the 🍎 ribbon icon (or run *Apple Timer: Start or pause*) — the panel opens with the current note as anchor
 - **Task-anchored start**: put the cursor on a `- [ ]` line → right-click → **🍎 Start a focus session for this task** (fake task lines inside code fences are ignored)
-- **Panel**: title input (editable while focusing), Start/Pause/Resume, Abandon, Interrupted +1, Skip break, anchor display with click-to-jump, and *Pick task* to anchor to a task in the open note (locked while a focus session runs — one session, one task)
+- **Panel**: title input (editable while focusing), Start/Pause/Resume, Abandon, Interrupted +1, Skip break, anchor display with click-to-jump, and *Pick task* to fuzzy-search every open task in the vault (locked while a focus session runs — one session, one task)
 
 | Command | Description |
 |---|---|
@@ -144,7 +144,7 @@ Open `obsidian://apple-timer?minutes=45&title=Write%20report` from iOS Shortcuts
 - `minutes` — positive integer, clamped to the focus slider's range. Omit it and the session uses whatever length the panel currently shows (including a one-shot edit you made earlier)
 - `title` — session title; newlines and control characters are flattened to spaces
 
-If a focus or break is already underway (running or paused), the URI is ignored with a notice — it never interrupts the current phase. A URI launch carries no click gesture, so the completion chime may stay muted (the browser's audio-unlock limitation); this is expected, not a bug. Everything stays local — no network requests.
+If a focus or break is already underway (running, paused, or a break waiting to start), the URI is ignored with a notice — it never interrupts the current phase. A URI launch carries no click gesture, so the completion chime may stay muted (the browser's audio-unlock limitation); this is expected, not a bug. Everything stays local — no network requests.
 
 ### Subscribe to session events
 
