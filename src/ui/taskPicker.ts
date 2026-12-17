@@ -33,9 +33,7 @@ export class TaskSuggestModal extends FuzzySuggestModal<VaultTaskItem> {
 	/** task text on the main line, vault path as a muted second line */
 	renderSuggestion(match: FuzzyMatch<VaultTaskItem>, el: HTMLElement): void {
 		el.createDiv({ text: this.getItemText(match.item) })
-		const path = el.createDiv({ text: match.item.path })
-		path.style.fontSize = '0.8em'
-		path.style.opacity = '0.6'
+		el.createDiv({ cls: 'at-picker-path', text: match.item.path })
 	}
 
 	onChooseItem(item: VaultTaskItem): void {

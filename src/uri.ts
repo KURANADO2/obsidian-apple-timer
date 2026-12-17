@@ -17,6 +17,7 @@ export interface StartParams {
 export function parseStartParams(params: Record<string, string>): StartParams {
 	const raw = params.minutes ?? ''
 	const minutes = /^\d+$/.test(raw) && Number(raw) > 0 ? Number(raw) : null
+	// eslint-disable-next-line no-control-regex -- flattening control chars (newlines, NUL) is this layer's job: the record line is a single-line contract
 	const title = (params.title ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim()
 	return { minutes, title }
 }
