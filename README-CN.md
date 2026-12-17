@@ -138,14 +138,41 @@ dv.table(["Anchor", "🍎", "Minutes"],
 
 ## 自动化
 
-### 从任何地方启动专注
+### 从任何地方启动专注（URI 参考）
 
-在 iOS 快捷指令、Alfred、Stream Deck、日历自动化——任何能打开 URL 的地方——打开 `obsidian://apple-timer?minutes=45&title=Write%20report`，一键开始专注。两个参数都可选：
+URL 格式：
 
-- `minutes`——正整数，钳制到 1～60 分钟（参数永远是分钟，即使面板开着秒模式）；缺省时用面板当前显示的时长（含你先前拨好的一次性时长）
-- `title`——专注标题；换行与控制字符会被压平成空格
+```
+obsidian://apple-timer?minutes=45&title=写周报
+```
 
-休息（待开始或进行中）会让位给新专注，与右键任务启动完全一致——不弹框、不写休息记录；专注运行或暂停中则绝不中断：URI 被忽略并弹出 Notice。URI 启动没有点击手势，完成提示音可能保持静音（浏览器音频解锁限制），属预期降级而非 bug。整个机制纯本地，零网络请求
+任何能打开 URL 的工具都能用：终端、浏览器地址栏、iOS 快捷指令、Raycast、Alfred、Stream Deck、日历自动化。纯本地机制，零网络请求
+
+**参数**（两个都可选）：
+
+| 参数 | 取值 | 行为 |
+|---|---|---|
+| `minutes` | 正整数 | 钳制到 1～60 分钟（参数永远是分钟，即使面板开着秒模式）；缺省时用面板当前显示的时长（含你先前拨好的一次性时长） |
+| `title` | 任意文本 | 专注标题；换行与控制字符会被压平成空格；缺省为空 |
+
+**到达时的行为**：
+
+| 计时器状态 | 行为 |
+|---|---|
+| 空闲 | 立即开始专注 |
+| 休息（待开始或进行中） | 让位给新专注——隐式跳过休息，不弹框、不写休息记录（与右键任务启动完全一致） |
+| 专注运行中／已暂停 | 忽略并弹 Notice，绝不中断当前专注 |
+
+注意：URI 启动没有点击手势，完成提示音可能保持静音（浏览器音频解锁限制），属预期降级而非 bug
+
+**各工具用法**：
+
+- **终端（macOS）**：`open "obsidian://apple-timer?minutes=45&title=写周报"`
+- **浏览器**：地址栏粘贴 URL 回车，确认「打开 Obsidian」
+- **iOS 快捷指令**：新建快捷指令 → 添加「打开 URL」动作 → 粘贴 URL，可放到锁屏/主屏幕。拉起的是手机版 Obsidian 对应 vault 里的插件（须已在手机安装并启用），记录写进手机那个库随同步走
+- **Raycast**：搜「Create Quicklink」→ Name 填如 `Start Focus`，Link 填 `obsidian://apple-timer?minutes={argument name="minutes"}` → 以后在 Raycast 搜 Start Focus，回车填分钟数即启动；也可建写死 `minutes=45` 的 Quicklink 一键直达
+- **Alfred**（需 Powerpack）：Preferences → Workflows → 新建空白工作流 → 右键画布 Inputs → Keyword（如 `focus`，Argument Required）→ Actions → Open URL 填 `obsidian://apple-timer?minutes={query}` → 连线；以后输 `focus 45` 回车即启动
+- **Stream Deck／日历**：把「打开 URL/网站」动作绑定同一 URL；日历事件到点自动拉起
 
 ### 订阅时段事件
 

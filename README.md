@@ -140,14 +140,41 @@ dv.table(["Anchor", "🍎", "Minutes"],
 
 ## Automation
 
-### Start a focus session from anywhere
+### Start a focus session from anywhere (URI reference)
 
-Open `obsidian://apple-timer?minutes=45&title=Write%20report` from iOS Shortcuts, Alfred, Stream Deck, a calendar automation — anything that can open a URL. Both parameters are optional:
+URL format:
 
-- `minutes` — positive integer, clamped to 1–60 minutes (always minutes, even when the panel is in seconds mode). Omit it and the session uses whatever length the panel currently shows (including a one-shot edit you made earlier)
-- `title` — session title; newlines and control characters are flattened to spaces
+```
+obsidian://apple-timer?minutes=45&title=Write%20report
+```
 
-A break (waiting to start or running) yields to the new focus, exactly like right-clicking a task — no dialog, no break record. A running or paused focus is never interrupted: the URI is ignored with a notice. A URI launch carries no click gesture, so the completion chime may stay muted (the browser's audio-unlock limitation); this is expected, not a bug. Everything stays local — no network requests.
+Anything that can open a URL works: a terminal, a browser address bar, iOS Shortcuts, Raycast, Alfred, Stream Deck, calendar automations. Everything stays local — no network requests.
+
+**Parameters** (both optional):
+
+| Parameter | Value | Behavior |
+|---|---|---|
+| `minutes` | positive integer | Clamped to 1–60 minutes (always minutes, even when the panel is in seconds mode). Omit it and the session uses whatever length the panel currently shows (including a one-shot edit you made earlier) |
+| `title` | any text | Session title; newlines and control characters are flattened to spaces; empty when omitted |
+
+**Behavior on arrival**:
+
+| Timer state | Behavior |
+|---|---|
+| Idle | Starts the focus immediately |
+| Break (waiting to start or running) | Yields to the new focus — implicit skip, no dialog, no break record (exactly like right-clicking a task) |
+| Focus running / paused | Ignored with a notice; the current focus is never interrupted |
+
+Note: a URI launch carries no click gesture, so the completion chime may stay muted (the browser's audio-unlock limitation); this is expected, not a bug.
+
+**Per-tool setup**:
+
+- **Terminal (macOS)**: `open "obsidian://apple-timer?minutes=45&title=Write%20report"`
+- **Browser**: paste the URL into the address bar, press Enter, confirm "Open Obsidian"
+- **iOS Shortcuts**: new shortcut → add the "Open URL" action → paste the URL; put it on the lock screen or home screen. It launches the plugin in the corresponding vault of Obsidian mobile (must be installed and enabled there); records are written to that vault and travel with your sync
+- **Raycast**: search "Create Quicklink" → Name e.g. `Start Focus`, Link `obsidian://apple-timer?minutes={argument name="minutes"}` → afterwards search Start Focus in Raycast, press Enter, type the minutes. A quicklink with a fixed `minutes=45` works as a one-tap starter
+- **Alfred** (Powerpack): Preferences → Workflows → new blank workflow → right-click canvas, Inputs → Keyword (e.g. `focus`, Argument Required) → Actions → Open URL with `obsidian://apple-timer?minutes={query}` → connect; then `focus 45` starts a session
+- **Stream Deck / calendar**: bind an "Open URL / website" action to the same URL; calendar events can fire it at the scheduled time
 
 ### Subscribe to session events
 
