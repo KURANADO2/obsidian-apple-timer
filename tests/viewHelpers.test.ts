@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { appleRow, appleRenderUnchanged, durationEditWhich, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerStructureChanged, resolveRemaining, RING_CIRCUMFERENCE, ringDashOffset, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
+import { appleRow, appleRenderUnchanged, durationEditWhich, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerStructureChanged, resolveRemaining, RING_CIRCUMFERENCE, ringDashOffset, shouldOfferWrapUp, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
 import type { AppleRenderState, TwigRenderState } from '../src/ui/viewHelpers'
 import type { PersonView } from '../src/presence/peerStore'
 import type { TimerSnapshot } from '../src/types'
@@ -501,5 +501,25 @@ describe('peerStructureChanged (peers DOM rebuild gate — spec §8 R1)', () => 
 	test('second person changes while the first is untouched → true (whole list is compared)', () => {
 		expect(peerStructureChanged([person(), bob], [person(), bob])).toBe(false)
 		expect(peerStructureChanged([person(), bob], [person(), { ...bob, name: 'Bobby' }])).toBe(true)
+	})
+})
+
+describe('shouldOfferWrapUp (design 2026-12-17 §3.2: only done, never abandoned)', () => {
+	const on = { askWrapUpNote: true, enableLogging: true }
+	test('completed focus with logging and toggle on → offer', () => {
+		expect(shouldOfferWrapUp('focus-completed', on)).toBe(true)
+	})
+	test('abandoned focus never offers (user ruling: no interrogation on failure)', () => {
+		expect(shouldOfferWrapUp('focus-abandoned', on)).toBe(false)
+	})
+	test('break and focus-started events never offer', () => {
+		expect(shouldOfferWrapUp('break-completed', on)).toBe(false)
+		expect(shouldOfferWrapUp('focus-started', on)).toBe(false)
+	})
+	test('toggle off → no offer', () => {
+		expect(shouldOfferWrapUp('focus-completed', { ...on, askWrapUpNote: false })).toBe(false)
+	})
+	test('logging off → no offer', () => {
+		expect(shouldOfferWrapUp('focus-completed', { ...on, enableLogging: false })).toBe(false)
 	})
 })

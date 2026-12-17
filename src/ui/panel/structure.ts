@@ -384,8 +384,14 @@ export function createWrapUpComponent(): PanelComponent {
 
 	const submit = (): void => {
 		if (ctx === null || inputEl === null) return
+		// empty Save = skip, never a misleading "record missing" notice. The text is
+		// NOT cleared here: the write is async — onStructure clears it when the window
+		// closes on success, and an IO failure keeps it for retry (design §11.9)
+		if (inputEl.value.trim() === '') {
+			dismiss()
+			return
+		}
 		ctx.submitWrapUp?.(inputEl.value)
-		inputEl.value = ''
 	}
 	const dismiss = (): void => {
 		if (ctx === null || inputEl === null) return

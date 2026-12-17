@@ -1,6 +1,6 @@
 import { formatClock } from '../format/time'
 import type { PersonView } from '../presence/peerStore'
-import type { Phase, TimerSnapshot } from '../types'
+import type { Phase, TimerEventType, TimerSnapshot } from '../types'
 
 /** geometry of the progress ring — SVG circle, r=54 in a 120×120 viewBox */
 export const RING_RADIUS = 54
@@ -144,6 +144,20 @@ export type NoteKeyAction = 'submit' | 'skip' | 'ignore'
  * log cannot be corrected afterwards. keyCode 229 is the legacy composition
  * signal for browsers that do not set isComposing.
  */
+/**
+ * Whether to offer the wrap-up note (design 2026-12-17 §3.2). Only a COMPLETED
+ * focus asks — abandoned sessions are never interrogated (user ruling: the
+ * ritual rewards completion, it does not question failure), breaks never ask,
+ * and the toggle/logging gates apply. Pure so the policy is unit-testable
+ * outside the obsidian glue (final-review Critical 1 lived in that seam).
+ */
+export function shouldOfferWrapUp(
+	eventType: TimerEventType,
+	s: { askWrapUpNote: boolean; enableLogging: boolean },
+): boolean {
+	return eventType === 'focus-completed' && s.askWrapUpNote && s.enableLogging
+}
+
 export function noteKeyAction(
 	e: { key: string; isComposing: boolean; keyCode: number },
 	text: string,

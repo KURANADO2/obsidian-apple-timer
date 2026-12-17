@@ -37,7 +37,7 @@ import { BadgeRegistry } from './ui/badgeRegistry'
 import { badgeEditorExtension } from './ui/badgeEditor'
 import { pickTaskAnchorViaModal } from './ui/taskPicker'
 import { activateTimerView, TimerView, VIEW_TYPE } from './ui/timerView'
-import { msToNextSecondBoundary } from './ui/viewHelpers'
+import { msToNextSecondBoundary, shouldOfferWrapUp } from './ui/viewHelpers'
 import type {
 	RestartResolution,
 	SessionRecord,
@@ -187,6 +187,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	/** the just-completed focus awaiting an optional wrap-up note (design 2026-12-17 §7.1);
 	 * lives only in memory — never persisted, cleared on the next focus-started */
 	private pendingWrapUp: SessionRecord | null = null
+	/** in-flight submit guard: the write is async, a second submit must not race it */
+	private wrapUpSubmitting = false
 
 	/**
 	 * authoritative in-memory copy of data.json, loaded once at startup —
@@ -810,8 +812,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 						await this.store.write(record)
 						this.statsBlocks.markDirty()
 						this.badges.markDirty()
-						// offer the wrap-up note only after the record is safely on disk
-						if (s.askWrapUpNote && s.enableLogging) this.pendingWrapUp = record
+						// offer the wrap-up note only after the record is safely on disk;
+						// only COMPLETED focus asks — abandoned never (shouldOfferWrapUp)
+						if (shouldOfferWrapUp(event.type, s)) this.pendingWrapUp = record
 					} catch (e) {
 						// IO failures surface to the user, never swallowed (Review Focus 3)
 						new Notice(`Apple Timer: failed to save record — ${errMsg(e)}`)
@@ -867,7 +870,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	 * pending so the user can retry, a missing record clears it with a Notice */
 	private async submitWrapUp(text: string): Promise<void> {
 		const r = this.pendingWrapUp
-		if (r === null) return
+		if (r === null || this.wrapUpSubmitting) return
+		this.wrapUpSubmitting = true
 		try {
 			const ok = await this.store.writeWrapUpNote(r, text)
 			if (ok) {
@@ -880,6 +884,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			this.refreshUI()
 		} catch (e) {
 			new Notice(`Apple Timer: failed to save note — ${errMsg(e)}`)
+		} finally {
+			this.wrapUpSubmitting = false
 		}
 	}
 

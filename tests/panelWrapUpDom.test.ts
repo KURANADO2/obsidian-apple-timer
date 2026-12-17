@@ -92,4 +92,22 @@ describe('wrap-up note component (design 2026-12-17 §7.2)', () => {
 		open()
 		expect(focusMock).not.toHaveBeenCalled()
 	})
+	test('empty Save dismisses instead of submitting (no misleading notice)', () => {
+		open()
+		input().value = ''
+		const save = findAll(host, 'at-wrapup-btn').find((b: any) => b.text === 'Save')
+		save.listeners.click[0]()
+		expect(submitMock).not.toHaveBeenCalled()
+		expect(dismissMock).toHaveBeenCalledTimes(1)
+	})
+	test('submit keeps input text until the window closes (IO-failure retry-safe)', () => {
+		open()
+		input().value = '句子'
+		const save = findAll(host, 'at-wrapup-btn').find((b: any) => b.text === 'Save')
+		save.listeners.click[0]()
+		expect(submitMock).toHaveBeenCalledWith('句子')
+		expect(input().value).toBe('句子')
+		comp.onStructure(makePanelState({ wrapUpPending: false, phase: 'shortBreak' }))
+		expect(input().value).toBe('')
+	})
 })
