@@ -50,7 +50,7 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 		const key = m[1].toLowerCase()
 		const value = m[2].trim().toLowerCase()
 		if (key === 'view') {
-			if (value === 'heatmap' || value === 'orchard' || value === 'week' || value === 'calibration') {
+			if (value === 'heatmap' || value === 'orchard' || value === 'week' || value === 'calibration' || value === 'interruptions') {
 				view = value
 			} else {
 				if (value !== '') warnings.push(`Unknown view "${value}" — showing the heatmap`)
@@ -95,6 +95,11 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 	if (view === 'calibration') {
 		if (rangePresent) warnings.push('range ignored for calibration')
 		if (yearPresent) warnings.push('year ignored for calibration')
+	}
+	if (view === 'interruptions') {
+		// view-aware default: recent behavior window, tighter than the heatmap's 90
+		if (!rangePresent) rangeDays = 30
+		if (yearPresent) warnings.push('year ignored for interruptions')
 	}
 	return { view, rangeDays, year, warnings }
 }

@@ -143,6 +143,20 @@ describe('parseStatsBlockParams', () => {
 	test('duplicate keys: last wins', () => {
 		expect(parseStatsBlockParams('range: 10d\nrange: 20d').rangeDays).toBe(20)
 	})
+
+	test('interruptions view accepted without warnings', () => {
+		expect(parseStatsBlockParams('view: interruptions')).toEqual({ view: 'interruptions', rangeDays: 30, year: CURRENT_YEAR, warnings: [] })
+	})
+	test('interruptions explicit range overrides the 30 default', () => {
+		expect(parseStatsBlockParams('view: interruptions\nrange: 7d').rangeDays).toBe(7)
+	})
+	test('interruptions ignores year with a warning', () => {
+		const p = parseStatsBlockParams('view: interruptions\nyear: 2025')
+		expect(p.warnings).toContain('year ignored for interruptions')
+	})
+	test('heatmap default range stays 90', () => {
+		expect(parseStatsBlockParams('view: heatmap').rangeDays).toBe(90)
+	})
 })
 
 // ---- model fixtures: NOW is Friday 2026-12-11 15:00 local ----
