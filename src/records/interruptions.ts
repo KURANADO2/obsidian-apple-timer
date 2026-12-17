@@ -75,6 +75,10 @@ export function buildRecentReasons(records: readonly IndexedRecord[], limit = 5)
 		.map((g) => ({ label: groupLabel(g), count: g.count, lastUsedMs: g.lastUsedMs }))
 }
 
+/** notes in range before the headline verdict is shown; the ranking bars always
+ * render regardless (design 2026-12-17 §10, user refinement 2026-12-17) */
+export const INTERRUPTIONS_THRESHOLD = 20
+
 export interface RankingRow {
 	label: string
 	count: number
@@ -82,6 +86,10 @@ export interface RankingRow {
 
 export interface InterruptionsModel {
 	empty: boolean
+	/** totalNotes reached the verdict threshold; gates the headline only, not the ranking */
+	ready: boolean
+	/** notes still needed for the verdict; 0 once ready */
+	remaining: number
 	totalNotes: number
 	summaryText: string
 	headline: string
@@ -133,6 +141,8 @@ export function buildInterruptionsModel(
 	}
 
 	const empty = totalNotes === 0
+	const ready = totalNotes >= INTERRUPTIONS_THRESHOLD
+	const remaining = ready ? 0 : INTERRUPTIONS_THRESHOLD - totalNotes
 
 	let peakHour: number | null = null
 	if (!empty) {
@@ -159,11 +169,14 @@ export function buildInterruptionsModel(
 	let headline: string
 	if (empty) {
 		headline = 'No interruption notes in this range'
+	} else if (!ready) {
+		// ranking bars still render below; only the confident verdict is gated
+		headline = `Verdict unlocks at ${INTERRUPTIONS_THRESHOLD} notes — ${remaining} to go`
 	} else if (ranking.length > 0) {
 		headline = `${ranking[0].label} interrupts you most (${ranking[0].count}×) · peak hour ${hh}:00 (${peakCount}×)`
 	} else {
 		headline = `Peak hour ${hh}:00 (${peakCount}×) · no typed reasons yet — jot a few to unlock the ranking`
 	}
 
-	return { empty, totalNotes, summaryText, headline, ranking, other, hours, peakHour, split, warnings: [...params.warnings] }
+	return { empty, ready, remaining, totalNotes, summaryText, headline, ranking, other, hours, peakHour, split, warnings: [...params.warnings] }
 }

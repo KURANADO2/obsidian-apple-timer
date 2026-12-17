@@ -47,19 +47,31 @@ describe('buildInterruptionsModel', () => {
 
 	test('empty range', () => {
 		const m = buildInterruptionsModel(P(), [], NOW)
-		expect(m).toMatchObject({ empty: true, totalNotes: 0, peakHour: null, other: null })
+		expect(m).toMatchObject({ empty: true, ready: false, totalNotes: 0, remaining: 20, peakHour: null, other: null })
 		expect(m.headline).toBe('No interruption notes in this range')
 		expect(m.hours).toEqual(new Array(24).fill(0))
 		expect(m.ranking).toEqual([])
 		expect(m.split).toEqual({ internal: 0, external: 0, unclassified: 0 })
 	})
-	test('small sample still shows ranking + verdict (no threshold)', () => {
+	test('small sample shows ranking but no verdict (gate at 20)', () => {
 		const ns = [note('Slack', 'external', at(11, 9)), note('Slack', 'external', at(11, 10)), note('取快递', null, at(11, 11))]
 		const m = buildInterruptionsModel(P(), withNotes(ns), NOW)
 		expect(m.totalNotes).toBe(3)
+		expect(m.ready).toBe(false)
+		expect(m.remaining).toBe(17)
 		expect(m.ranking.map((r) => r.count)).toEqual([2, 1])
-		expect(m.headline).toContain('Slack interrupts you most (2×)')
-		expect(m.headline).not.toContain('needs')
+		expect(m.headline).toContain('to go')
+		expect(m.headline).not.toContain('interrupts you most')
+	})
+	test('verdict gate at 20; ranking shows even below it', () => {
+		const mk = (n: number) => Array.from({ length: n }, (_, i) => note(`r${i % 6}`, null, at(11, 9)))
+		const below = buildInterruptionsModel(P(), withNotes(mk(19)), NOW)
+		expect(below.ready).toBe(false)
+		expect(below.remaining).toBe(1)
+		expect(below.ranking.length).toBeGreaterThan(0)
+		const at20 = buildInterruptionsModel(P(), withNotes(mk(20)), NOW)
+		expect(at20.ready).toBe(true)
+		expect(at20.remaining).toBe(0)
 	})
 	test('ranking top5 + Other', () => {
 		const ns = [7, 6, 5, 4, 3, 2].flatMap((c, i) => Array.from({ length: c }, () => note(`r${i}`, null, at(11, 9 + i))))
@@ -83,8 +95,8 @@ describe('buildInterruptionsModel', () => {
 		const ns = [note('a', 'internal', at(11, 9)), note('b', 'internal', at(11, 9)), note('c', 'external', at(11, 9)), note('d', 'external', at(11, 9)), note('e', 'external', at(11, 9)), note('f', null, at(11, 9))]
 		expect(buildInterruptionsModel(P(), withNotes(ns), NOW).split).toEqual({ internal: 2, external: 3, unclassified: 1 })
 	})
-	test('no typed reasons → peak-hour headline, no残句 (any sample size)', () => {
-		const ns = Array.from({ length: 3 }, () => note('', 'external', at(11, 15)))
+	test('no typed reasons at 20 → peak-hour headline, no残句', () => {
+		const ns = Array.from({ length: 20 }, () => note('', 'external', at(11, 15)))
 		const m = buildInterruptionsModel(P(), withNotes(ns), NOW)
 		expect(m.ranking).toEqual([])
 		expect(m.other).toBeNull()
@@ -92,11 +104,18 @@ describe('buildInterruptionsModel', () => {
 		expect(m.headline).toContain('no typed reasons yet')
 		expect(m.headline).not.toContain('undefined')
 	})
-	test('typed reasons → headline names top reason and peak hour', () => {
-		const ns = Array.from({ length: 3 }, () => note('Slack', 'external', at(11, 15)))
+	test('no typed reasons below 20 → verdict-gate headline, ranking empty', () => {
+		const ns = Array.from({ length: 3 }, () => note('', 'external', at(11, 15)))
 		const m = buildInterruptionsModel(P(), withNotes(ns), NOW)
-		expect(m.headline).toContain('Slack interrupts you most (3×)')
-		expect(m.headline).toContain('peak hour 15:00 (3×)')
+		expect(m.ranking).toEqual([])
+		expect(m.headline).toContain('to go')
+		expect(m.headline).not.toContain('Peak hour')
+	})
+	test('typed reasons at 20 → headline names top reason and peak hour', () => {
+		const ns = Array.from({ length: 20 }, () => note('Slack', 'external', at(11, 15)))
+		const m = buildInterruptionsModel(P(), withNotes(ns), NOW)
+		expect(m.headline).toContain('Slack interrupts you most (20×)')
+		expect(m.headline).toContain('peak hour 15:00 (20×)')
 	})
 	test('peakHour tie → earliest', () => {
 		const ns = [note('a', null, at(11, 9)), note('b', null, at(11, 9)), note('c', null, at(11, 15)), note('d', null, at(11, 15))]
