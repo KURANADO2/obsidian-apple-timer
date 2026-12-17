@@ -1,3 +1,5 @@
+import { dayKey } from '../format/time'
+import type { StatsBlockParams } from './heatmap'
 import type { IndexedRecord } from './index'
 
 /**
@@ -71,4 +73,107 @@ export function buildRecentReasons(records: readonly IndexedRecord[], limit = 5)
 		.sort(byCountThenRecency)
 		.slice(0, limit)
 		.map((g) => ({ label: groupLabel(g), count: g.count, lastUsedMs: g.lastUsedMs }))
+}
+
+/** tracked notes in range before a ranking verdict is shown (mirrors CALIBRATION_THRESHOLD) */
+export const INTERRUPTIONS_THRESHOLD = 20
+
+export interface RankingRow {
+	label: string
+	count: number
+}
+
+export interface InterruptionsModel {
+	empty: boolean
+	ready: boolean
+	/** notes still needed for the ranking; 0 once ready */
+	remaining: number
+	totalNotes: number
+	summaryText: string
+	headline: string
+	/** top 5 reasons by count then recency; empty when no typed reasons */
+	ranking: RankingRow[]
+	/** aggregated count of reasons ranked 6th+; null when none */
+	other: { count: number } | null
+	/** 24 local-hour buckets of note atMs */
+	hours: number[]
+	/** busiest hour (tie → earliest); null when empty */
+	peakHour: number | null
+	split: { internal: number; external: number; unclassified: number }
+	warnings: string[]
+}
+
+/**
+ * Interruption stats model (design 2026-12-17 §4–5). Notes-only: reads
+ * interruptionNotes, never the interruptions count field (skipped notes have no
+ * reason/instant to attribute). A note belongs to the local day of its atMs
+ * (midnight-crossing sessions attribute to the actual day), windowed like the
+ * heatmap via Date-component arithmetic (DST-safe). No author/status/kind filter:
+ * notes structurally exist only on local focus rows, abandoned included.
+ */
+export function buildInterruptionsModel(
+	params: StatsBlockParams,
+	records: readonly IndexedRecord[],
+	nowMs: number
+): InterruptionsModel {
+	const now = new Date(nowMs)
+	const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (params.rangeDays - 1))
+	const startKey = dayKey(start.getTime())
+	const todayKey = dayKey(nowMs)
+
+	const hours = new Array<number>(24).fill(0)
+	const split = { internal: 0, external: 0, unclassified: 0 }
+	const groups = new Map<string, ReasonGroup>()
+	let totalNotes = 0
+	for (const r of records) {
+		for (const n of r.interruptionNotes ?? []) {
+			const k = dayKey(n.atMs)
+			if (k < startKey || k > todayKey) continue
+			totalNotes++
+			hours[new Date(n.atMs).getHours()]++
+			if (n.type === 'internal') split.internal++
+			else if (n.type === 'external') split.external++
+			else split.unclassified++
+			tally(groups, n.text, n.atMs)
+		}
+	}
+
+	const empty = totalNotes === 0
+	const ready = totalNotes >= INTERRUPTIONS_THRESHOLD
+	const remaining = ready ? 0 : INTERRUPTIONS_THRESHOLD - totalNotes
+
+	let peakHour: number | null = null
+	if (!empty) {
+		let best = -1
+		for (let h = 0; h < 24; h++) {
+			if (hours[h] > best) {
+				best = hours[h]
+				peakHour = h
+			}
+		}
+	}
+
+	const sorted = [...groups.values()].sort(byCountThenRecency)
+	const ranking: RankingRow[] = sorted.slice(0, 5).map((g) => ({ label: groupLabel(g), count: g.count }))
+	const restCount = sorted.slice(5).reduce((sum, g) => sum + g.count, 0)
+	const other = restCount > 0 ? { count: restCount } : null
+
+	const dayWord = params.rangeDays === 1 ? 'day' : 'days'
+	const noteWord = totalNotes === 1 ? 'note' : 'notes'
+	const summaryText = `Last ${params.rangeDays} ${dayWord} · ${totalNotes} ${noteWord}`
+
+	const hh = peakHour === null ? '' : String(peakHour).padStart(2, '0')
+	const peakCount = peakHour === null ? 0 : hours[peakHour]
+	let headline: string
+	if (empty) {
+		headline = 'No interruption notes in this range'
+	} else if (!ready) {
+		headline = `Ranking needs ${INTERRUPTIONS_THRESHOLD} notes in this range — ${remaining} to go`
+	} else if (ranking.length > 0) {
+		headline = `${ranking[0].label} interrupts you most (${ranking[0].count}×) · peak hour ${hh}:00 (${peakCount}×)`
+	} else {
+		headline = `Peak hour ${hh}:00 (${peakCount}×) · no typed reasons yet — jot a few to unlock the ranking`
+	}
+
+	return { empty, ready, remaining, totalNotes, summaryText, headline, ranking, other, hours, peakHour, split, warnings: [...params.warnings] }
 }
