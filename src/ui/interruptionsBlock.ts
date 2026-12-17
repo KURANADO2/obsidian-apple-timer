@@ -48,8 +48,7 @@ export function renderInterruptionsDom(el: HTMLElement, model: InterruptionsMode
 		text: `Internal ${model.split.internal} · External ${model.split.external} · Unclassified ${model.split.unclassified}`,
 	})
 
-	// ranking only once ready; descriptive hours/split above always render
-	if (!model.ready) return
+	// ranking always renders alongside the descriptive hours/split (no sample gate)
 	if (model.ranking.length === 0) {
 		root.createDiv({ cls: 'at-int-empty', text: 'No typed reasons yet — jot a few to unlock the ranking' })
 		return

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { normalizeReason, buildRecentReasons, buildInterruptionsModel, INTERRUPTIONS_THRESHOLD } from '../src/records/interruptions'
+import { normalizeReason, buildRecentReasons, buildInterruptionsModel } from '../src/records/interruptions'
 import type { IndexedRecord } from '../src/records/index'
 import type { InterruptionNote } from '../src/types'
 
@@ -45,21 +45,21 @@ const P = (rangeDays = 30) => ({ view: 'interruptions', rangeDays, year: 2026, w
 describe('buildInterruptionsModel', () => {
 	const withNotes = (ns: InterruptionNote[], over: Partial<IndexedRecord> = {}) => [irec({ interruptionNotes: ns, ...over })]
 
-	test('threshold constant is 20', () => {
-		expect(INTERRUPTIONS_THRESHOLD).toBe(20)
-	})
 	test('empty range', () => {
 		const m = buildInterruptionsModel(P(), [], NOW)
-		expect(m).toMatchObject({ empty: true, ready: false, totalNotes: 0, remaining: 20, peakHour: null, other: null })
+		expect(m).toMatchObject({ empty: true, totalNotes: 0, peakHour: null, other: null })
 		expect(m.headline).toBe('No interruption notes in this range')
 		expect(m.hours).toEqual(new Array(24).fill(0))
 		expect(m.ranking).toEqual([])
 		expect(m.split).toEqual({ internal: 0, external: 0, unclassified: 0 })
 	})
-	test('threshold 19 vs 20', () => {
-		const mk = (n: number) => Array.from({ length: n }, (_, i) => note(`r${i}`, null, at(11, 9)))
-		expect(buildInterruptionsModel(P(), withNotes(mk(19)), NOW)).toMatchObject({ ready: false, remaining: 1 })
-		expect(buildInterruptionsModel(P(), withNotes(mk(20)), NOW)).toMatchObject({ ready: true, remaining: 0 })
+	test('small sample still shows ranking + verdict (no threshold)', () => {
+		const ns = [note('Slack', 'external', at(11, 9)), note('Slack', 'external', at(11, 10)), note('取快递', null, at(11, 11))]
+		const m = buildInterruptionsModel(P(), withNotes(ns), NOW)
+		expect(m.totalNotes).toBe(3)
+		expect(m.ranking.map((r) => r.count)).toEqual([2, 1])
+		expect(m.headline).toContain('Slack interrupts you most (2×)')
+		expect(m.headline).not.toContain('needs')
 	})
 	test('ranking top5 + Other', () => {
 		const ns = [7, 6, 5, 4, 3, 2].flatMap((c, i) => Array.from({ length: c }, () => note(`r${i}`, null, at(11, 9 + i))))
@@ -83,21 +83,20 @@ describe('buildInterruptionsModel', () => {
 		const ns = [note('a', 'internal', at(11, 9)), note('b', 'internal', at(11, 9)), note('c', 'external', at(11, 9)), note('d', 'external', at(11, 9)), note('e', 'external', at(11, 9)), note('f', null, at(11, 9))]
 		expect(buildInterruptionsModel(P(), withNotes(ns), NOW).split).toEqual({ internal: 2, external: 3, unclassified: 1 })
 	})
-	test('ready but no typed reasons → peak-hour headline, no残句', () => {
-		const ns = Array.from({ length: 20 }, () => note('', 'external', at(11, 15)))
+	test('no typed reasons → peak-hour headline, no残句 (any sample size)', () => {
+		const ns = Array.from({ length: 3 }, () => note('', 'external', at(11, 15)))
 		const m = buildInterruptionsModel(P(), withNotes(ns), NOW)
-		expect(m.ready).toBe(true)
 		expect(m.ranking).toEqual([])
 		expect(m.other).toBeNull()
 		expect(m.headline).toContain('Peak hour 15:00')
 		expect(m.headline).toContain('no typed reasons yet')
 		expect(m.headline).not.toContain('undefined')
 	})
-	test('ready with typed reasons → headline names top reason and peak hour', () => {
-		const ns = Array.from({ length: 20 }, () => note('Slack', 'external', at(11, 15)))
+	test('typed reasons → headline names top reason and peak hour', () => {
+		const ns = Array.from({ length: 3 }, () => note('Slack', 'external', at(11, 15)))
 		const m = buildInterruptionsModel(P(), withNotes(ns), NOW)
-		expect(m.headline).toContain('Slack interrupts you most (20×)')
-		expect(m.headline).toContain('peak hour 15:00 (20×)')
+		expect(m.headline).toContain('Slack interrupts you most (3×)')
+		expect(m.headline).toContain('peak hour 15:00 (3×)')
 	})
 	test('peakHour tie → earliest', () => {
 		const ns = [note('a', null, at(11, 9)), note('b', null, at(11, 9)), note('c', null, at(11, 15)), note('d', null, at(11, 15))]

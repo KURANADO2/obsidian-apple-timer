@@ -160,3 +160,7 @@ GUI/CDP 活体（/tmp/at-gui/cdp.mjs）：
 3. ReasonChip 类型放 types.ts 还是 interruptions.ts、armed 沿检测放 onStructure 还是 interaction 回调，以实现顺手为准
 4. 英文文案微调（峰值小时并列措辞、Other 行、empty 引导句）以现有视图语感为准
 5. NoteComponent 异步拉取的竞态守卫具体形态（token/布尔沿）以实现顺手为准，底线是「resolve 时已 disarm 或节点已脱离 DOM 则不渲染」
+
+## 10. 后续调整（2026-12-17 用户反馈：去掉 20 条门槛）
+
+用户用后反馈「希望总是能显示下方的统计结果」，拍板去掉 §4.9 的 20 条样本门槛：排行与结论 headline 只要有文字原因就显示，不再因样本不足而隐藏（原「Ranking needs 20 — X to go」分支删除）。模型移除 `ready`/`remaining`/`INTERRUPTIONS_THRESHOLD`；视图 DOM 去掉 ready 门禁。保留：0 条空态引导、有速记但无文字原因时的「峰值小时＋邀请写几条」。取舍知情：小样本（如 2–3 条）也会出榜首结论，用户接受将其视为提示而非定论；三语 README 第 6 条同步改为「无最低门槛、小样本当提示」。校准视图（calibration）自己的 20 时段门槛不受影响

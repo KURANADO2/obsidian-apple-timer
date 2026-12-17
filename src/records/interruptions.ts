@@ -75,9 +75,6 @@ export function buildRecentReasons(records: readonly IndexedRecord[], limit = 5)
 		.map((g) => ({ label: groupLabel(g), count: g.count, lastUsedMs: g.lastUsedMs }))
 }
 
-/** tracked notes in range before a ranking verdict is shown (mirrors CALIBRATION_THRESHOLD) */
-export const INTERRUPTIONS_THRESHOLD = 20
-
 export interface RankingRow {
 	label: string
 	count: number
@@ -85,9 +82,6 @@ export interface RankingRow {
 
 export interface InterruptionsModel {
 	empty: boolean
-	ready: boolean
-	/** notes still needed for the ranking; 0 once ready */
-	remaining: number
 	totalNotes: number
 	summaryText: string
 	headline: string
@@ -139,8 +133,6 @@ export function buildInterruptionsModel(
 	}
 
 	const empty = totalNotes === 0
-	const ready = totalNotes >= INTERRUPTIONS_THRESHOLD
-	const remaining = ready ? 0 : INTERRUPTIONS_THRESHOLD - totalNotes
 
 	let peakHour: number | null = null
 	if (!empty) {
@@ -167,13 +159,11 @@ export function buildInterruptionsModel(
 	let headline: string
 	if (empty) {
 		headline = 'No interruption notes in this range'
-	} else if (!ready) {
-		headline = `Ranking needs ${INTERRUPTIONS_THRESHOLD} notes in this range — ${remaining} to go`
 	} else if (ranking.length > 0) {
 		headline = `${ranking[0].label} interrupts you most (${ranking[0].count}×) · peak hour ${hh}:00 (${peakCount}×)`
 	} else {
 		headline = `Peak hour ${hh}:00 (${peakCount}×) · no typed reasons yet — jot a few to unlock the ranking`
 	}
 
-	return { empty, ready, remaining, totalNotes, summaryText, headline, ranking, other, hours, peakHour, split, warnings: [...params.warnings] }
+	return { empty, totalNotes, summaryText, headline, ranking, other, hours, peakHour, split, warnings: [...params.warnings] }
 }

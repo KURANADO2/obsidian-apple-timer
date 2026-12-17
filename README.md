@@ -211,7 +211,7 @@ range: 30d
 3. **Reason ranking** — reasons group case-insensitively (`Slack` / `slack` merge), top 5 by count with the rest folded into `Other`; each row shows the most-used spelling and a proportional bar
 4. **Hour distribution** — 24 bars by the local hour of each note; the busiest hour is called out in the headline
 5. **Internal / external / unclassified split** — a three-segment bar plus counts; notes you never classified show as unclassified
-6. The ranking and the headline verdict need **20 notes** in the window (the same sample floor as calibration); below that the block says how many are still needed and draws only the descriptive hour/split charts. With 20+ notes but no typed reasons yet, it shows the peak hour and invites you to jot a few
+6. The ranking and headline show whenever you have typed reasons — there is no minimum sample. With only a few notes, treat the top reason as a hint rather than a verdict. With notes but no typed reasons yet, it shows the peak hour and invites you to jot a few
 7. Reasons never leave your vault — the breakdown reads the local log only; presence sharing still carries counts alone
 
 ## Attention badges
