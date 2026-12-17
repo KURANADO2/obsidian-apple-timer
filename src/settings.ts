@@ -50,6 +50,8 @@ export interface Settings {
 	// Task linking
 	writeTaskChildLine: boolean
 	autoBlockId: boolean
+	/** offer an optional one-line progress note when a focus session completes (design 2026-12-17) */
+	askWrapUpNote: boolean
 	// Sound
 	enableSound: boolean
 	sound: string
@@ -102,6 +104,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	rotation: 'monthly',
 	writeTaskChildLine: true,
 	autoBlockId: true,
+	askWrapUpNote: true,
 	enableSound: true,
 	sound: 'chime',
 	volume: 70,
@@ -321,6 +324,16 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						this.s.rotation = value as Rotation
 						await this.save()
 					})
+			)
+
+		new Setting(containerEl)
+			.setName('Ask what moved forward')
+			.setDesc('After a focus session completes, offer an optional one-line progress note in the panel')
+			.addToggle((toggle) =>
+				toggle.setValue(this.s.askWrapUpNote).onChange(async (value) => {
+					this.s.askWrapUpNote = value
+					await this.save()
+				})
 			)
 
 		// ---- Group 4: Task linking ----

@@ -7,7 +7,7 @@ test('defaults match spec section 9', () => {
 		focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, longBreakInterval: 4,
 		autoStartBreak: false, autoStartFocus: false,
 		enableLogging: true, recordFolder: 'Apple', rotation: 'monthly',
-		writeTaskChildLine: true, autoBlockId: true,
+		writeTaskChildLine: true, autoBlockId: true, askWrapUpNote: true,
 		enableSound: true, sound: 'chime', volume: 70, soundRepeat: 1, soundGapSec: 0.5, notifyBreakEnd: true, systemNotification: false,
 		showStatusBar: true, author: '',
 		secondsMode: false,
@@ -47,7 +47,7 @@ describe('resetToDefaults', () => {
 		...DEFAULT_SETTINGS,
 		focusMinutes: 50, shortBreakMinutes: 10, longBreakMinutes: 30, longBreakInterval: 6,
 		secondsMode: true, autoStartBreak: true, enableSound: false, volume: 20,
-		recordFolder: 'MyLogs', rotation: 'daily', showStatusBar: false,
+		recordFolder: 'MyLogs', rotation: 'daily', showStatusBar: false, askWrapUpNote: false,
 		enablePresence: true, pollIntervalSec: 10,
 		author: 'Jing', presenceName: '阿晶', relayUrl: 'https://relay.example.ts.net', roomToken: 'tok',
 		knownContacts: { p1: 'Peer' }, shareTitleWith: { p1: true },
@@ -59,7 +59,7 @@ describe('resetToDefaults', () => {
 		expect(result).toMatchObject({
 			focusMinutes: 25, shortBreakMinutes: 5, longBreakMinutes: 15, longBreakInterval: 4,
 			secondsMode: false, autoStartBreak: false, enableSound: true, volume: 70,
-			recordFolder: 'Apple', rotation: 'monthly', showStatusBar: true,
+			recordFolder: 'Apple', rotation: 'monthly', showStatusBar: true, askWrapUpNote: true,
 			enablePresence: false, pollIntervalSec: 3,
 		})
 	})
