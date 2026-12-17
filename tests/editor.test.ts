@@ -76,7 +76,7 @@ describe('anchorFromTask', () => {
 	})
 
 	test('picker list text strips the estimate field', () => {
-		const item = { lineNo: 0, parsed: parseTaskLine('- [ ] Write docs (est:: 3) (due:: Fri)')! }
+		const item = { path: 'X.md', lineNo: 0, parsed: parseTaskLine('- [ ] Write docs (est:: 3) (due:: Fri)')! }
 		// getItemText does not use this — call it on the prototype, no Modal construction
 		expect(TaskSuggestModal.prototype.getItemText.call(null as never, item))
 			.toBe('Write docs (due:: Fri)')

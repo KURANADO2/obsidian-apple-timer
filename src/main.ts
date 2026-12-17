@@ -1,6 +1,7 @@
 import { App, Editor, Modal, Notice, Platform, Plugin, requestUrl } from 'obsidian'
 import { anchorFromActiveFile, anchorFromTask, getTaskContextAtCursor } from './anchor/editor'
 import { ensureBlockId, newBlockId, parseTaskEstimate, setTaskEstimate } from './anchor/taskLine'
+import { broadcastName, shouldBroadcast } from './broadcast'
 import { dayKey } from './format/time'
 import { PresenceClient, type HttpResult, type PresenceHttp } from './presence/client'
 import { mergeByPerson, upsertSlots, visibleDiscovered, type PresencePanelState, type SlotEntry } from './presence/peerStore'
@@ -29,6 +30,7 @@ import { obsidianVaultIO, RecordStore } from './records/store'
 import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from './settings'
 import { notifySystem, SoundPlayer } from './sound/sound'
 import { TimerEngine } from './timer/engine'
+import { clampDurationMs } from './timer/duration'
 import { ExpiredSessionModal } from './ui/restartModal'
 import { ConfirmModal } from './ui/confirmModal'
 import { EstimateModal } from './ui/estimateModal'
@@ -36,9 +38,10 @@ import { StatusBarDisplay } from './ui/statusBar'
 import { StatsBlockRegistry } from './ui/statsBlock'
 import { BadgeRegistry } from './ui/badgeRegistry'
 import { badgeEditorExtension } from './ui/badgeEditor'
-import { pickTaskAnchorViaModal } from './ui/taskPicker'
+import { pickTaskAnchorVaultWide } from './ui/taskPicker'
 import { activateTimerView, TimerView, VIEW_TYPE } from './ui/timerView'
 import { msToNextSecondBoundary, shouldOfferWrapUp } from './ui/viewHelpers'
+import { parseStartParams } from './uri'
 import type {
 	RestartResolution,
 	SessionRecord,
@@ -284,6 +287,14 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.engine.on(() => {
 			this.presence?.notifyEngineEvent()
 		})
+		// public broadcast (start-anywhere spec §5.2): a pure subscriber like
+		// presence — synchronous side channel, never blocks the async record
+		// funnel; tick is excluded so subscribers don't run every second
+		this.engine.on((event) => {
+			if (shouldBroadcast(event.type)) {
+				this.app.workspace.trigger(broadcastName(event.type), event)
+			}
+		})
 
 		this.snapshots = new SnapshotPersistence(
 			() => persistableSnapshot(this.engine.getSnapshot()),
@@ -305,7 +316,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				sound: this.sound,
 				getSettings: () => this.settings,
 				getTodayStats: () => this.getTodayStats(),
-				pickTaskAnchor: () => pickTaskAnchorViaModal(this.app, this.settings),
+				pickTaskAnchor: () => pickTaskAnchorVaultWide(this.app, this.settings),
 				getActiveFileAnchor: () => anchorFromActiveFile(this.app),
 				getPresence: () => this.getPresencePanelState(),
 				getWrapUpPending: () => this.pendingWrapUp !== null,
@@ -467,6 +478,10 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				this.engine.skipBreak()
 			},
 		})
+
+		// system-wide start entry (start-anywhere spec §5.1): shortcuts, Alfred,
+		// calendar automations — start-only, never interrupts a running phase
+		this.registerObsidianProtocolHandler('apple-timer', (params) => this.handleUriStart(params))
 
 		// GUI-dependent startup steps wait for the workspace to be ready
 		this.app.workspace.onLayoutReady(() => {
@@ -794,6 +809,28 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	}
 
 	// ---- engine event wiring ----
+
+	/**
+	 * obsidian://apple-timer?minutes=45&title=… — start-only URI entry.
+	 * Non-idle (focus running/paused, break waiting/running) is uniformly
+	 * rejected: a shortcut must never disturb the current phase. Without
+	 * minutes the engine consumes whatever pending duration the panel set
+	 * (one-shot override survives restarts) — URI start == pressing start.
+	 * sound.unlock() is best-effort: a URI launch carries no user gesture,
+	 * so the completion chime may stay muted (documented degradation).
+	 */
+	private handleUriStart(params: Record<string, string>): void {
+		if (this.engine.getSnapshot().phase !== 'idle') {
+			new Notice('Apple Timer: already in a session')
+			return
+		}
+		const { minutes, title } = parseStartParams(params)
+		this.sound.unlock()
+		if (minutes !== null) {
+			this.engine.editPendingDuration(clampDurationMs(minutes * 60_000, 'focus', this.settings.secondsMode))
+		}
+		this.engine.startFocus({ title, anchor: anchorFromActiveFile(this.app) })
+	}
 
 	private async handleEngineEvent(event: TimerEvent): Promise<void> {
 		const s = this.settings

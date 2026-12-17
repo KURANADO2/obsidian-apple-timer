@@ -1071,3 +1071,9 @@ body.theme-dark .at-twig {
 @media (prefers-reduced-motion: reduce) {
 	.at-week-pop { animation: none; }
 }
+
+/* vault-wide task picker: file path subtitle under the task text */
+.at-picker-path {
+	font-size: 0.8em;
+	opacity: 0.6;
+}

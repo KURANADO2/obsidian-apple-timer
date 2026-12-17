@@ -1,52 +1,42 @@
-import { App, FuzzyMatch, FuzzySuggestModal, MarkdownView, Notice } from 'obsidian'
-import { anchorFromTask } from '../anchor/editor'
-import { collectTaskLines, ensureBlockId, newBlockId, ParsedTaskLine, stripTaskEstimate } from '../anchor/taskLine'
+import { App, Editor, FuzzyMatch, FuzzySuggestModal, MarkdownView, Notice } from 'obsidian'
+import { anchorFromTask, appendBlockIdViaVault } from '../anchor/editor'
+import { ensureBlockId, newBlockId, stripTaskEstimate } from '../anchor/taskLine'
+import { buildVaultTaskItems, VaultTaskItem } from '../anchor/vaultTasks'
 import type { Settings } from '../settings'
 import type { Anchor } from '../types'
 
-export interface TaskItem {
-	lineNo: number
-	parsed: ParsedTaskLine
-}
-
 /**
- * The markdown view to pick tasks from: the active one when the editor has
- * focus, otherwise the most recent leaf that shows markdown (clicking panel
- * buttons moves focus away from the editor — the note the user was working
- * in is still the right picker source).
+ * Fuzzy picker over every open (unchecked standard checkbox) task in the
+ * vault (start-anywhere spec §5.3). Lines inside code fences are skipped by
+ * the shared collector; custom checkbox states are out of scope.
  */
-export function resolveMarkdownView(app: App): MarkdownView | null {
-	const direct = app.workspace.getActiveViewOfType(MarkdownView)
-	if (direct) return direct
-	const recent = app.workspace.getMostRecentLeaf()
-	return recent?.view instanceof MarkdownView ? recent.view : null
-}
-
-/**
- * Fuzzy picker over the checkbox lines of the active markdown file.
- * Lines inside code fences are skipped (Review Focus 2).
- */
-export class TaskSuggestModal extends FuzzySuggestModal<TaskItem> {
+export class TaskSuggestModal extends FuzzySuggestModal<VaultTaskItem> {
 	private chosen = false
 
 	constructor(
 		app: App,
-		private items: TaskItem[],
-		private onResult: (item: TaskItem | null) => void
+		private items: VaultTaskItem[],
+		private onResult: (item: VaultTaskItem | null) => void
 	) {
 		super(app)
 		this.setPlaceholder('Pick a task to anchor this session')
 	}
 
-	getItems(): TaskItem[] {
+	getItems(): VaultTaskItem[] {
 		return this.items
 	}
 
-	getItemText(item: TaskItem): string {
+	getItemText(item: VaultTaskItem): string {
 		return stripTaskEstimate(item.parsed.text)
 	}
 
-	onChooseItem(item: TaskItem): void {
+	/** task text on the main line, vault path as a muted second line */
+	renderSuggestion(match: FuzzyMatch<VaultTaskItem>, el: HTMLElement): void {
+		el.createDiv({ text: this.getItemText(match.item) })
+		el.createDiv({ cls: 'at-picker-path', text: match.item.path })
+	}
+
+	onChooseItem(item: VaultTaskItem): void {
 		this.chosen = true
 		this.onResult(item)
 	}
@@ -59,9 +49,9 @@ export class TaskSuggestModal extends FuzzySuggestModal<TaskItem> {
 	 * the base implementation would) keeps the picker working across builds;
 	 * the Promise resolves once and `chosen` blocks onClose's null fallback.
 	 */
-	selectSuggestion(value: FuzzyMatch<TaskItem>, evt: MouseEvent | KeyboardEvent): void {
+	selectSuggestion(value: FuzzyMatch<VaultTaskItem>, evt: MouseEvent | KeyboardEvent): void {
 		this.chosen = true
-		const item = (value as { item?: TaskItem }).item ?? (value as unknown as TaskItem)
+		const item = (value as { item?: VaultTaskItem }).item ?? (value as unknown as VaultTaskItem)
 		this.onResult(item)
 		this.close()
 	}
@@ -71,7 +61,7 @@ export class TaskSuggestModal extends FuzzySuggestModal<TaskItem> {
 	 * onChooseSuggestion without reaching onChooseItem. Kept for builds where
 	 * this is the live hook.
 	 */
-	onChooseSuggestion(item: FuzzyMatch<TaskItem>, evt: MouseEvent | KeyboardEvent): void {
+	onChooseSuggestion(item: FuzzyMatch<VaultTaskItem>, evt: MouseEvent | KeyboardEvent): void {
 		this.chosen = true
 		this.onResult(item.item)
 	}
@@ -81,27 +71,42 @@ export class TaskSuggestModal extends FuzzySuggestModal<TaskItem> {
 	}
 }
 
+/** path → live editor for notes open in a SOURCE-mode markdown view (first
+ *  leaf wins). Reading-mode views are excluded: their hidden edit buffer goes
+ *  stale while external changes land on disk, and editor.setLine writes would
+ *  be discarded on the next mode switch — a dangling blockId anchor. */
+function openEditors(app: App): Map<string, Editor> {
+	const editors = new Map<string, Editor>()
+	app.workspace.iterateAllLeaves((leaf) => {
+		const view = leaf.view
+		if (view instanceof MarkdownView && view.getMode() === 'source' && view.file && !editors.has(view.file.path)) {
+			editors.set(view.file.path, view.editor)
+		}
+	})
+	return editors
+}
+
 /**
- * Open the task picker against the active markdown view and resolve the chosen
- * task as an Anchor (appending a block reference when configured). Resolves
- * null when there is no markdown view, no task lines, or the user cancels.
+ * Vault-wide task picker: scan notes with unchecked standard checkboxes
+ * (metadata cache prefilter, same rule as the shared parser), read open
+ * notes from their LIVE editor buffer and the rest via cachedRead, then
+ * fuzzy-search. On pick, append a block reference through the editor when
+ * the note is open (never vault.modify a dirty buffer) or via the vault
+ * otherwise; a failed append degrades to an anchor without blockId.
+ * Resolves null when the vault has no open tasks or the user cancels.
  */
-export async function pickTaskAnchorViaModal(app: App, settings: Settings): Promise<Anchor | null> {
-	// the panel itself steals focus when its buttons are clicked, so the
-	// *active* view is usually the timer panel — fall back to the most recent
-	// leaf holding a markdown view (the note the user was actually working in)
-	const view = resolveMarkdownView(app)
-	const file = view?.file
-	if (!view || !file) {
-		new Notice('Open a note first')
-		return null
-	}
-	const editor = view.editor
-	const lines = editor.getValue().split('\n')
-	// single-pass collection, skips fenced code (Review Focus 2, review I4)
-	const items: TaskItem[] = collectTaskLines(lines)
+export async function pickTaskAnchorVaultWide(app: App, settings: Settings): Promise<Anchor | null> {
+	const editors = openEditors(app)
+	const candidates = app.vault.getMarkdownFiles().filter((f) =>
+		app.metadataCache.getFileCache(f)?.listItems?.some((li) => li.task === ' ')
+	)
+	const files = await Promise.all(candidates.map(async (f) => ({
+		path: f.path,
+		content: editors.get(f.path)?.getValue() ?? (await app.vault.cachedRead(f)),
+	})))
+	const items = buildVaultTaskItems(files)
 	if (items.length === 0) {
-		new Notice('Apple Timer: no checkbox tasks in this note')
+		new Notice('Apple Timer: no open tasks in the vault')
 		return null
 	}
 
@@ -111,13 +116,34 @@ export async function pickTaskAnchorViaModal(app: App, settings: Settings): Prom
 				resolve(null)
 				return
 			}
-			let blockId = item.parsed.blockId
-			if (blockId === null && settings.autoBlockId) {
-				const ensured = ensureBlockId(editor.getLine(item.lineNo), () => newBlockId())
-				blockId = ensured.blockId
-				if (ensured.changed) editor.setLine(item.lineNo, ensured.line)
-			}
-			resolve(anchorFromTask(file.path, item.parsed, blockId))
+			void (async () => {
+				let blockId = item.parsed.blockId
+				try {
+					if (blockId === null && settings.autoBlockId) {
+						// rebuild the map at PICK time: notes opened since the scan
+						// get the live-editor path (no vault.modify over a fresh dirty
+						// buffer), notes closed since the scan fall back to the vault
+						const editor = openEditors(app).get(item.path)
+						if (editor) {
+							// live-buffer path: re-read the line at pick time; a stale
+							// lineNo (buffer edited since the scan) yields blockId ''
+							// → degrade to no blockId rather than corrupt the line
+							const ensured = ensureBlockId(editor.getLine(item.lineNo), () => newBlockId())
+							blockId = ensured.blockId || null
+							if (ensured.changed) editor.setLine(item.lineNo, ensured.line)
+						} else {
+							const id = newBlockId()
+							const ok = await appendBlockIdViaVault(app.vault, item.path, item.lineNo, id)
+							blockId = ok ? id : null
+						}
+					}
+				} catch {
+					// IO failure or a detached editor: spec §5.3 promises degradation,
+					// never a hung picker — the anchor simply carries no blockId
+					blockId = null
+				}
+				resolve(anchorFromTask(item.path, item.parsed, blockId))
+			})()
 		}).open()
 	})
 }

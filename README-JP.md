@@ -40,7 +40,7 @@ Obsidian 1.7.2 以降が必要です。[BRAT](https://github.com/TfTHacker/obsid
 
 - **ゼロ入力で開始**：🍎 リボンアイコンをクリック（または *Apple Timer: Start or pause* を実行）——現在のノートをアンカーとしてパネルが開きます
 - **タスクアンカーで開始**：カーソルを `- [ ]` 行に置く → 右クリック → **🍎 Start a focus session for this task**（コードフェンス内の偽タスク行は無視されます）
-- **パネル**：タイトル入力（集中中でも編集可能）、Start/Pause/Resume、Abandon、Interrupted +1、Skip break、クリックでジャンプできるアンカー表示、開いているノートからタスクを選ぶ *Pick task*（集中セッション実行中はロック——1 セッション 1 タスク）
+- **パネル**：タイトル入力（集中中でも編集可能）、Start/Pause/Resume、Abandon、Interrupted +1、Skip break、クリックでジャンプできるアンカー表示、Vault 全体の未チェックタスクをあいまい検索する *Pick task*（集中セッション実行中はロック——1 セッション 1 タスク）
 
 | コマンド | 説明 |
 |---|---|
@@ -134,6 +134,48 @@ dv.table(["Anchor", "🍎", "Minutes"],
 ```
 
 > 🍎 キーは、コミュニティのスニペットの一部が使っている 🍅 規約の置き換えです——以前そのようなスニペットをコピーしていた場合は、コード内の絵文字を一度変更してください。
+
+## 自動化
+
+### どこからでも集中セッションを開始
+
+iOS ショートカット、Alfred、Stream Deck、カレンダー自動化など、URL を開けるものなら何でも——`obsidian://apple-timer?minutes=45&title=Write%20report` を開くだけで集中を開始できます。両パラメータとも省略可能です：
+
+- `minutes`——正の整数。フォーカススライダーの範囲にクランプされます。省略すると、パネルに現在表示されている時間（以前のワンショット編集を含む）が使われます
+- `title`——セッションのタイトル。改行と制御文字はスペースに平坦化されます
+
+集中や休憩が進行中（実行中・一時停止中・開始待ちの休憩）の場合、URI は通知とともに無視されます——現在のフェーズを決して中断しません。URI 起動にはクリックジェスチャーがないため、完了チャイムが無音のままになることがあります（ブラウザの音声アンロック制限）。これは想定された動作であり、バグではありません。すべてローカルで動作し、ネットワークリクエストはありません
+
+### セッションイベントを購読する
+
+すべての状態変化は `apple-timer:<イベント>` として workspace にブロードキャストされます。ペイロードは `{ type, snapshot, record? }`——`record` はログに書き込まれるのと同一のオブジェクトで、`focus-completed`・`focus-abandoned`・`break-completed` のみに付きます：
+
+```
+apple-timer:focus-started      apple-timer:focus-completed    apple-timer:focus-abandoned
+apple-timer:break-started      apple-timer:break-completed    apple-timer:break-skipped
+apple-timer:paused             apple-timer:resumed            apple-timer:interruption
+apple-timer:interruption-noted apple-timer:duration-edited
+```
+
+毎秒の `tick` ハートビートはブロードキャストされません。これらのイベント名は安定した契約であり、改名されません
+
+Dataviewjs：
+
+```javascript
+app.workspace.on('apple-timer:focus-completed', (e) => {
+  console.log(e.record.title, e.record.durationMinutes)
+})
+```
+
+Templater：
+
+```javascript
+<%* app.workspace.on('apple-timer:focus-started', () => { /* 例：おやすみモードフラグを切り替える */ }) %>
+```
+
+### Vault 全体タスクピッカー
+
+パネルの Pick task は、Vault 内のすべての未チェック `- [ ]` タスクをあいまい検索するようになりました。各項目の下にファイルパスが表示されます。開いていないノートのタスクを選ぶと、ブロック参照が直接ファイルに追記されます。エディタで開いているノートはライブエディタ経由で読み書きされるため、未保存の変更が上書きされることはありません
 
 ## 統計コードブロック
 
