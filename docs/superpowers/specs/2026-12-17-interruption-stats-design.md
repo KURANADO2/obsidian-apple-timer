@@ -72,13 +72,14 @@ minors：
 7. 小时分布：24 桶按 atMs 的本地小时（getHours）；窗口内全部速记参与——含无文字只有分类的、含历史遗留裸 at 子行（有时刻就有桶）
 8. 内外分类三段：internal / external / unclassified（type null＝未分类，含回车未分类提交与历史裸 at）；显示三段计数＋分段条，三段之和＝totalNotes
 9. 阈值门禁：窗口内速记总数 ≥20 → ready，显示排行＋结论 headline（榜首原因＋峰值小时，峰值并列取最早小时）；<20 → 排行与 headline 不显示，换「Ranking needs 20 notes in this range — X to go」（calibration 文案先例）；小时分布与分类 ≥1 条就画；0 条 → empty 文案＋采集引导（「Click Interrupted +1 during a focus and jot what pulled you away」）
+   - ready 但排行为空（AI 拍板，评审问题 2）：阈值数的是全部速记（含只点分类不写字的），排行只收非空文字——「每次只点 External 从不打字」攒满 20 条完全现实。此时 headline 只说峰值小时＋一句引导（「Peak hour 15:00 (6×) · no typed reasons yet — jot a few to unlock the ranking」），排行区不渲染空表格、改一行同义引导；分类与小时分布照画。绝不产出「undefined interrupts you most」残句
 10. range 参数：沿用 `range: Nd/Nw` 解析与 730 天上限；interruptions 视图未写 range 时默认 30 天（比热力图 90 天更聚焦近期行为，AI 建议口径）；`year:` 忽略并警告（week/calibration 先例）
 
 ## 5. 纯模型与视图
 
 模型（src/records/interruptions.ts，零 obsidian import，vitest TDD）：
 1. `normalizeReason(text: string): string`
-2. `buildInterruptionsModel(params: StatsBlockParams, records: readonly IndexedRecord[], nowMs: number): InterruptionsModel`——字段：empty、ready、remaining、totalNotes、summaryText（「Last 30 days · 23 notes」）、headline（ready 时的结论句 / 不足时的提示句）、ranking（{label, count}[]，≤5 行）、other（{count} | null）、hours（number[24]）、peakHour（number | null）、split（{internal, external, unclassified}）、warnings
+2. `buildInterruptionsModel(params: StatsBlockParams, records: readonly IndexedRecord[], nowMs: number): InterruptionsModel`——字段：empty、ready、remaining、totalNotes、summaryText（「Last 30 days · 23 notes」）、headline（ready 有文字原因→榜首＋峰值小时；ready 但排行为空→峰值小时＋引导；不足→提示句）、ranking（{label, count}[]，≤5 行；ready 但无文字原因时为空，DOM 渲染引导行而非空表）、other（{count} | null）、hours（number[24]）、peakHour（number | null）、split（{internal, external, unclassified}）、warnings
 3. `buildRecentReasons(records: readonly IndexedRecord[], limit = 5): ReasonChip[]`——全历史（不受 range 影响）、归一化去重、按次数降序并列按最近使用降序；ReasonChip = {label（组内最常用原文写法）, count, lastUsedMs}；空文字排除
 
 参数（src/records/heatmap.ts 的 parseStatsBlockParams）：
@@ -119,10 +120,10 @@ Internal 9 ██████░░░░░░░░░░ External 14 · Uncla
 
 ## 7. minor 1 兜底与 minor 2 已知限制
 
-minor 1（双层兜底，各覆盖一条路径）：
-1. 引擎层：noteInterruption 开头加守卫——`sanitizeTitle(text.trim()) === '' && type === null` → 消耗 pendingNoteAtMs、不入清单、不发事件（与「空输入＝跳过」语义一致；计数已在 registerInterruption 落账）。sanitizeTitle 从 records/format 引入 engine（format 不反向依赖 engine，无环）
-2. 写入层：formatInterruptionChildLines 同条件过滤——覆盖旧版本快照 restore 的 expired-focus 补记路径（旧快照可能携带退化速记）
-3. 可达路径存档：输入「:::」这类被 sanitizeTitle 清空的文字再回车（UI 的空输入跳过守卫拦不住它）；一期 spec §4.5 本就规定「文字与分类都空的跳过不产生子行」，本条是补执行契约，不是改契约
+minor 1（双层防御，各覆盖一条路径）：
+1. 引擎层：noteInterruption 开头加守卫——`text.trim() === '' && type === null` → 消耗 pendingNoteAtMs、不入清单、不发事件（与「空输入＝跳过」语义一致；计数已在 registerInterruption 落账）。引擎不引入 sanitizeTitle：已核实 sanitizeTitle 只做 `::`→`: `、半角括号→全角与 trim，绝不把非空白文字清成空串，故空判定只需 trim，引擎与 format 保持解耦
+2. 写入层：formatInterruptionChildLines 过滤 `sanitizeTitle(n.text) === '' && n.type === null` 的条目——覆盖旧版本快照 restore 的 expired-focus 补记路径（旧快照可能携带退化速记）
+3. 可达性更正（评审子代理实测＋本人复核 sanitizeTitle/noteKeyAction 源码）：当前 UI 到不了退化态——noteKeyAction 回车判定 `text.trim() !== ''` 才 submit（纯空白走 skip），两个分类按钮传的 type 非 null；「:::」经 sanitizeTitle 变「: :」而非空串，会正常落一条 distraction 子行。故 minor 1 不是修一个 UI 可达 bug，而是在引擎与写入边界补执行一期 spec §4.5「文字与分类都空的跳过不产生子行」的防御层，覆盖直接 API 调用、未来新调用点与旧快照；此前对话中「::: 可达」的说法有误，以本条为准
 4. 契约影响：合法速记的产出逐字节不变；recordFormat.test.ts 补退化输入的 round-trip（退化速记→无子行）与 legacy 用例；三语 README 的 Data format 节无需改（裸 at 从未是合法产出）
 
 minor 2（记已知限制，不改代码）：
@@ -134,7 +135,7 @@ minor 2（记已知限制，不改代码）：
 纯逻辑 TDD：
 1. tests/interruptions.test.ts：归一化（大小写/首尾与连续空白/全角空格）、分组与显示名（最常用变体、并列取最近）、top 5＋Other、次数与最近使用双排序、小时桶（含跨午夜 atMs 归次日桶）、三段分类（含 type null 与历史裸 at）、阈值 19 vs 20 行为、empty、range 窗口边界（startKey 当天含、today 含、窗外记录窗内 note 计入）、abandoned 照算、无速记记录零贡献、DST 日（tests/dst 先例模式）
 2. buildRecentReasons：top 5、并列最近优先、空文字排除、归一化去重、全历史不受 range 影响
-3. engine 守卫：':::'＋null → 无速记且 pending 消耗；':::'＋external → 速记保留（text 空但有分类）；正常提交行为不变
+3. engine 守卫（直接 API 构造退化输入，UI 不可达）：noteInterruption('', null) 与 ('   ', null) → 无速记且 pending 消耗；('', 'external') → 速记保留（text 空但有分类）；回归用例 (':::', null) → 速记保留且 text 为 ': :'（锁定 sanitizeTitle 不清空非空白的事实，防将来误改）；正常提交行为不变
 4. format：退化速记过滤的 round-trip、legacy 逐字节不变、合法子行产出不变
 5. parseStatsBlockParams：新 view 值、interruptions 默认 30、显式 range 覆盖默认、year 忽略警告、未知 view 回落不变、其他视图默认 90 不变
 6. 门禁：`npm test` 全绿（含 tests/dst）＋ `TZ=UTC npm test` 复跑同绿；`npm run lint` 0 errors；`npm run build` 绿
@@ -143,7 +144,7 @@ GUI/CDP 活体（/tmp/at-gui/cdp.mjs）：
 1. 造真实中断数据（含大小写变体、跨午夜、abandoned、未分类、只分类无文字），视图排行/小时分布/三段数字与账本逐条核对一致
 2. chips：点选填入→提交落盘正确；无历史时不显示；phase 离开丢弃未提交
 3. 阈值不足（<20）不显示排行与结论；≥20 出现
-4. 退化输入「:::」回车→账本无裸 at 子行
+4. 只点分类不写字的速记→子行只有 type＋at、无 distraction 字段（合法产出）；裸 at 守卫由单测覆盖（UI 不可达，不做 GUI 构造）
 5. dataview 子行渲染顺带复核（格式未变，一期已活体验证过）
 6. 验证完必须请用户以普通方式重启 Obsidian 关闭 9222 调试端口
 
