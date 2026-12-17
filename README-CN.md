@@ -133,6 +133,48 @@ dv.table(["Anchor", "🍎", "Minutes"],
 
 > 🍎 键名替代了部分社区代码片段使用的 🍅 约定——如果你之前复制过此类片段，把代码里的 emoji 改一次即可
 
+## 自动化
+
+### 从任何地方启动专注
+
+在 iOS 快捷指令、Alfred、Stream Deck、日历自动化——任何能打开 URL 的地方——打开 `obsidian://apple-timer?minutes=45&title=Write%20report`，一键开始专注。两个参数都可选：
+
+- `minutes`——正整数，按专注滑杆的范围钳制；缺省时用面板当前显示的时长（含你先前拨好的一次性时长）
+- `title`——专注标题；换行与控制字符会被压平成空格
+
+若专注或休息正在进行（运行或暂停），URI 会被忽略并弹出 Notice——绝不打断当前时段。URI 启动没有点击手势，完成提示音可能保持静音（浏览器音频解锁限制），属预期降级而非 bug。整个机制纯本地，零网络请求
+
+### 订阅时段事件
+
+每次状态变化都会以 `apple-timer:<事件>` 在 workspace 上广播，载荷为 `{ type, snapshot, record? }`——`record` 就是写进日志的同一份对象，仅在 `focus-completed`、`focus-abandoned`、`break-completed` 时携带：
+
+```
+apple-timer:focus-started      apple-timer:focus-completed    apple-timer:focus-abandoned
+apple-timer:break-started      apple-timer:break-completed    apple-timer:break-skipped
+apple-timer:paused             apple-timer:resumed            apple-timer:interruption
+apple-timer:interruption-noted apple-timer:duration-edited
+```
+
+每秒一次的 `tick` 心跳永不广播。这些事件名是对外契约，不会改名
+
+Dataviewjs：
+
+```javascript
+app.workspace.on('apple-timer:focus-completed', (e) => {
+  console.log(e.record.title, e.record.durationMinutes)
+})
+```
+
+Templater：
+
+```javascript
+<%* app.workspace.on('apple-timer:focus-started', () => { /* 例如切换勿扰标记 */ }) %>
+```
+
+### 全库任务速选
+
+面板的 Pick task 现在模糊搜索全库所有未勾选的 `- [ ]` 任务，条目下方显示文件路径。选中未打开笔记里的任务时，块引用直接补进该文件；开在编辑器里的笔记读写都走活编辑器，绝不覆盖未保存的改动
+
 ## 统计代码块
 
 在任意笔记里贴一个 `apple-stats` 代码块，即可把专注历史看成热力图——不需要 Dataview 或任何其他插件：

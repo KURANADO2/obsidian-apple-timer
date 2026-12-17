@@ -135,6 +135,48 @@ dv.table(["Anchor", "🍎", "Minutes"],
 
 > The 🍎 key replaces the 🍅 convention used by some community snippets — if you copied such a snippet before, change the emoji in its code once.
 
+## Automation
+
+### Start a focus session from anywhere
+
+Open `obsidian://apple-timer?minutes=45&title=Write%20report` from iOS Shortcuts, Alfred, Stream Deck, a calendar automation — anything that can open a URL. Both parameters are optional:
+
+- `minutes` — positive integer, clamped to the focus slider's range. Omit it and the session uses whatever length the panel currently shows (including a one-shot edit you made earlier)
+- `title` — session title; newlines and control characters are flattened to spaces
+
+If a focus or break is already underway (running or paused), the URI is ignored with a notice — it never interrupts the current phase. A URI launch carries no click gesture, so the completion chime may stay muted (the browser's audio-unlock limitation); this is expected, not a bug. Everything stays local — no network requests.
+
+### Subscribe to session events
+
+Every state change is broadcast on the workspace as `apple-timer:<event>`, with the payload `{ type, snapshot, record? }` — `record` is the very same object written to your log and is present on `focus-completed`, `focus-abandoned` and `break-completed`:
+
+```
+apple-timer:focus-started      apple-timer:focus-completed    apple-timer:focus-abandoned
+apple-timer:break-started      apple-timer:break-completed    apple-timer:break-skipped
+apple-timer:paused             apple-timer:resumed            apple-timer:interruption
+apple-timer:interruption-noted apple-timer:duration-edited
+```
+
+The per-second `tick` heartbeat is never broadcast. These names are a stable contract — they won't be renamed.
+
+Dataviewjs:
+
+```javascript
+app.workspace.on('apple-timer:focus-completed', (e) => {
+  console.log(e.record.title, e.record.durationMinutes)
+})
+```
+
+Templater:
+
+```javascript
+<%* app.workspace.on('apple-timer:focus-started', () => { /* e.g. flip a do-not-disturb flag */ }) %>
+```
+
+### Vault-wide task picker
+
+Pick task in the panel now fuzzy-searches every unchecked `- [ ]` task in the vault, with the file path under each entry. Picking a task in a note that isn't open appends the block reference straight to the file; notes open in an editor are read and written through the live editor, so unsaved changes are never overwritten.
+
 ## Stats code block
 
 Paste an `apple-stats` code block in any note to see your focus history as a heatmap — no Dataview or any other plugin required:
