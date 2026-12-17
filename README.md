@@ -17,7 +17,8 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 - **Progress diary** — after each completed focus, an optional one-line "what moved forward?" note lands under the record, so months later you see not just minutes invested but what they bought
 - **Task anchors** — right-click any `- [ ]` task line to start an anchored focus session; a `^apple-xxxxxx` block reference is appended (reused on later sessions; older `^pomo-…` references keep working) and a summary child line is written under the task when the session completes. Your task text itself is never modified
 - **Markdown log** — every completed focus session is appended as a dataview-friendly list item in `Apple/YYYY-MM.md` (rotation: none/daily/monthly/yearly); completed breaks are logged too, marked 🍏 instead of 🍎; append-only writes, safe for iCloud/git-synced vaults
-- **Stats code block** — a GitHub-style heatmap, year tree or week orchard of your focus history right inside any note via an `apple-stats` code block, zero dependencies (no Dataview needed); see [Stats code block](#stats-code-block)
+- **Stats code block** — a GitHub-style heatmap, year tree, week orchard or interruption breakdown of your focus history right inside any note via an `apple-stats` code block, zero dependencies (no Dataview needed); see [Stats code block](#stats-code-block)
+- **Interruption insights** — optional quick notes on each `Interrupted +1` (with one-tap recent-reason chips), then a `view: interruptions` block ranks what pulls you away, charts the hour-of-day distribution and splits internal vs external; see [Interruption stats](#interruption-stats)
 - **Attention badges** — cumulative focus time beside note titles and 🍎 counts at anchored task line ends, in both views; read-only and live-refreshing; see [Attention badges](#attention-badges)
 - **Estimate vs actual** — estimate a task in apples from the right-click menu (`est:: N`), compare estimate vs actual at the task line end, and get a calibration verdict after 20 tracked sessions; see [Estimate vs actual](#estimate-vs-actual)
 - **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; repeat 1–5 times so you don't miss it; preview button; optional desktop notification
@@ -79,7 +80,7 @@ Break rows start with 🍏 and carry `(kind:: break)`; every row writes `kind`, 
 | `anchor` | wikilink to the anchored note, `#^apple-…` block for task-level anchors (named `anchor` because dataview reserves `task` on list items); rows copied from peers never carry an anchor |
 | `author` | only when set in Settings; rows copied from peers carry the peer's author, and the panel's today summary counts only rows with your own author (or no author at all). Exception under the room trust model: a peer whose author name equals yours has their copied rows counted as yours |
 
-**Interruption child lines** (quick notes): pressing **Interrupted +1** during focus opens an optional one-line input — write what pulled you away and pick Internal (you remembered something) or External (someone interrupted you), or press Enter/Esc to just count. Each noted interruption is appended as an indented child line right under its record line (the record line itself is unchanged; skipped interruptions only bump the count, so `interruptions` can exceed the number of child lines):
+**Interruption child lines** (quick notes): pressing **Interrupted +1** during focus opens an optional one-line input — write what pulled you away and pick Internal (you remembered something) or External (someone interrupted you), or press Enter/Esc to just count. The row also offers your most-used recent reasons as one-tap chips that fill the input (you still pick the type). Each noted interruption is appended as an indented child line right under its record line (the record line itself is unchanged; skipped interruptions only bump the count, so `interruptions` can exceed the number of child lines):
 
 ```markdown
 - 🍎 (title:: Write the design doc) (start:: 2026-12-01T10:00:00+08:00) (end:: 2026-12-01T10:25:00+08:00) (dur:: 25) (status:: done) (kind:: focus) (interruptions:: 2)
@@ -152,8 +153,8 @@ range: 30d
 ```
 ````
 
-1. `view` — `heatmap` (default), `orchard` (the year tree below), `week` (the week orchard below) or `calibration` (the estimate verdict below); unknown values fall back to heatmap with a note in the block
-2. `range` — `90d` (default), `12w`, or a bare day count; capped at 730 days; ignored when `view: orchard`, `view: week` or `view: calibration`
+1. `view` — `heatmap` (default), `orchard` (the year tree below), `week` (the week orchard below), `calibration` (the estimate verdict below) or `interruptions` (the interruption breakdown below); unknown values fall back to heatmap with a note in the block
+2. `range` — `90d` (default; `30d` for `view: interruptions`), `12w`, or a bare day count; capped at 730 days; ignored when `view: orchard`, `view: week` or `view: calibration`
 
 What the heatmap counts: your own **completed** focus sessions — abandoned sessions, 🍏 break rows and rows copied from peers are excluded. Each filled cell's shade steps up once per session-length of focus minutes under your current focus duration, capped at four steps. Hover a cell for its date, session count and minutes; click a filled cell to open that day's log file (when the current rotation layout has no file for that day, the file the records actually live in is opened instead). The block refreshes itself when a session completes, when log files change on disk, and when the day rolls over.
 
@@ -193,6 +194,25 @@ view: week
 5. The summary shows the week's date range and the true totals; a week with no sessions still renders the trees, with a `No focus sessions this week` note
 
 Counting matches the heatmap and the year tree: only your own completed focus sessions become apples and only your own abandoned focus sessions become fallen fruit — rows copied from peers never enter your orchard. Unlike the panel's twig (a transient cycle indicator), the week orchard reads the permanent log, so every settled session stays on its day-tree.
+
+## Interruption stats
+
+The same block can turn your interruption quick notes into a breakdown of what actually pulls you away:
+
+````markdown
+```apple-stats
+view: interruptions
+range: 30d
+```
+````
+
+1. Counts only **noted** interruptions (the child lines under your records) — a skipped interruption that only bumped the count has no reason or instant to attribute, so the summary reads "N notes", not "N interruptions". Abandoned sessions' notes count too (an interruption belongs to the session, whatever its outcome); break rows never carry notes
+2. A note belongs to the local day of its `at` instant, so an interruption just after midnight lands on the new day; `range` defaults to `30d` (tighter than the heatmap's 90) and is capped at 730 days; `year` is ignored with a warning
+3. **Reason ranking** — reasons group case-insensitively (`Slack` / `slack` merge), top 5 by count with the rest folded into `Other`; each row shows the most-used spelling and a proportional bar
+4. **Hour distribution** — 24 bars by the local hour of each note; the busiest hour is called out in the headline
+5. **Internal / external / unclassified split** — a three-segment bar plus counts; notes you never classified show as unclassified
+6. The ranking and the headline verdict need **20 notes** in the window (the same sample floor as calibration); below that the block says how many are still needed and draws only the descriptive hour/split charts. With 20+ notes but no typed reasons yet, it shows the peak hour and invites you to jot a few
+7. Reasons never leave your vault — the breakdown reads the local log only; presence sharing still carries counts alone
 
 ## Attention badges
 
