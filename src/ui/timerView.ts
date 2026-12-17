@@ -555,7 +555,8 @@ export class TimerView extends ItemView {
 		}
 	}
 
-	private async pickTask(): Promise<void> {
+	/** public: the pick-task command drives the same path as the panel button */
+	async pickTask(): Promise<void> {
 		const snap = this.ctx.engine.getSnapshot()
 		if (snap.phase === 'focus') return
 		const anchor = await this.ctx.pickTaskAnchor()

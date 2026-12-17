@@ -479,6 +479,19 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			},
 		})
 
+		// keyboard-only path to the vault-wide picker (user feedback 2026-12-17)
+		this.addCommand({
+			id: 'pick-task',
+			name: 'Pick a task for the next session',
+			callback: () => {
+				void activateTimerView(this.app).then(() => {
+					const leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0]
+					const view = leaf?.view
+					if (view instanceof TimerView) void view.pickTask()
+				})
+			},
+		})
+
 		// system-wide start entry (start-anywhere spec §5.1): shortcuts, Alfred,
 		// calendar automations — start-only, never interrupts a running phase
 		this.registerObsidianProtocolHandler('apple-timer', (params) => this.handleUriStart(params))
@@ -812,22 +825,29 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 	/**
 	 * obsidian://apple-timer?minutes=45&title=… — start-only URI entry.
-	 * Non-idle (focus running/paused, break waiting/running) is uniformly
-	 * rejected: a shortcut must never disturb the current phase. Without
-	 * minutes the engine consumes whatever pending duration the panel set
-	 * (one-shot override survives restarts) — URI start == pressing start.
+	 * Mirrors the right-click start semantics (user feedback 2026-12-17):
+	 * a pending or running break yields to the explicit new focus (implicit
+	 * skip, no record); a running/paused focus still refuses. Without minutes
+	 * the engine consumes whatever pending duration the panel set (one-shot
+	 * override survives restarts) — URI start == pressing start.
 	 * sound.unlock() is best-effort: a URI launch carries no user gesture,
 	 * so the completion chime may stay muted (documented degradation).
 	 */
 	private handleUriStart(params: Record<string, string>): void {
-		if (this.engine.getSnapshot().phase !== 'idle') {
-			new Notice('Apple Timer: already in a session')
+		const phase = this.engine.getSnapshot().phase
+		if (phase === 'shortBreak' || phase === 'longBreak') {
+			this.engine.skipBreak(false)
+		} else if (phase !== 'idle') {
+			new Notice('Apple Timer: a focus session is already running — finish or abandon it first')
 			return
 		}
 		const { minutes, title } = parseStartParams(params)
 		this.sound.unlock()
 		if (minutes !== null) {
-			this.engine.editPendingDuration(clampDurationMs(minutes * 60_000, 'focus', this.settings.secondsMode))
+			// the parameter's unit is minutes: clamp in minute space (1–60),
+			// never the panel's seconds-mode slider bounds (user feedback:
+			// minutes=45 ran 10 minutes in a seconds-mode vault)
+			this.engine.editPendingDuration(clampDurationMs(minutes * 60_000, 'focus', false))
 		}
 		this.engine.startFocus({ title, anchor: anchorFromActiveFile(this.app) })
 	}

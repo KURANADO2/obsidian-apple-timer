@@ -18,6 +18,7 @@
 - 事件广播选**全量镜像**（乙案）：引擎全部状态事件统一映射广播，不只完成类
 - 全库速选选**打开时现扫**（甲案）：不建常驻索引，实测慢了再升级
 - URI 不带 minutes 时**继承面板的一次性时长预设**（`pendingFocusMs`，随快照存活重启）：URI 启动等同于按面板开始键，面板上看到的时长就是会跑的时长；带 minutes 才覆盖（2026-12-17 对话确认，评审问题 3）
+- **2026-12-17 用户实测反馈修订**（推翻两条原口径）：①minutes 始终按分钟空间钳制 1～60（`clampDurationMs(ms, 'focus', false)`），不随面板秒模式——原口径在秒模式库把 45 分钟钳成 10 分钟，用户实测抓出；②休息（待开始或运行中）让位给 URI 新专注（`skipBreak(false)`，与右键启动完全一致），专注运行/暂停仍拒绝；③新增 `pick-task` 命令，命令面板可搜，纯键盘打开全库速选
 
 ## 2. 目标 / 非目标 / 反目标
 
@@ -38,7 +39,7 @@
 
 **反目标（做成这样算失败）**
 
-1. URI 到达时打断正在进行的专注或休息
+1. URI 到达时打断正在进行的专注（休息让位是右键同款显式语义，不算打断；2026-12-17 反馈修订）
 2. 广播把每秒一次的 `tick` 心跳也发出去（订阅者被秒级事件轰炸）
 3. 任何用户可见字符串出现 pomodoro（品牌规则，CLAUDE.md）
 4. 记录行格式契约被改动（本次零涉及，🍎/🍏 行原样）
@@ -49,7 +50,7 @@
 2. **纯逻辑 TDD**：参数解析、事件映射、任务收集合并必须零 obsidian import，vitest 覆盖；obsidian 胶水层走手动/CDP 验证（/tmp/at-gui/cdp.mjs）
 3. **音频解锁降级**：URI 拉起没有用户点击手势，`sound.unlock()` 可能失败，完成提示音可能哑。仍照常调用 unlock（桌面端 URI 常伴随窗口聚焦，有机会成功），失败静默；此降级写入 README，不当 bug 修
 4. **事件名即对外契约**：发布后内部改名会破坏订阅者。事件名直接复用已稳定运行多版的 `TimerEventType` 字面量，不另造别名
-5. **命令 ID 规则**：如新增命令，ID 不带 `apple-timer-` 前缀（本次预计不新增命令）
+5. **命令 ID 规则**：新增命令 ID 不带 `apple-timer-` 前缀（本次新增 `pick-task`，2026-12-17 反馈）
 6. **API 事实**（本地 obsidian.d.ts 已核对）：`Plugin.registerObsidianProtocolHandler(action, handler)`（7308 行，插件卸载自动注销）；handler 收到的 params 是全字符串字典（ObsidianProtocolData）；`ListItemCache.task?: string`（5617 行，空格 = 未勾选）；`workspace.trigger(name, ...data)`（4297 行）
 
 ## 4. 方案与取舍（已选定）
@@ -78,18 +79,22 @@
 
 **纯逻辑**（新模块，建议 `src/uri.ts`）：`parseStartParams(params: Record<string, string>) → { minutes: number | null, title: string }`
 
-1. minutes：正整数才接受；缺失/非法 → null（**不调 editPendingDuration**，引擎自然消费当前待定时长——含面板一次性预设 `pendingFocusMs`，即「继承面板预设」口径，不强制设置默认值、不多发 duration-edited 事件）。范围钳制复用现成纯函数 `clampDurationMs(ms, 'focus', settings.secondsMode)`（src/timer/duration.ts，面板时钟编辑同款口径；引擎本身只守卫正有限值，钳制历来是视图层的活）
+1. minutes：正整数才接受；缺失/非法 → null（**不调 editPendingDuration**，引擎自然消费当前待定时长——含面板一次性预设 `pendingFocusMs`，即「继承面板预设」口径，不强制设置默认值、不多发 duration-edited 事件）。范围钳制用 `clampDurationMs(ms, 'focus', false)`——**始终分钟空间 1～60**，不随面板秒模式（2026-12-17 用户实测反馈：秒模式库 minutes=45 被原口径钳成 600 秒）
 2. title：先把换行与控制字符压平成空格，再 trim（`title=a%0Ab` → `a b`）；缺失 → 空串。URI 是第一个能带多行 title 的入口（面板输入框单行），而写盘侧 `sanitizeTitle` 不压平换行，记录行是单行契约——必须在解析层挡住，否则一条 URI 就能把日志写成两条物理行、dataview 查询一起坏。presence 的 peerCopy 已有同款边界压平先例。不动 records/format 模块（实现者拍板，评审问题 4）
 
 **胶水行为**（main.ts 注册 handler）：
 
 | 引擎状态 | 行为 |
 |---|---|
-| idle | `sound.unlock()`（尽力而为）→ minutes 非 null 则 `editPendingDuration(minutes * 60_000)` → `startFocus({ title, anchor: anchorFromActiveFile(app) })` |
-| focus（运行/暂停） | 忽略＋Notice「Apple Timer: already in a session」 |
-| break（待开始/运行） | 同上，统一非 idle 一律拒绝，不打断休息 |
+| idle | `sound.unlock()`（尽力而为）→ minutes 非 null 则 `editPendingDuration(clampDurationMs(minutes * 60_000, 'focus', false))` → `startFocus({ title, anchor: anchorFromActiveFile(app) })` |
+| focus（运行/暂停） | 忽略＋Notice「Apple Timer: a focus session is already running — finish or abandon it first」 |
+| break（待开始/运行） | `skipBreak(false)` 让位（隐式跳过，无记录无弹框）→ 同 idle 启动（2026-12-17 反馈修订，与右键 startTaskSession 完全一致） |
 
 锚点口径与现有 toggle 命令一致：取活动 markdown 文件为笔记级锚点，没有则 null。URI 不支持任务锚点（非目标 1）。
+
+### 5.1b pick-task 命令（2026-12-17 反馈新增）
+
+命令 ID `pick-task`（Obsidian 自动挂插件前缀），名称「Pick a task for the next session」。callback：`activateTimerView` 打开面板 → 取 TimerView 实例调其 `pickTask()`（由 private 改 public，与面板按钮同一条路：focus 中静默返回、选中设 pendingAnchor 并重渲染）。三语 README 命令表同步加行
 
 ### 5.2 事件广播
 
