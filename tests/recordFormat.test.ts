@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import {
 	fileHeaderLine,
 	formatInterruptionChildLines,
+	formatNoteChildLine,
 	formatRecordLine,
 	formatTaskChildLine,
 	isAppleChildLine,
@@ -389,5 +390,67 @@ describe('parseRecordLines: interruption children', () => {
 			+ '\t- my own nested note\n'
 		const [r] = parseRecordLines(content)
 		expect(r.interruptionNotes).toBeUndefined()
+	})
+})
+
+describe('wrap-up note child line (design 2026-12-17 §5)', () => {
+	const recordLine = formatRecordLine(rec())
+
+	test('formatNoteChildLine wraps sanitized text', () => {
+		expect(formatNoteChildLine('初稿完成')).toBe('\t- (note:: 初稿完成)')
+	})
+	test('formatNoteChildLine sanitizes :: and parens like titles', () => {
+		// sanitizeTitle: '::' → ': ', so an original space after :: yields a double space
+		expect(formatNoteChildLine('a:: b (c)')).toBe('\t- (note:: a:  b （c）)')
+	})
+	test('formatNoteChildLine returns null for empty/whitespace text', () => {
+		expect(formatNoteChildLine('')).toBeNull()
+		expect(formatNoteChildLine('   ')).toBeNull()
+	})
+	test('note child attaches to the preceding record', () => {
+		const content = `${recordLine}\n\t- (note:: 初稿完成)`
+		expect(parseRecordLines(content)[0].note).toBe('初稿完成')
+	})
+	test('note and interruption children coexist under one record', () => {
+		const content = `${recordLine}\n\t- (distraction:: 回消息) (type:: external) (at:: 09:12)\n\t- (note:: 初稿完成)`
+		const r = parseRecordLines(content)[0]
+		expect(r.interruptionNotes).toHaveLength(1)
+		expect(r.note).toBe('初稿完成')
+	})
+	test('a line carrying both note:: and at:: is an interruption child (at:: wins)', () => {
+		const content = `${recordLine}\n\t- (note:: x) (at:: 09:12)`
+		const r = parseRecordLines(content)[0]
+		expect(r.note).toBeUndefined()
+		expect(r.interruptionNotes).toHaveLength(1)
+	})
+	test('first note child wins; later duplicates ignored', () => {
+		const content = `${recordLine}\n\t- (note:: 第一句)\n\t- (note:: 第二句)`
+		expect(parseRecordLines(content)[0].note).toBe('第一句')
+	})
+	test('empty handwritten note child is skipped', () => {
+		const content = `${recordLine}\n\t- (note:: )\n\t- (note:: 真句子)`
+		expect(parseRecordLines(content)[0].note).toBe('真句子')
+	})
+	test('orphan note child before any record is ignored', () => {
+		expect(parseRecordLines('\t- (note:: 孤儿)')[0]).toBeUndefined()
+	})
+	test('record-shaped line that fails to parse breaks the note chain', () => {
+		const content = `${recordLine}\n- 🍎 (start:: 非法日期) (end:: x) (dur:: 25) (status:: done)\n\t- (note:: 误挂?)`
+		const rs = parseRecordLines(content)
+		expect(rs).toHaveLength(1)
+		expect(rs[0].note).toBeUndefined()
+	})
+	test('legacy content without note children has no note field', () => {
+		expect(parseRecordLines(recordLine)[0].note).toBeUndefined()
+	})
+	test('round-trip: record + interruption children + note child', () => {
+		const r = rec({
+			interruptionNotes: [{ text: '回消息', type: 'external' as const, atMs: start + 12 * 60_000 }],
+			note: '初稿完成',
+		})
+		const lines = [formatRecordLine(r), ...formatInterruptionChildLines(r), formatNoteChildLine(r.note!)!]
+		const parsed = parseRecordLines(lines.join('\n'))[0]
+		expect(parsed.note).toBe('初稿完成')
+		expect(parsed.interruptionNotes).toHaveLength(1)
 	})
 })

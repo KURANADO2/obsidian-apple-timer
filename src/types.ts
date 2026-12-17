@@ -55,6 +55,8 @@ export interface SessionRecord {
   interruptions: number
   /** 中断速记清单；空/无速记时缺省（记录行下无子行） */
   interruptionNotes?: InterruptionNote[]
+  /** 收尾进度注记（wrap-up note）；无注记时缺省 */
+  note?: string
   taskPath: string | null    // 任意锚点的 path；无锚点为 null
   taskBlockId: string | null // 仅任务级锚点；笔记级为 null
   author: string             // 可空串（空则不写字段）

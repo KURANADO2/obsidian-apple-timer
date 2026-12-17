@@ -92,7 +92,10 @@ export function parseRecordLines(content: string): SessionRecord[] {
 		const m = FIELD_TITLE_LINE.exec(trimmed) ?? PLAIN_TITLE_LINE.exec(trimmed)
 		if (!m?.groups) {
 			if (/^- (🍎|🍏)/.test(trimmed)) lastRecord = null
-			else attachInterruptionChild(trimmed, lastRecord)
+			else {
+				attachInterruptionChild(trimmed, lastRecord)
+				attachNoteChild(trimmed, lastRecord)
+			}
 			continue
 		}
 		const { title, start, end, dur, status, rest } = m.groups
@@ -144,6 +147,16 @@ export function formatInterruptionChildLines(r: SessionRecord): string[] {
 	})
 }
 
+/**
+ * The wrap-up note child line (design 2026-12-17 §5.1): `\t- (note:: text)`.
+ * Text is sanitized like titles (:: and half-width parens defused). Returns
+ * null when the sanitized text is empty — no child line is produced.
+ */
+export function formatNoteChildLine(note: string): string | null {
+	const text = sanitizeTitle(note)
+	return text === '' ? null : `\t- (note:: ${text})`
+}
+
 const CHILD_AT = /\(at:: (\d{2}:\d{2})\)/
 
 /**
@@ -166,6 +179,22 @@ function attachInterruptionChild(line: string, last: SessionRecord | null): void
 	// hours, and a fixed offset would rebuild the wrong instant (review fix 2)
 	if (atMs < last.startMs) atMs = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, h, min).getTime()
 	;(last.interruptionNotes ??= []).push({ text, type, atMs })
+}
+
+/**
+ * One wrap-up note child line (design 2026-12-17 §5): `\t- (note:: …)`, hung
+ * under the record line after any interruption children. Deliberately carries
+ * no `at::` field — a line with both note:: and at:: is an interruption child
+ * (at:: wins, the existing path above handles it). First note wins; empty
+ * handwritten notes are skipped; orphans and broken chains never misattach.
+ */
+function attachNoteChild(line: string, last: SessionRecord | null): void {
+	if (!last || !/^[ \t]+- /.test(line)) return
+	if (/\(at:: /.test(line)) return
+	const text = /\(note:: ([^)]*)\)/.exec(line)?.[1]
+	if (text === undefined || text.trim() === '') return
+	if (last.note !== undefined) return
+	last.note = text
 }
 
 /**
