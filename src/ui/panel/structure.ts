@@ -367,6 +367,80 @@ export function createNoteComponent(): NoteComponent {
 	}
 }
 
+// ---- wrap-up note row (design 2026-12-17) ----
+
+/**
+ * The optional "what moved forward?" row shown after a focus completes. Unlike
+ * the interruption quick-note, arming is NOT a view-level interaction flag: it
+ * follows PanelState.wrapUpPending, owned by main (shared across panels, cleared
+ * on the next focus-started). The skeleton is built once so per-second dispatches
+ * never eat half-typed text; the input is NEVER auto-focused (spec §3.3 — the user
+ * may be typing in the editor when focus completes).
+ */
+export function createWrapUpComponent(): PanelComponent {
+	let ctx: PanelCtx | null = null
+	let rowEl: HTMLElement | null = null
+	let inputEl: HTMLInputElement | null = null
+
+	const submit = (): void => {
+		if (ctx === null || inputEl === null) return
+		ctx.submitWrapUp?.(inputEl.value)
+		inputEl.value = ''
+	}
+	const dismiss = (): void => {
+		if (ctx === null || inputEl === null) return
+		ctx.dismissWrapUp?.()
+		inputEl.value = ''
+	}
+	// Enter with text = submit; empty Enter / Esc = skip. IME composition keys
+	// never act — a wrong submit is permanent in the append-only log
+	const onKeydown = (e: KeyboardEvent): void => {
+		if (ctx === null || inputEl === null) return
+		const action = noteKeyAction(e, inputEl.value)
+		if (action === 'ignore') return
+		e.preventDefault()
+		if (action === 'submit') submit()
+		else dismiss()
+	}
+
+	return {
+		mount(host: HTMLElement, c: PanelCtx): void {
+			rowEl?.remove()
+			ctx = c
+			rowEl = host.createDiv({ cls: 'at-wrapup-row' })
+			const inputLine = rowEl.createDiv({ cls: 'at-wrapup-line-input' })
+			inputEl = inputLine.createEl('input', { cls: 'at-wrapup-input' })
+			inputEl.type = 'text'
+			inputEl.placeholder = 'What moved forward? (optional)'
+			inputEl.addEventListener('keydown', onKeydown)
+			const actionsLine = rowEl.createDiv({ cls: 'at-wrapup-line-actions' })
+			const saveBtn = actionsLine.createEl('button', { cls: 'at-wrapup-btn', text: 'Save' })
+			saveBtn.setAttribute('title', 'Save progress note')
+			saveBtn.setAttribute('aria-label', 'Save progress note')
+			saveBtn.addEventListener('click', submit)
+			const skipBtn = actionsLine.createEl('button', { cls: 'at-wrapup-btn', text: 'Skip' })
+			skipBtn.setAttribute('title', 'Skip the note')
+			skipBtn.setAttribute('aria-label', 'Skip the note')
+			skipBtn.addEventListener('click', dismiss)
+			actionsLine.createSpan({ cls: 'at-wrapup-hint', text: 'Esc = skip' })
+		},
+		dispose(): void {
+			rowEl?.remove()
+			rowEl = null
+			inputEl = null
+			ctx = null
+		},
+		onStructure(s: PanelState): void {
+			if (ctx === null || rowEl === null) return
+			// main clears pending on focus-started; the phase guard is a second belt
+			const open = s.wrapUpPending && s.phase !== 'focus'
+			rowEl.toggleClass('at-wrapup-open', open)
+			// window closed → drop uncommitted text (quick-note cross-phase precedent)
+			if (!open && inputEl !== null) inputEl.value = ''
+		},
+	}
+}
+
 // ---- apples / twig cycle display ----
 
 export function createApplesComponent(): PanelComponent {

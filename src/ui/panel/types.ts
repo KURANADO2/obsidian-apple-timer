@@ -38,6 +38,9 @@ export interface PanelCtx {
 	engine: TimerEngine
 	getSettings(): Settings
 	interaction: InteractionState
+	/** wrap-up note actions (design 2026-12-17 §7.2) — provided by main via the view */
+	submitWrapUp?(text: string): void
+	dismissWrapUp?(): void
 }
 
 /**
@@ -68,6 +71,8 @@ export interface PanelState {
 	presence: PresencePanelState | null
 	durationEditable: boolean
 	today: { count: number; minutes: number }
+	/** a just-completed focus awaits an optional wrap-up note (design 2026-12-17) */
+	wrapUpPending: boolean
 }
 
 /**

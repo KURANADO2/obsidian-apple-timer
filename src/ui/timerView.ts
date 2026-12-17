@@ -21,6 +21,7 @@ import {
 	createPhaseComponent,
 	createStatsComponent,
 	createTitleComponent,
+	createWrapUpComponent,
 } from './panel/structure'
 import type { NoteComponent, TitleComponent } from './panel/structure'
 import type { DispatcherSeams, PanelComponent, PanelCtx, PanelState } from './panel/types'
@@ -77,6 +78,7 @@ export class TimerView extends ItemView {
 	private titleComponent: TitleComponent | null = null
 	private buttonsComponent: PanelComponent | null = null
 	private noteComponent: NoteComponent | null = null
+	private wrapUpComponent: PanelComponent | null = null
 	private applesComponent: PanelComponent | null = null
 	private statsComponent: PanelComponent | null = null
 	private dispatcher: PanelDispatcher | null = null
@@ -259,6 +261,11 @@ export class TimerView extends ItemView {
 		this.noteComponent.mount(this.rootEl, this.makePanelCtx())
 		this.dispatcher.register(this.noteComponent)
 
+		// wrap-up note row (design 2026-12-17): main-driven pending, after the quick-note
+		this.wrapUpComponent = createWrapUpComponent()
+		this.wrapUpComponent.mount(this.rootEl, this.makePanelCtx())
+		this.dispatcher.register(this.wrapUpComponent)
+
 		this.applesComponent = createApplesComponent()
 		this.applesComponent.mount(this.rootEl, this.makePanelCtx())
 		this.dispatcher.register(this.applesComponent)
@@ -360,6 +367,7 @@ export class TimerView extends ItemView {
 			presence: this.ctx.getPresence?.() ?? null,
 			durationEditable: this.ctx.engine.isDurationEditable(),
 			today,
+			wrapUpPending: this.ctx.getWrapUpPending?.() ?? false,
 		}
 	}
 
@@ -368,6 +376,8 @@ export class TimerView extends ItemView {
 			engine: this.ctx.engine,
 			getSettings: () => this.ctx.getSettings(),
 			interaction: this.interaction,
+			submitWrapUp: this.ctx.submitWrapUp,
+			dismissWrapUp: this.ctx.dismissWrapUp,
 		}
 	}
 
@@ -492,6 +502,8 @@ export class TimerView extends ItemView {
 		this.buttonsComponent = null
 		this.noteComponent?.dispose()
 		this.noteComponent = null
+		this.wrapUpComponent?.dispose()
+		this.wrapUpComponent = null
 		this.applesComponent?.dispose()
 		this.applesComponent = null
 		this.statsComponent?.dispose()

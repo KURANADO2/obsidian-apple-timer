@@ -128,6 +128,7 @@ export function makePanelState(over: Partial<PanelState> = {}): PanelState {
 		presence: null,
 		durationEditable: true,
 		today: { count: 0, minutes: 0 },
+		wrapUpPending: false,
 		...over,
 	}
 }

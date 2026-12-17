@@ -74,6 +74,7 @@ function setup(config: Partial<TimerConfig> = {}) {
 			presence: null,
 			durationEditable: engine.isDurationEditable(),
 			today: { count: 0, minutes: 0 },
+			wrapUpPending: false,
 		}
 	}
 	const render = (): void => component.onStructure!(state())

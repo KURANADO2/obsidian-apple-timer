@@ -271,6 +271,57 @@ body.theme-dark .at-root {
 	border-color: var(--background-modifier-border-hover);
 }
 
+/* ---- wrap-up note row (design 2026-12-17, mirrors the quick-note row) ---- */
+.at-wrapup-row {
+	display: none;
+	width: 100%;
+	max-width: 320px;
+}
+
+.at-wrapup-row.at-wrapup-open {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+}
+
+.at-wrapup-line-input {
+	width: 100%;
+}
+
+.at-wrapup-input {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.at-wrapup-line-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	justify-content: center;
+	align-items: center;
+}
+
+.at-wrapup-hint {
+	color: var(--text-muted);
+	font-size: 0.75rem;
+	flex-shrink: 0;
+}
+
+.at-wrapup-btn {
+	padding: 4px 10px;
+	border-radius: 6px;
+	border: 1px solid var(--background-modifier-border);
+	background: var(--background-secondary);
+	color: var(--text-normal);
+	font-size: 0.8rem;
+	cursor: pointer;
+}
+
+.at-wrapup-btn:hover {
+	border-color: var(--background-modifier-border-hover);
+}
+
 /* ---- 6. apple row ---- */
 
 .at-apples {
