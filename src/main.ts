@@ -38,7 +38,7 @@ import { StatusBarDisplay } from './ui/statusBar'
 import { StatsBlockRegistry } from './ui/statsBlock'
 import { BadgeRegistry } from './ui/badgeRegistry'
 import { badgeEditorExtension } from './ui/badgeEditor'
-import { pickTaskAnchorViaModal } from './ui/taskPicker'
+import { pickTaskAnchorVaultWide } from './ui/taskPicker'
 import { activateTimerView, TimerView, VIEW_TYPE } from './ui/timerView'
 import { msToNextSecondBoundary, shouldOfferWrapUp } from './ui/viewHelpers'
 import { parseStartParams } from './uri'
@@ -316,7 +316,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				sound: this.sound,
 				getSettings: () => this.settings,
 				getTodayStats: () => this.getTodayStats(),
-				pickTaskAnchor: () => pickTaskAnchorViaModal(this.app, this.settings),
+				pickTaskAnchor: () => pickTaskAnchorVaultWide(this.app, this.settings),
 				getActiveFileAnchor: () => anchorFromActiveFile(this.app),
 				getPresence: () => this.getPresencePanelState(),
 				getWrapUpPending: () => this.pendingWrapUp !== null,
