@@ -137,14 +137,18 @@ export function parseRecordLines(content: string): SessionRecord[] {
  * Text is sanitized like titles (:: and half-width parens defused).
  */
 export function formatInterruptionChildLines(r: SessionRecord): string[] {
-	return (r.interruptionNotes ?? []).map((n) => {
-		const parts: string[] = []
-		const text = sanitizeTitle(n.text)
-		if (text !== '') parts.push(`(distraction:: ${text})`)
-		if (n.type !== null) parts.push(`(type:: ${n.type})`)
-		parts.push(`(at:: ${formatTimeOfDay(n.atMs)})`)
-		return `\t- ${parts.join(' ')}`
-	})
+	return (r.interruptionNotes ?? [])
+		// degenerate notes (no text, no type) never produce a bare `(at:: …)` line
+		// (spec §4.5; design 2026-12-17 §7 minor 1) — covers legacy-snapshot restore
+		.filter((n) => !(sanitizeTitle(n.text) === '' && n.type === null))
+		.map((n) => {
+			const parts: string[] = []
+			const text = sanitizeTitle(n.text)
+			if (text !== '') parts.push(`(distraction:: ${text})`)
+			if (n.type !== null) parts.push(`(type:: ${n.type})`)
+			parts.push(`(at:: ${formatTimeOfDay(n.atMs)})`)
+			return `\t- ${parts.join(' ')}`
+		})
 }
 
 /**

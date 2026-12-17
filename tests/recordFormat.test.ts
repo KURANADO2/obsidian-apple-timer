@@ -341,6 +341,16 @@ describe('formatInterruptionChildLines', () => {
 		expect(formatInterruptionChildLines(rec())).toEqual([])
 		expect(formatInterruptionChildLines(rec({ interruptionNotes: [] }))).toEqual([])
 	})
+	test('degenerate note (empty text + null type) produces no child line', () => {
+		expect(formatInterruptionChildLines(rec({ interruptionNotes: [{ text: '', type: null, atMs: at }] }))).toEqual([])
+		expect(formatInterruptionChildLines(rec({ interruptionNotes: [{ text: '', type: null, atMs: at }, { text: 'x', type: 'external', atMs: at }] })))
+			.toEqual(['\t- (distraction:: x) (type:: external) (at:: 10:05)'])
+	})
+	test('round-trip: degenerate note yields no children, parse gives no notes', () => {
+		const r = rec({ interruptions: 1, interruptionNotes: [{ text: '', type: null, atMs: at }] })
+		const content = `${formatRecordLine(r)}\n${formatInterruptionChildLines(r).join('\n')}\n`
+		expect(parseRecordLines(content)[0].interruptionNotes).toBeUndefined()
+	})
 })
 
 describe('parseRecordLines: interruption children', () => {

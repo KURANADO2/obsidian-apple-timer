@@ -1089,4 +1089,27 @@ describe('interruption quick-note', () => {
 		expect(engine.getSnapshot().interruptions).toBe(2)
 		expect(engine.getSnapshot().interruptionNotes).toBeUndefined()
 	})
+
+	test('degenerate submit (empty text + null type) consumes pending, adds no note, emits nothing', () => {
+		const { engine, events } = engineWith()
+		engine.startFocus({})
+		engine.registerInterruption()
+		engine.noteInterruption('', null)
+		engine.noteInterruption('   ', null)
+		expect(engine.getSnapshot().interruptionNotes).toBeUndefined()
+		expect(engine.getSnapshot().interruptions).toBe(1)
+		expect(types(events)).toEqual(['focus-started', 'interruption'])
+		engine.noteInterruption('late', 'external') // pending 已消耗 → no-op
+		expect(engine.getSnapshot().interruptionNotes).toBeUndefined()
+	})
+
+	test('empty text WITH type is kept; non-whitespace text with null type is kept (engine stores raw trim)', () => {
+		const { engine } = engineWith()
+		engine.startFocus({})
+		engine.registerInterruption()
+		engine.noteInterruption('', 'external')
+		engine.registerInterruption()
+		engine.noteInterruption(':::', null)
+		expect(engine.getSnapshot().interruptionNotes!.map((n) => [n.text, n.type])).toEqual([['', 'external'], [':::', null]])
+	})
 })

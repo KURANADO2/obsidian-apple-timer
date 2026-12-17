@@ -147,7 +147,15 @@ export class TimerEngine {
 	 */
 	noteInterruption(text: string, type: 'internal' | 'external' | null): void {
 		if (this.phase !== 'focus' || this.pendingNoteAtMs === null) return
-		this.interruptionNotes.push({ text: text.trim(), type, atMs: this.pendingNoteAtMs })
+		const trimmed = text.trim()
+		// degenerate submit (no text, no type) = count-only skip: consume the slot,
+		// add nothing, emit nothing (spec §4.5; design 2026-12-17 §7 minor 1).
+		// sanitizeTitle never empties non-whitespace, so trim alone decides emptiness.
+		if (trimmed === '' && type === null) {
+			this.pendingNoteAtMs = null
+			return
+		}
+		this.interruptionNotes.push({ text: trimmed, type, atMs: this.pendingNoteAtMs })
 		this.pendingNoteAtMs = null
 		this.emit('interruption-noted')
 	}
