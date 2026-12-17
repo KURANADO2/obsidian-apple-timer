@@ -28,13 +28,15 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 
 ## Installation
 
-Not yet in the community plugin directory. Install it manually:
+Available in the community plugin directory: in Obsidian, go to **Settings → Community plugins → Browse**, search for **Apple Timer**, then install and enable it ([directory page](https://community.obsidian.md/plugins/apple-timer)).
+
+Requires Obsidian 1.7.2 or newer. [BRAT](https://github.com/TfTHacker/obsidian42-brat) users can also install it by adding the repository URL.
+
+Manual installation (alternative):
 
 1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/KURANADO2/obsidian-apple-timer/releases)
 2. Create the folder `<your vault>/.obsidian/plugins/apple-timer/` and put the three files in it
 3. In Obsidian: Settings → Community plugins → enable **Apple Timer**
-
-Requires Obsidian 1.7.2 or newer. [BRAT](https://github.com/TfTHacker/obsidian42-brat) users can also install it by adding the repository URL.
 
 ## Usage
 

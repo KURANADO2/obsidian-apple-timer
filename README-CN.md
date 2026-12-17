@@ -26,13 +26,15 @@
 
 ## 安装
 
-尚未上架社区插件市场。手动安装：
+已上架社区插件市场，直接在 Obsidian 内安装：**设置 → 第三方插件 → 浏览**，搜索 **Apple Timer**，安装并启用（[市场页面](https://community.obsidian.md/plugins/apple-timer)）
+
+需要 Obsidian 1.7.2 或更新版本。[BRAT](https://github.com/TfTHacker/obsidian42-brat) 用户也可以直接添加仓库 URL 安装
+
+手动安装（备选）：
 
 1. 从最新 [GitHub Release](https://github.com/KURANADO2/obsidian-apple-timer/releases) 下载 `main.js`、`manifest.json`、`styles.css`
 2. 创建文件夹 `<你的库>/.obsidian/plugins/apple-timer/`，把三个文件放进去
 3. 在 Obsidian 中：设置 → 第三方插件 → 启用 **Apple Timer**
-
-需要 Obsidian 1.7.2 或更新版本。[BRAT](https://github.com/TfTHacker/obsidian42-brat) 用户也可以直接添加仓库 URL 安装
 
 ## 使用
 

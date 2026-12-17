@@ -26,13 +26,15 @@ Obsidian 向けの美しいポモドーロ・テクニックタイマー——�
 
 ## インストール
 
-まだコミュニティプラグインディレクトリには未登録です。手動でインストールしてください：
+コミュニティプラグインディレクトリに登録済みです。Obsidian 内から直接インストールできます：**設定 → コミュニティプラグイン → 閲覧** で **Apple Timer** を検索し、インストールして有効化してください（[ディレクトリページ](https://community.obsidian.md/plugins/apple-timer)）。
+
+Obsidian 1.7.2 以降が必要です。[BRAT](https://github.com/TfTHacker/obsidian42-brat) ユーザーはリポジトリ URL を追加してインストールすることもできます。
+
+手動インストール（代替）：
 
 1. 最新の [GitHub Release](https://github.com/KURANADO2/obsidian-apple-timer/releases) から `main.js`、`manifest.json`、`styles.css` をダウンロード
 2. フォルダ `<あなたの Vault>/.obsidian/plugins/apple-timer/` を作成し、3 ファイルを配置
 3. Obsidian で：設定 → コミュニティプラグイン → **Apple Timer** を有効化
-
-Obsidian 1.7.2 以降が必要です。[BRAT](https://github.com/TfTHacker/obsidian42-brat) ユーザーはリポジトリ URL を追加してインストールすることもできます。
 
 ## 使い方
 
