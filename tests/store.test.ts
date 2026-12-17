@@ -313,3 +313,95 @@ describe('write: interruption child lines', () => {
 		expect(io.files.get('Apple/2026-12.md')).toBe(`${formatRecordLine(rec())}\n`)
 	})
 })
+
+describe('writeWrapUpNote (design 2026-12-17 §6)', () => {
+	const path = 'Apple/2026-12.md'
+	const header = '# Apple Timer Log 2026-12'
+	const r = rec()
+	const breakRec = rec({ kind: 'break', durationMinutes: 5, startMs: end, endMs: end + 5 * 60_000 })
+	const noteLine = '\t- (note:: 初稿完成)'
+
+	test('append path: record is the last record line → pure append', async () => {
+		io.files.set(path, `${header}\n\n${formatRecordLine(r)}\n`)
+		expect(await storeWith().writeWrapUpNote(r, '初稿完成')).toBe(true)
+		expect(io.files.get(path)!.endsWith(`${noteLine}\n`)).toBe(true)
+		expect(io.calls.filter((c) => c.startsWith('modify'))).toHaveLength(0)
+	})
+	test('insert path: a break record after ours → modify, existing lines byte-identical', async () => {
+		const before = `${header}\n\n${formatRecordLine(r)}\n${formatRecordLine(breakRec)}\n`
+		io.files.set(path, before)
+		expect(await storeWith().writeWrapUpNote(r, '初稿完成')).toBe(true)
+		const after = io.files.get(path)!
+		expect(after).toContain(`${formatRecordLine(r)}\n${noteLine}\n${formatRecordLine(breakRec)}`)
+		expect(io.calls.some((c) => c.startsWith('modify'))).toBe(true)
+		expect(after.replace(`${noteLine}\n`, '')).toBe(before)
+	})
+	test('insert path: peer record interleaved (different author)', async () => {
+		const peer = rec({ author: '别人', startMs: end, endMs: end + 25 * 60_000 })
+		const before = `${header}\n\n${formatRecordLine(r)}\n${formatRecordLine(peer)}\n`
+		io.files.set(path, before)
+		expect(await storeWith().writeWrapUpNote(r, '初稿完成')).toBe(true)
+		const after = io.files.get(path)!
+		expect(after).toContain(`${formatRecordLine(r)}\n${noteLine}\n${formatRecordLine(peer)}`)
+		expect(after.replace(`${noteLine}\n`, '')).toBe(before)
+	})
+	test('note lands after existing interruption children and user bullets', async () => {
+		const before = `${header}\n\n${formatRecordLine(r)}\n\t- (distraction:: 回消息) (at:: 09:12)\n\t- 用户自己的子弹\n${formatRecordLine(breakRec)}\n`
+		io.files.set(path, before)
+		await storeWith().writeWrapUpNote(r, '初稿完成')
+		expect(io.files.get(path)).toContain(
+			`${formatRecordLine(r)}\n\t- (distraction:: 回消息) (at:: 09:12)\n\t- 用户自己的子弹\n${noteLine}\n${formatRecordLine(breakRec)}`,
+		)
+	})
+	test('record not found → false, no writes', async () => {
+		io.files.set(path, `${header}\n\n`)
+		expect(await storeWith().writeWrapUpNote(r, 'x')).toBe(false)
+		expect(io.calls.filter((c) => c.startsWith('append') || c.startsWith('modify'))).toHaveLength(0)
+	})
+	test('file missing → false', async () => {
+		expect(await storeWith().writeWrapUpNote(r, 'x')).toBe(false)
+	})
+	test('idempotent: note child already present → true, zero write calls', async () => {
+		io.files.set(path, `${header}\n\n${formatRecordLine(r)}\n\t- (note:: 旧句子)\n`)
+		expect(await storeWith().writeWrapUpNote(r, '新句子')).toBe(true)
+		expect(io.calls.filter((c) => c.startsWith('append') || c.startsWith('modify'))).toHaveLength(0)
+		expect(io.files.get(path)).toContain('旧句子')
+	})
+	test('logging off → false, zero calls', async () => {
+		expect(await storeWith({ enableLogging: false }).writeWrapUpNote(r, 'x')).toBe(false)
+		expect(io.calls).toHaveLength(0)
+	})
+	test('empty/whitespace note → false, zero calls', async () => {
+		expect(await storeWith().writeWrapUpNote(r, '   ')).toBe(false)
+		expect(io.calls).toHaveLength(0)
+	})
+	test('daily rotation: note goes to the record START day file, not today', async () => {
+		const lateStart = new Date(2026, 11, 1, 23, 50).getTime()
+		const lateEnd = lateStart + 25 * 60_000
+		const lateRec = rec({ startMs: lateStart, endMs: lateEnd })
+		const dayPath = 'Apple/2026-12-01.md'
+		io.files.set(dayPath, `# Apple Timer Log 2026-12-01\n\n${formatRecordLine(lateRec)}\n`)
+		expect(await storeWith({ rotation: 'daily' }).writeWrapUpNote(lateRec, '跨午夜')).toBe(true)
+		expect(io.files.get(dayPath)!.endsWith('\t- (note:: 跨午夜)\n')).toBe(true)
+		expect(io.files.has('Apple/2026-12-02.md')).toBe(false)
+	})
+	test('trailing blank lines after child block → insert path (note glued to record)', async () => {
+		io.files.set(path, `${header}\n\n${formatRecordLine(r)}\n\n\n`)
+		await storeWith().writeWrapUpNote(r, 'x')
+		expect(io.files.get(path)).toBe(`${header}\n\n${formatRecordLine(r)}\n\t- (note:: x)\n\n\n`)
+	})
+	test('file without trailing newline → append prepends newline, no concatenation', async () => {
+		io.files.set(path, `${header}\n\n${formatRecordLine(r)}`)
+		await storeWith().writeWrapUpNote(r, 'x')
+		expect(io.files.get(path)!.endsWith(`${formatRecordLine(r)}\n\t- (note:: x)\n`)).toBe(true)
+	})
+	test('author mismatch on same start/end → false', async () => {
+		io.files.set(path, `${header}\n\n${formatRecordLine({ ...r, author: '别人' })}\n`)
+		expect(await storeWith().writeWrapUpNote({ ...r, author: '我' }, 'x')).toBe(false)
+	})
+	test('IO error propagates', async () => {
+		io.files.set(path, `${header}\n\n${formatRecordLine(r)}\n`)
+		io.appendError = new Error('disk full')
+		await expect(storeWith().writeWrapUpNote(r, 'x')).rejects.toThrow('disk full')
+	})
+})

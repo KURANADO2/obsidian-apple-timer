@@ -1,8 +1,9 @@
 import { TFile, Vault } from 'obsidian'
 import { childIndentFor } from '../anchor/taskLine'
+import { formatDateTimeOffset } from '../format/time'
 import type { Settings } from '../settings'
 import type { SessionRecord } from '../types'
-import { fileHeaderLine, formatInterruptionChildLines, formatRecordLine, formatTaskChildLine, rotationFilePath } from './format'
+import { fileHeaderLine, formatInterruptionChildLines, formatNoteChildLine, formatRecordLine, formatTaskChildLine, rotationFilePath } from './format'
 
 /**
  * Thin IO seam so RecordStore logic is testable with an in-memory fake.
@@ -110,6 +111,53 @@ export class RecordStore {
 		) {
 			await this.insertTaskChildLine(r.taskPath, r.taskBlockId, formatTaskChildLine(r))
 		}
+	}
+
+	/**
+	 * Append the wrap-up note child line under its record (design 2026-12-17 §6).
+	 * The record was written at focus-completed; by submit time a break record or
+	 * a peer copy may sit after it, so two paths: pure append when the record is
+	 * still the file's last record line, otherwise a targeted insert that leaves
+	 * every existing line byte-identical. Returns true when written OR already
+	 * present (idempotent); false when nothing was written (logging off, empty
+	 * note, record not found). IO errors propagate — main surfaces them.
+	 */
+	async writeWrapUpNote(r: SessionRecord, note: string): Promise<boolean> {
+		const s = this.getSettings()
+		if (!s.enableLogging) return false
+		const line = formatNoteChildLine(note)
+		if (line === null) return false
+		const filePath = rotationFilePath(s.recordFolder, s.rotation, r.startMs)
+		const content = await this.io.read(filePath)
+		if (content === null) return false
+		const lines = content.split('\n')
+		const startLit = `(start:: ${formatDateTimeOffset(r.startMs)})`
+		const endLit = `(end:: ${formatDateTimeOffset(r.endMs)})`
+		const i = lines.findIndex((l) =>
+			l.startsWith('- 🍎') && l.includes(startLit) && l.includes(endLit)
+			&& (r.author !== '' ? l.includes(`(author:: ${r.author})`) : !l.includes('(author:: ')))
+		if (i < 0) return false
+		// contiguous child block: every following indented bullet (interruption
+		// children AND the user's own nested bullets); blank/prose/next record ends it
+		let j = i
+		while (j + 1 < lines.length && /^[ \t]+- /.test(lines[j + 1])) j++
+		for (let k = i + 1; k <= j; k++) if (lines[k].includes('(note:: ')) return true
+		const tail = lines.slice(j + 1)
+		if (tail.length <= 1 && tail.every((l) => l === '')) {
+			// append path: our record is the last record line, nothing but its
+			// children (and at most the file-final newline) after it
+			await this.io.append(filePath, `${content.endsWith('\n') ? '' : '\n'}${line}\n`)
+		} else {
+			// insert path: only the new line is added; existing lines untouched.
+			// j is closed over from the read above — same trust window as
+			// insertTaskChildLine (no lock between read and modify)
+			await this.io.modify(filePath, (c) => {
+				const ls = c.split('\n')
+				ls.splice(j + 1, 0, line)
+				return ls.join('\n')
+			})
+		}
+		return true
 	}
 
 	/**
