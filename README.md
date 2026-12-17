@@ -14,6 +14,7 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 - **Status bar mini timer** — `🍎 12:34` while focusing, `🍏 04:32` on breaks; click to open the panel; can be turned off
 - **Optional title** — start a focus session with or without a name (the title is never mandatory)
 - **Full session discipline** — pause/resume, abandon (recorded with actual elapsed minutes), skip break, `Interrupted +1` counter (the running count shows on the button and lands in the record's `interruptions` field), long break every N focus sessions
+- **Progress diary** — after each completed focus, an optional one-line "what moved forward?" note lands under the record, so months later you see not just minutes invested but what they bought
 - **Task anchors** — right-click any `- [ ]` task line to start an anchored focus session; a `^apple-xxxxxx` block reference is appended (reused on later sessions; older `^pomo-…` references keep working) and a summary child line is written under the task when the session completes. Your task text itself is never modified
 - **Markdown log** — every completed focus session is appended as a dataview-friendly list item in `Apple/YYYY-MM.md` (rotation: none/daily/monthly/yearly); completed breaks are logged too, marked 🍏 instead of 🍎; append-only writes, safe for iCloud/git-synced vaults
 - **Stats code block** — a GitHub-style heatmap, year tree or week orchard of your focus history right inside any note via an `apple-stats` code block, zero dependencies (no Dataview needed); see [Stats code block](#stats-code-block)
@@ -93,6 +94,17 @@ Break rows start with 🍏 and carry `(kind:: break)`; every row writes `kind`, 
 | `at` | local `HH:mm` string of the moment you pressed the button (deliberately not a date object — the child hangs under a dated record line) |
 
 Child lines are separate list items with their own fields, so dataviewjs can query them per interruption (`file.lists` FLATTEN). Notes stay local — records shared with peers carry the count only. Abandoned sessions carry child lines too; break rows never do.
+
+**Progress note child line** (wrap-up note): when a focus session completes, the panel offers an optional one-line "What moved forward?" input — answer with a sentence and it is appended as an indented child line under that record line (after any interruption children; the record line itself is unchanged). Skip (Esc, empty Enter, or the Skip button) writes nothing; at most one note per record. The text is sanitized like `title`, and the note carries no `at::` field, so it is never confused with an interruption child. Notes stay local — records shared with peers never carry them. Only completed (`done`) focus sessions are asked; abandoned sessions and break rows are not. Can be disabled in Settings → **Ask what moved forward**.
+
+```markdown
+- 🍎 (title:: Write the design doc) (start:: 2026-12-01T10:00:00+08:00) (end:: 2026-12-01T10:25:00+08:00) (dur:: 25) (status:: done) (kind:: focus)
+	- (note:: Finished the first draft, still need to verify the numbers)
+```
+
+| Field | Meaning |
+|---|---|
+| `note` | what the session moved forward; sanitized like `title`; queryable via `file.lists` FLATTEN like interruption children |
 
 **Task child line** (written under the anchored task on completion, indented one level deeper than the task line and matching its tab/space style, never on abandoned sessions; can be disabled):
 
