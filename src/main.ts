@@ -184,6 +184,10 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	todayStats = { count: 0, minutes: 0 }
 	private statsDay = ''
 
+	/** the just-completed focus awaiting an optional wrap-up note (design 2026-12-17 §7.1);
+	 * lives only in memory — never persisted, cleared on the next focus-started */
+	private pendingWrapUp: SessionRecord | null = null
+
 	/**
 	 * authoritative in-memory copy of data.json, loaded once at startup —
 	 * every save path mutates this object and writes it whole, so concurrent
@@ -301,6 +305,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				pickTaskAnchor: () => pickTaskAnchorViaModal(this.app, this.settings),
 				getActiveFileAnchor: () => anchorFromActiveFile(this.app),
 				getPresence: () => this.getPresencePanelState(),
+				getWrapUpPending: () => this.pendingWrapUp !== null,
+				submitWrapUp: (text) => { void this.submitWrapUp(text) },
+				dismissWrapUp: () => this.dismissWrapUp(),
 			})
 		)
 
@@ -787,6 +794,11 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	private async handleEngineEvent(event: TimerEvent): Promise<void> {
 		const s = this.settings
 		switch (event.type) {
+			case 'focus-started': {
+				// the wrap-up window closes when the next focus begins (design §7.3)
+				this.pendingWrapUp = null
+				break
+			}
 			case 'focus-completed':
 			case 'focus-abandoned': {
 				const record = event.record
@@ -798,6 +810,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 						await this.store.write(record)
 						this.statsBlocks.markDirty()
 						this.badges.markDirty()
+						// offer the wrap-up note only after the record is safely on disk
+						if (s.askWrapUpNote && s.enableLogging) this.pendingWrapUp = record
 					} catch (e) {
 						// IO failures surface to the user, never swallowed (Review Focus 3)
 						new Notice(`Apple Timer: failed to save record — ${errMsg(e)}`)
@@ -847,6 +861,31 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		// every event refreshes the UI and persists the snapshot
 		this.refreshUI()
 		await this.snapshots.save()
+	}
+
+	/** submit the pending wrap-up note (design 2026-12-17 §7.1); IO errors keep
+	 * pending so the user can retry, a missing record clears it with a Notice */
+	private async submitWrapUp(text: string): Promise<void> {
+		const r = this.pendingWrapUp
+		if (r === null) return
+		try {
+			const ok = await this.store.writeWrapUpNote(r, text)
+			if (ok) {
+				this.statsBlocks.markDirty()
+				this.badges.markDirty()
+			} else {
+				new Notice('Apple Timer: the record is no longer in the log — note not saved')
+			}
+			this.pendingWrapUp = null
+			this.refreshUI()
+		} catch (e) {
+			new Notice(`Apple Timer: failed to save note — ${errMsg(e)}`)
+		}
+	}
+
+	private dismissWrapUp(): void {
+		this.pendingWrapUp = null
+		this.refreshUI()
 	}
 
 	/** the shared discrete structure entry (panel design §5.3/§8 R2): engine

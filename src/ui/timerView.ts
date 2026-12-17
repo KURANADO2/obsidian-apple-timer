@@ -36,6 +36,10 @@ export interface TimerViewCtx {
 	getActiveFileAnchor(): Anchor | null
 	/** null = presence off (or watch off) → the peers section is not rendered */
 	getPresence?: () => PresencePanelState | null
+	/** wrap-up note (design 2026-12-17): pending flag + submit/dismiss actions from main */
+	getWrapUpPending?: () => boolean
+	submitWrapUp?: (text: string) => void
+	dismissWrapUp?: () => void
 }
 
 /** open (or focus) the timer panel in the right sidebar */
