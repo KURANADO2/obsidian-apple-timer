@@ -9,6 +9,7 @@ import type { HeatmapCell, HeatmapModel } from '../records/heatmap'
 import { buildOrchardModel, lruSet } from '../records/orchard'
 import { buildWeekOrchardModel } from '../records/weekOrchard'
 import { buildCalibrationModel } from '../records/calibration'
+import { buildInterruptionsModel } from '../records/interruptions'
 import { anchorPaths } from '../records/taskFacts'
 import type { TaskFactIndex } from '../records/taskFacts'
 import type { RecordIndex } from '../records/index'
@@ -18,6 +19,7 @@ import type { OrchardPrev } from './orchardBlock'
 import { renderWeekOrchardDom } from './weekOrchardBlock'
 import type { WeekPrev } from './weekOrchardBlock'
 import { renderCalibrationDom } from './calibrationBlock'
+import { renderInterruptionsDom } from './interruptionsBlock'
 
 export interface StatsBlockDeps {
 	app: App
@@ -123,6 +125,11 @@ export class StatsBlockRegistry {
 				if (!block.el.isConnected) return
 				const model = buildCalibrationModel(records, facts, this.deps.getSettings().author)
 				renderCalibrationDom(block.el, model, params.warnings)
+				return
+			}
+			if (params.view === 'interruptions') {
+				const model = buildInterruptionsModel(params, records, Date.now())
+				renderInterruptionsDom(block.el, model, params.warnings)
 				return
 			}
 			const model = buildHeatmapModel(params, records, this.deps.getSettings(), Date.now())

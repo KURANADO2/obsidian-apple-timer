@@ -603,6 +603,123 @@ body.theme-dark .at-stats {
 	color: var(--text-faint);
 }
 
+/* ---- interruptions view (design 2026-12-17): static text + CSS-variable bars ---- */
+.at-int-headline {
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+	margin-bottom: 8px;
+}
+
+.at-int-empty {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}
+
+.at-int-hours {
+	display: flex;
+	align-items: flex-end;
+	gap: 1px;
+	height: 40px;
+	margin-bottom: 2px;
+}
+
+.at-int-hour {
+	flex: 1;
+	height: var(--at-int-h, 0%);
+	min-height: 1px;
+	background: var(--interactive-accent);
+	opacity: 0.55;
+	border-radius: 1px;
+}
+
+.at-int-hour-labels {
+	display: flex;
+	gap: 1px;
+	margin-bottom: 8px;
+}
+
+.at-int-hour-labels span {
+	flex: 1;
+	text-align: center;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+}
+
+.at-int-split {
+	margin-bottom: 8px;
+}
+
+.at-int-split-bar {
+	display: flex;
+	height: 8px;
+	border-radius: 4px;
+	overflow: hidden;
+	margin-bottom: 4px;
+}
+
+.at-int-seg {
+	width: var(--at-int-w, 0%);
+}
+
+.at-int-seg-internal {
+	background: var(--color-green);
+}
+
+.at-int-seg-external {
+	background: var(--color-orange);
+}
+
+.at-int-seg-unclassified {
+	background: var(--text-faint);
+}
+
+.at-int-split-text {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.at-int-ranking {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.at-int-rank {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.at-int-rank-label {
+	flex: 0 0 88px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-normal);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.at-int-rank-track {
+	flex: 1;
+	height: 8px;
+	background: var(--background-modifier-border);
+	border-radius: 4px;
+	overflow: hidden;
+}
+
+.at-int-rank-fill {
+	width: var(--at-int-w, 0%);
+	height: 100%;
+	background: var(--interactive-accent);
+	border-radius: 4px;
+}
+
+.at-int-rank-count {
+	flex: 0 0 auto;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
 /* Hide dataview's estimate chip: the 🎯 badge is the single estimate display
    (badge-icon design 2026-12-15). Visual only — the field stays in the file
    and queryable. If a future dataview drops data-dv-key the chip reappears
