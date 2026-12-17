@@ -1,6 +1,7 @@
 import { App, Editor, Modal, Notice, Platform, Plugin, requestUrl } from 'obsidian'
 import { anchorFromActiveFile, anchorFromTask, getTaskContextAtCursor } from './anchor/editor'
 import { ensureBlockId, newBlockId, parseTaskEstimate, setTaskEstimate } from './anchor/taskLine'
+import { broadcastName, shouldBroadcast } from './broadcast'
 import { dayKey } from './format/time'
 import { PresenceClient, type HttpResult, type PresenceHttp } from './presence/client'
 import { mergeByPerson, upsertSlots, visibleDiscovered, type PresencePanelState, type SlotEntry } from './presence/peerStore'
@@ -285,6 +286,14 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		// with the master switch off `presence` is null and this is a no-op
 		this.engine.on(() => {
 			this.presence?.notifyEngineEvent()
+		})
+		// public broadcast (start-anywhere spec §5.2): a pure subscriber like
+		// presence — synchronous side channel, never blocks the async record
+		// funnel; tick is excluded so subscribers don't run every second
+		this.engine.on((event) => {
+			if (shouldBroadcast(event.type)) {
+				this.app.workspace.trigger(broadcastName(event.type), event)
+			}
 		})
 
 		this.snapshots = new SnapshotPersistence(
