@@ -1,5 +1,6 @@
 import { App, ItemView, Platform, TFile, WorkspaceLeaf } from 'obsidian'
 import type { PresencePanelState } from '../presence/peerStore'
+import type { InviteRowModel } from '../presence/invite'
 import type { ReasonChip } from '../records/interruptions'
 import type { Settings } from '../settings'
 import type { SoundPlayer } from '../sound/sound'
@@ -38,6 +39,10 @@ export interface TimerViewCtx {
 	getActiveFileAnchor(): Anchor | null
 	/** null = presence off (or watch off) → the peers section is not rendered */
 	getPresence?: () => PresencePanelState | null
+	/** sync-focus (design 2026-12-18): slim invite row state + actions from main */
+	getSyncInvite?: () => InviteRowModel | null
+	syncInviteAction?: (action: 'join' | 'leave' | 'ignore' | 'cancel') => void
+	openInviteModal?: () => void
 	/** wrap-up note (design 2026-12-17): pending flag + submit/dismiss actions from main */
 	getWrapUpPending?: () => boolean
 	submitWrapUp?: (text: string) => void

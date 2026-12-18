@@ -5,6 +5,9 @@ import { broadcastName, shouldBroadcast } from './broadcast'
 import { dayKey } from './format/time'
 import { PresenceClient, type HttpResult, type PresenceHttp } from './presence/client'
 import { mergeByPerson, upsertSlots, visibleDiscovered, type PresencePanelState, type SlotEntry } from './presence/peerStore'
+import { InviteGuest, InviteHost, buildInviteRowModel, syncFeatureEnabled, yieldAction, type InviteRowModel } from './presence/invite'
+import { estimateOffset, toLocalStart } from './presence/clockOffset'
+import type { InviteWire } from './presence/protocol'
 import {
 	DEVICE_SUFFIX_KEY,
 	REQUEST_TIMEOUT_MS,
@@ -34,6 +37,7 @@ import { clampDurationMs } from './timer/duration'
 import { ExpiredSessionModal } from './ui/restartModal'
 import { ConfirmModal } from './ui/confirmModal'
 import { EstimateModal } from './ui/estimateModal'
+import { InviteModal } from './ui/inviteModal'
 import { StatusBarDisplay } from './ui/statusBar'
 import { StatsBlockRegistry } from './ui/statsBlock'
 import { BadgeRegistry } from './ui/badgeRegistry'
@@ -214,6 +218,15 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	/** dedup keys for peer-copied records, persisted in data.json (design §5.4.3) */
 	private copiedKeys: string[] = []
 
+	// ---- sync-focus state (design 2026-12-18; memory-only, restart = leave) ----
+	private inviteHost: InviteHost | null = null
+	private inviteGuest = new InviteGuest()
+	private syncOffset: number | null = null
+	private syncStartTimerId: number | null = null
+	private syncTimerInviteId: string | null = null
+	private syncedInviteId: string | null = null
+	private syncReleaseTimerId: number | null = null
+
 	async onload(): Promise<void> {
 		this.data = ((await this.loadData()) ?? {}) as PluginData
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, this.data.settings ?? {})
@@ -287,6 +300,15 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.engine.on(() => {
 			this.presence?.notifyEngineEvent()
 		})
+		// sync-focus: the synced session ending (done or abandoned) clears the
+		// marker so the row falls back and peers stop counting me as synced
+		this.engine.on((event) => {
+			if ((event.type === 'focus-completed' || event.type === 'focus-abandoned') && this.syncedInviteId !== null) {
+				this.syncedInviteId = null
+				this.inviteGuest.endSynced()
+				this.presence?.notifyEngineEvent()
+			}
+		})
 		// public broadcast (start-anywhere spec §5.2): a pure subscriber like
 		// presence — synchronous side channel, never blocks the async record
 		// funnel; tick is excluded so subscribers don't run every second
@@ -319,6 +341,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				pickTaskAnchor: () => pickTaskAnchorVaultWide(this.app, this.settings),
 				getActiveFileAnchor: () => anchorFromActiveFile(this.app),
 				getPresence: () => this.getPresencePanelState(),
+				getSyncInvite: () => this.getSyncInvite(),
+				syncInviteAction: (action) => this.syncInviteAction(action),
+				openInviteModal: () => this.openInviteModal(),
 				getWrapUpPending: () => this.pendingWrapUp !== null,
 				submitWrapUp: (text) => { void this.submitWrapUp(text) },
 				dismissWrapUp: () => this.dismissWrapUp(),
@@ -492,6 +517,13 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			},
 		})
 
+		// sync-focus room invite (design 2026-12-18 §6.3); gated inside openInviteModal
+		this.addCommand({
+			id: 'invite-room-focus',
+			name: 'Invite room to focus together',
+			callback: () => this.openInviteModal(),
+		})
+
 		// system-wide start entry (start-anywhere spec §5.1): shortcuts, Alfred,
 		// calendar automations — start-only, never interrupts a running phase
 		this.registerObsidianProtocolHandler('apple-timer', (params) => this.handleUriStart(params))
@@ -505,6 +537,11 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 	onunload(): void {
 		this.stopPresence()
+		this.clearSyncTimer()
+		if (this.syncReleaseTimerId !== null) {
+			window.clearTimeout(this.syncReleaseTimerId)
+			this.syncReleaseTimerId = null
+		}
 		this.snapshots?.dispose()
 		this.statsBlocks?.dispose()
 		this.badges?.dispose()
@@ -530,6 +567,14 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		// change; startPresence() no-ops while the master switch is off
 		this.stopPresence()
 		this.startPresence()
+		// sync-focus: commitments survive settings saves, but a disabled feature
+		// releases everything — no orphan timers, no ghost broadcasts (§6.13)
+		if (!syncFeatureEnabled(this.settings)) {
+			this.clearSyncTimer()
+			this.inviteHost = null
+			this.inviteGuest.leave()
+			this.syncedInviteId = null
+		}
 		// structure entry ① (panel design §8 R2): setConfig/setTitle emit no engine
 		// event, so the panel's structure regions (watchPeers section, cycle style,
 		// durations, waiting planned total) must be notified here — the retired
@@ -566,13 +611,40 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				shareTitleWith: this.settings.shareTitleWith,
 				shareRecordsWith: this.settings.shareRecordsWith,
 			}),
-			// sync-focus: real host/guest wiring lands in Task 10; empty until then
-			getSync: () => ({}),
+			// sync-focus outbound: host invite + guest joined + the shared synced
+			// marker (initiator and joiner alike, design §6.6)
+			getSync: () => ({
+				...this.inviteHost?.outbound(Date.now(), this.syncOffset),
+				...this.inviteGuest.outbound(),
+				...(this.syncedInviteId !== null ? { synced: this.syncedInviteId } : {}),
+			}),
 			personId: this.personId,
 			deviceSuffix: this.deviceSuffix,
 			device: this.deviceKind,
 			onRoom: (room) => {
 				this.presenceSlots = upsertSlots(this.presenceSlots, room, Date.now())
+				// sync-focus: clock-offset sample + guest state machine on every
+				// FRESH room (own network down = no onRoom = commitment kept, §6.11)
+				this.syncOffset = estimateOffset(Date.now(), room.relayNow) ?? this.syncOffset
+				const guestBefore = this.inviteGuest.state.phase
+				const guestInviteId = this.inviteGuest.state.invite?.id ?? null
+				this.inviteGuest.onRoom(this.presenceSlots, this.personId, Date.now(), {
+					pollIntervalMs: this.settings.pollIntervalSec * 1000,
+					offset: this.syncOffset,
+					receiveInvites: this.settings.receiveInvites,
+				})
+				if ((guestBefore === 'joined' || guestBefore === 'synced') && this.inviteGuest.state.phase === 'none') {
+					// released by positive evidence — drop only the guest's own timer
+					if (this.syncTimerInviteId === guestInviteId) this.clearSyncTimer()
+					if (guestBefore === 'synced' && this.syncedInviteId === guestInviteId) this.syncedInviteId = null
+				}
+				if (this.inviteGuest.state.releaseReason !== null && this.syncReleaseTimerId === null) {
+					this.syncReleaseTimerId = window.setTimeout(() => {
+						this.syncReleaseTimerId = null
+						this.inviteGuest.clearRelease()
+						this.refreshUI()
+					}, 10_000)
+				}
 				for (const member of room.members) {
 					if (member.personId === this.personId) continue
 					this.presenceDiscovered.set(member.personId, member.presence.name)
@@ -663,6 +735,108 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				pollIntervalMs: this.settings.pollIntervalSec * 1000,
 			}),
 		}
+	}
+
+	// ---- sync-focus glue (design 2026-12-18 §6.10/§8) ----
+
+	private getSyncInvite(): InviteRowModel | null {
+		const snap = this.engine.getSnapshot()
+		const remainingMs = snap.running && snap.endsAtMs !== null
+			? Math.max(0, snap.endsAtMs - Date.now())
+			: snap.remainingMs ?? 0
+		return buildInviteRowModel({
+			host: this.inviteHost,
+			guest: this.inviteGuest,
+			slots: this.presenceSlots,
+			myPersonId: this.personId,
+			enginePhase: snap.phase,
+			engineRemainingMs: remainingMs,
+			nowLocalMs: Date.now(),
+			offset: this.syncOffset,
+			pollIntervalMs: this.settings.pollIntervalSec * 1000,
+			featureEnabled: syncFeatureEnabled(this.settings),
+		})
+	}
+
+	private syncInviteAction(action: 'join' | 'leave' | 'ignore' | 'cancel'): void {
+		if (action === 'join') {
+			if (this.inviteGuest.join(Date.now(), this.syncOffset)) {
+				const local = this.inviteGuest.localStartMs(this.syncOffset)
+				const inv = this.inviteGuest.state.invite
+				if (local !== null && inv !== null) this.scheduleSyncStart(local, inv)
+				this.presence?.notifyEngineEvent()
+			}
+		} else if (action === 'leave') {
+			const invId = this.inviteGuest.state.invite?.id ?? null
+			this.inviteGuest.leave()
+			if (this.syncTimerInviteId === invId) this.clearSyncTimer()
+			this.presence?.notifyEngineEvent()
+		} else if (action === 'ignore') {
+			this.inviteGuest.ignore()
+		} else {
+			this.inviteHost?.cancel(Date.now(), this.syncOffset)
+			this.clearSyncTimer()
+			this.presence?.notifyEngineEvent()
+		}
+		this.refreshUI()
+	}
+
+	private openInviteModal(): void {
+		if (!syncFeatureEnabled(this.settings)) {
+			new Notice('Apple Timer: enable presence, broadcasting and watching peers to focus together')
+			return
+		}
+		new InviteModal(this.app, (leadMs) => this.hostInvite(leadMs)).open()
+	}
+
+	private hostInvite(leadMs: number): void {
+		if (this.inviteHost === null) this.inviteHost = new InviteHost(this.personId)
+		const invite = this.inviteHost.create({
+			leadMs,
+			focusMs: this.engine.plannedTotalMs(),
+			nowLocalMs: Date.now(),
+			offset: this.syncOffset,
+		})
+		// the initiator is a participant too — same yield-at-T path (spec §5.6)
+		this.scheduleSyncStart(toLocalStart(invite.startAtMs, this.syncOffset), invite)
+		this.presence?.notifyEngineEvent()
+		this.refreshUI()
+	}
+
+	private scheduleSyncStart(localStartMs: number, invite: InviteWire): void {
+		this.clearSyncTimer()
+		this.syncTimerInviteId = invite.id
+		const delay = Math.max(0, localStartMs - Date.now())
+		this.syncStartTimerId = window.setTimeout(() => {
+			this.syncStartTimerId = null
+			this.syncTimerInviteId = null
+			this.handleSyncStart(invite)
+		}, delay)
+	}
+
+	private clearSyncTimer(): void {
+		if (this.syncStartTimerId !== null) {
+			window.clearTimeout(this.syncStartTimerId)
+			this.syncStartTimerId = null
+		}
+		this.syncTimerInviteId = null
+	}
+
+	/** gathering instant: yield the current session, then start the synced focus.
+	 * Never checks relay reachability — the commitment is local (anti-goal 5). */
+	private handleSyncStart(invite: InviteWire): void {
+		this.sound.unlock()
+		const action = yieldAction(this.engine.getSnapshot().phase)
+		if (action === 'abandon') this.engine.abandon()
+		else if (action === 'skip-break') this.engine.skipBreak(false)
+		this.engine.editPendingDuration(invite.focusMs)
+		this.engine.startFocus({ title: '', anchor: null })
+		if (this.inviteGuest.state.phase === 'joined' && this.inviteGuest.state.invite?.id === invite.id) {
+			this.inviteGuest.markSynced()
+		}
+		this.syncedInviteId = invite.id
+		this.presence?.notifyEngineEvent()
+		this.refreshUI()
 	}
 
 	// ---- SettingsHost presence actions (settings.ts renders, main.ts acts) ----
