@@ -7,6 +7,9 @@
  * Shared constants with the plugin client (src/presence/protocol.ts) — keep in sync:
  * name ≤40 both ends; private title/task: client cuts at 80, relay defends at 200;
  * body limit 64KB (tests/relayIntegration.test.ts cross-checks these values).
+ * Sync-focus public fields (invite/joined/synced, design 2026-12-18 §7):
+ * invite.id ≤128, focusMs > 0 ≤ 24h (fractional minutes legal), startAtMs on the
+ * relay clock; joined/synced strings ≤128. Bad fields drop, never sink the message.
  */
 import { createHash, timingSafeEqual } from 'node:crypto'
 
@@ -18,6 +21,10 @@ const PERSON_ID_MAX = 128
 const SLOT_ID_MAX = 256
 /** settled records per private entry — mirrors src/presence/protocol.ts RECS_MAX */
 export const RECS_MAX = 4
+/** invite id / joined / synced cap — mirrors protocol.ts INVITE_ID_MAX */
+export const INVITE_ID_MAX = 128
+/** focusMs cap (24h) — mirrors protocol.ts FOCUS_MS_MAX; fractional minutes legal */
+export const FOCUS_MS_MAX = 86400000
 const REC_STATUSES = new Set(['done', 'abandoned'])
 const REC_KINDS = new Set(['focus', 'break'])
 const DEVICES = new Set(['desktop', 'ios', 'android'])
@@ -85,6 +92,29 @@ function sanitizeSettledRecord(raw) {
 }
 
 /**
+ * Validate one sync-focus invite (design 2026-12-18 §7) — mirrors the client's
+ * sanitizeInvite in src/presence/protocol.ts. Off-shape → null; the caller
+ * drops the field without sinking the message. focusMs is NOT rounded.
+ */
+function sanitizeInvite(raw) {
+	if (!isPlainObject(raw)) return null
+	if (typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > INVITE_ID_MAX) return null
+	if (!isNonNegativeNumber(raw.startAtMs)) return null
+	if (typeof raw.focusMs !== 'number' || !Number.isFinite(raw.focusMs) || raw.focusMs <= 0 || raw.focusMs > FOCUS_MS_MAX) return null
+	const clean = { id: raw.id, startAtMs: raw.startAtMs, focusMs: raw.focusMs }
+	if (raw.cancelled !== undefined) {
+		if (typeof raw.cancelled !== 'boolean') return null
+		if (raw.cancelled) clean.cancelled = true
+	}
+	return clean
+}
+
+/** joined/synced pass through only as non-empty strings within the id cap */
+function sanitizeSyncId(raw) {
+	return typeof raw === 'string' && raw.length >= 1 && raw.length <= INVITE_ID_MAX ? raw : undefined
+}
+
+/**
  * Validate + sanitize one POST body into the canonical stored shape.
  * Strict on types and enums (anything off-spec is a broken or hostile client);
  * lenient only where the spec says to cut down instead of rejecting (text lengths).
@@ -119,6 +149,15 @@ export function validatePresenceMessage(raw) {
 		cycleIndex: raw.cycleIndex,
 		today: { count: Math.floor(raw.today.count), minutes: Math.floor(raw.today.minutes) },
 	}
+
+	// sync-focus public fields (design §7): bad fields drop silently, the
+	// presence update itself survives — same leniency as private entries
+	const invite = sanitizeInvite(raw.invite)
+	if (invite !== null) message.invite = invite
+	const joined = sanitizeSyncId(raw.joined)
+	if (joined !== undefined) message.joined = joined
+	const synced = sanitizeSyncId(raw.synced)
+	if (synced !== undefined) message.synced = synced
 
 	if (raw.private !== undefined) {
 		if (!isPlainObject(raw.private)) return bad()
@@ -176,6 +215,11 @@ export function upsertSlot(room, message, seenAt) {
 			remainingMs: message.remainingMs,
 			cycleIndex: message.cycleIndex,
 			today: { ...message.today },
+			// sync-focus public fields ride the presence (renderRoom's shallow
+			// spread forwards them; they are NOT part of the per-me private channel)
+			...(message.invite !== undefined ? { invite: { ...message.invite } } : {}),
+			...(message.joined !== undefined ? { joined: message.joined } : {}),
+			...(message.synced !== undefined ? { synced: message.synced } : {}),
 		},
 		private: priv,
 	})

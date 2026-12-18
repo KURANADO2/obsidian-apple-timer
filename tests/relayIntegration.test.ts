@@ -249,3 +249,33 @@ describe('CLI', () => {
 		expect(result.stderr).toContain('RELAY_TOKEN')
 	})
 })
+
+describe('sync-focus public fields end to end (design 2026-12-18 §7)', () => {
+	test('invite/joined/synced ride POST → GET without me (public channel)', async () => {
+		const invite = { id: 'sync.dev1-1', startAtMs: Date.now() + 300000, focusMs: 1500000 }
+		const post = await fetch(`${base}/apple-presence/v1/presence`, {
+			method: 'POST',
+			headers: authHeaders(),
+			body: JSON.stringify(validMessage({ id: 'sync.dev1', personId: 'sync', invite, joined: 'other-1', synced: 'other-2' })),
+		})
+		expect(post.status).toBe(200)
+		const room = await (await fetch(`${base}/apple-presence/v1/room`, { headers: authHeaders() })).json()
+		const member = room.members.find((m: { id: string }) => m.id === 'sync.dev1')
+		expect(member.presence.invite).toEqual(invite)
+		expect(member.presence.joined).toBe('other-1')
+		expect(member.presence.synced).toBe('other-2')
+		expect('private' in member).toBe(false)
+	})
+	test('malformed invite dropped by relay, slot still served (Review Focus 2)', async () => {
+		const post = await fetch(`${base}/apple-presence/v1/presence`, {
+			method: 'POST',
+			headers: authHeaders(),
+			body: JSON.stringify(validMessage({ id: 'badinv.dev1', personId: 'badinv', invite: { id: 'x', startAtMs: 1, focusMs: -5 } })),
+		})
+		expect(post.status).toBe(200)
+		const room = await (await fetch(`${base}/apple-presence/v1/room`, { headers: authHeaders() })).json()
+		const member = room.members.find((m: { id: string }) => m.id === 'badinv.dev1')
+		expect(member).toBeTruthy()
+		expect(member.presence.invite).toBeUndefined()
+	})
+})

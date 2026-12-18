@@ -252,3 +252,78 @@ describe('validatePresenceMessage — settled records channel (design §5.3)', (
 		expect(privOf(r).recs[0].title).toBe('t'.repeat(200))
 	})
 })
+
+describe('validatePresenceMessage — sync-focus public fields (design 2026-12-18 §7)', () => {
+	const invite = (over: Record<string, unknown> = {}) => ({
+		id: 'p1-123', startAtMs: 1000, focusMs: 1_500_000, ...over,
+	})
+
+	test('pinned caps mirror the client constants', () => {
+		expect(core.INVITE_ID_MAX).toBe(128)
+		expect(core.FOCUS_MS_MAX).toBe(86400000)
+	})
+
+	test('valid invite preserved (incl. seconds-mode and fractional minutes)', () => {
+		for (const focusMs of [1_500_000, 30_000, 1_530_000]) {
+			const r = core.validatePresenceMessage(validMessage({ invite: invite({ focusMs }) }))
+			expect(r.ok).toBe(true)
+			expect(r.message.invite).toEqual(invite({ focusMs }))
+		}
+	})
+
+	test('cancelled:true preserved, cancelled:false omitted', () => {
+		const r1 = core.validatePresenceMessage(validMessage({ invite: invite({ cancelled: true }) }))
+		expect(r1.message.invite).toEqual(invite({ cancelled: true }))
+		const r2 = core.validatePresenceMessage(validMessage({ invite: invite({ cancelled: false }) }))
+		expect(r2.message.invite).toEqual(invite())
+	})
+
+	test('bad invite dropped, message still ok (Review Focus 2)', () => {
+		const bads = [
+			invite({ focusMs: -5 }),
+			invite({ focusMs: 0 }),
+			invite({ focusMs: 86400001 }),
+			invite({ id: 'x'.repeat(129) }),
+			invite({ id: '' }),
+			invite({ startAtMs: -1 }),
+			invite({ cancelled: 'yes' }),
+			'nope',
+		]
+		for (const bad of bads) {
+			const r = core.validatePresenceMessage(validMessage({ invite: bad, joined: 'p2-9' }))
+			expect(r.ok).toBe(true)
+			expect(r.message.invite).toBeUndefined()
+			expect(r.message.joined).toBe('p2-9')
+		}
+	})
+
+	test('joined/synced: valid strings kept, non-string or over-length dropped', () => {
+		const good = core.validatePresenceMessage(validMessage({ joined: 'p2-9', synced: 'p3-9' }))
+		expect(good.message.joined).toBe('p2-9')
+		expect(good.message.synced).toBe('p3-9')
+		for (const bad of [42, '', 'x'.repeat(129)]) {
+			const r = core.validatePresenceMessage(validMessage({ joined: bad, synced: bad }))
+			expect(r.ok).toBe(true)
+			expect(r.message.joined).toBeUndefined()
+			expect(r.message.synced).toBeUndefined()
+		}
+	})
+
+	test('upsertSlot → renderRoom: sync fields are PUBLIC (visible without me)', () => {
+		const r = core.validatePresenceMessage(validMessage({ invite: invite(), joined: 'p2-9', synced: 'p3-9' }))
+		const room = new Map()
+		core.upsertSlot(room, r.message, 5000)
+		const rendered = core.renderRoom(room, 6000, null)
+		const p = rendered.members[0].presence
+		expect(p.invite).toEqual(invite())
+		expect(p.joined).toBe('p2-9')
+		expect(p.synced).toBe('p3-9')
+	})
+
+	test('message without sync fields stays old-shape', () => {
+		const r = core.validatePresenceMessage(validMessage())
+		expect('invite' in r.message).toBe(false)
+		expect('joined' in r.message).toBe(false)
+		expect('synced' in r.message).toBe(false)
+	})
+})
