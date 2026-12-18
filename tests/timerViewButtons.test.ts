@@ -72,6 +72,7 @@ function setup(config: Partial<TimerConfig> = {}) {
 			anchor: snap.anchor,
 			settings: DEFAULT_SETTINGS,
 			presence: null,
+			syncInvite: null,
 			durationEditable: engine.isDurationEditable(),
 			today: { count: 0, minutes: 0 },
 			wrapUpPending: false,

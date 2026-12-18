@@ -13,6 +13,7 @@ import { createRingComponent } from './panel/ring'
 import { createClockComponent } from './panel/clock'
 import type { ClockComponent } from './panel/clock'
 import { createPeersComponent } from './panel/peers'
+import { createInviteRowComponent } from './panel/inviteRow'
 import { createInteractionState } from './panel/interaction'
 import type { InteractionState } from './panel/interaction'
 import {
@@ -81,6 +82,7 @@ export class TimerView extends ItemView {
 	private ringComponent: PanelComponent | null = null
 	private clockComponent: ClockComponent | null = null
 	private peersComponent: PanelComponent | null = null
+	private inviteRowComponent: PanelComponent | null = null
 	private phaseComponent: PanelComponent | null = null
 	private anchorComponent: PanelComponent | null = null
 	private titleComponent: TitleComponent | null = null
@@ -245,6 +247,11 @@ export class TimerView extends ItemView {
 		this.dispatcher.register(this.phaseComponent)
 		this.registerDomEvent(this.centerEl, 'wheel', (e) => this.onClockWheel(e), { passive: false })
 
+		// sync-focus slim row directly under the ring (design 2026-12-18 §5.4)
+		this.inviteRowComponent = createInviteRowComponent()
+		this.inviteRowComponent.mount(this.rootEl, this.makePanelCtx())
+		this.dispatcher.register(this.inviteRowComponent)
+
 		// 4. anchor row, 5. title input, 6. buttons, 7. quick-note row, 8. apples,
 		// 9. today summary — each a structure component owning its DOM. Mounted in
 		// this order so the root children keep the legacy layout order.
@@ -374,6 +381,7 @@ export class TimerView extends ItemView {
 			anchor: this.displayAnchor(),
 			settings,
 			presence: this.ctx.getPresence?.() ?? null,
+			syncInvite: this.ctx.getSyncInvite?.() ?? null,
 			durationEditable: this.ctx.engine.isDurationEditable(),
 			today,
 			wrapUpPending: this.ctx.getWrapUpPending?.() ?? false,
@@ -388,6 +396,8 @@ export class TimerView extends ItemView {
 			submitWrapUp: this.ctx.submitWrapUp,
 			dismissWrapUp: this.ctx.dismissWrapUp,
 			getRecentReasons: this.ctx.getRecentReasons,
+			syncInviteAction: this.ctx.syncInviteAction,
+			openInviteModal: this.ctx.openInviteModal,
 		}
 	}
 

@@ -428,6 +428,41 @@ body.theme-dark .at-root {
 	text-align: center;
 }
 
+/* ---- 7b. sync-focus invite row (design 2026-12-18 §5.4) ---- */
+
+.at-invite-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 6px;
+	width: 100%;
+	font-size: 0.75rem;
+	color: var(--text-muted);
+	padding: 2px 0;
+}
+
+.at-invite-clock {
+	font-variant-numeric: tabular-nums;
+	color: var(--text-normal);
+}
+
+.at-invite-warn {
+	flex-basis: 100%;
+	color: var(--text-warning, var(--text-muted));
+	font-size: 0.7rem;
+}
+
+.at-invite-row-actions {
+	display: inline-flex;
+	gap: 4px;
+	margin-left: auto;
+}
+
+.at-invite-btn {
+	font-size: 0.7rem;
+	padding: 1px 8px;
+}
+
 /* ---- 8. peers section (presence, design §9.5) ---- */
 
 .at-hidden {

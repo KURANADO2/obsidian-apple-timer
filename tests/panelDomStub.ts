@@ -126,6 +126,7 @@ export function makePanelState(over: Partial<PanelState> = {}): PanelState {
 		anchor: null,
 		settings: { ...DEFAULT_SETTINGS },
 		presence: null,
+		syncInvite: null,
 		durationEditable: true,
 		today: { count: 0, minutes: 0 },
 		wrapUpPending: false,

@@ -1,4 +1,5 @@
 import type { PresencePanelState } from '../../presence/peerStore'
+import type { InviteRowModel } from '../../presence/invite'
 import type { ReasonChip } from '../../records/interruptions'
 import type { Settings } from '../../settings'
 import type { TimerEngine } from '../../timer/engine'
@@ -44,6 +45,9 @@ export interface PanelCtx {
 	dismissWrapUp?(): void
 	/** recent-reason chips for the quick-note row (design 2026-12-17 §6) — main reads the index */
 	getRecentReasons?(): Promise<ReasonChip[]>
+	/** sync-focus row actions (design 2026-12-18 §5.4) — main owns the state machines */
+	syncInviteAction?(action: 'join' | 'leave' | 'ignore' | 'cancel'): void
+	openInviteModal?(): void
 }
 
 /**
@@ -72,6 +76,8 @@ export interface PanelState {
 	settings: Settings
 	/** null = presence off (or watch off) → the peers section is not rendered */
 	presence: PresencePanelState | null
+	/** sync-focus slim row (design 2026-12-18); null = zero UI trace */
+	syncInvite: InviteRowModel | null
 	durationEditable: boolean
 	today: { count: number; minutes: number }
 	/** a just-completed focus awaits an optional wrap-up note (design 2026-12-17) */

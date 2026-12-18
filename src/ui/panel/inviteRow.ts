@@ -1,0 +1,134 @@
+import { formatClock } from '../../format/time'
+import type { InviteReleaseReason, InviteRowModel } from '../../presence/invite'
+import type { PanelComponent, PanelCtx, PanelState } from './types'
+
+/**
+ * The slim sync-focus row directly under the ring (design 2026-12-18 §5.4).
+ * One line of small text + inline action buttons — never a second ring.
+ * Structure cadence rebuilds on kind/identity/count changes; the second
+ * cadence patches ONLY the clock span (same diff discipline as peers).
+ * null model = zero UI trace (the row node is removed, not just emptied).
+ */
+
+const RELEASE_TEXT: Record<InviteReleaseReason, string> = {
+	'inviter-left': 'Inviter left — invite cancelled',
+	cancelled: 'Invite cancelled by the inviter',
+	replaced: 'Invite replaced by a newer one',
+	expired: 'Invite expired',
+}
+
+export function createInviteRowComponent(): PanelComponent {
+	let host: HTMLElement | null = null
+	let ctx: PanelCtx | null = null
+	let row: HTMLElement | null = null
+	let clockEl: HTMLElement | null = null
+	let lastSig: string | null = null
+	let lastClockText = ''
+
+	function addButton(parent: HTMLElement, label: string, action: 'join' | 'leave' | 'ignore' | 'cancel', disabled = false): void {
+		const btn = parent.createEl('button', { cls: 'at-btn at-invite-btn', text: label })
+		btn.disabled = disabled
+		btn.addEventListener('click', () => ctx?.syncInviteAction?.(action))
+	}
+
+	function addClock(m: InviteRowModel): void {
+		lastClockText = formatClock(m.remainingMs)
+		clockEl = row!.createSpan({ cls: 'at-invite-clock', text: lastClockText })
+	}
+
+	return {
+		mount(h: HTMLElement, c: PanelCtx): void {
+			host = h
+			ctx = c
+			row = null
+			clockEl = null
+			lastSig = null
+			lastClockText = ''
+		},
+
+		dispose(): void {
+			row?.remove()
+			row = null
+			clockEl = null
+			host = null
+			ctx = null
+			lastSig = null
+		},
+
+		onStructure(s: PanelState): void {
+			const m = s.syncInvite
+			if (m === null) {
+				row?.remove()
+				row = null
+				clockEl = null
+				lastSig = null
+				return
+			}
+			const sig = [
+				m.kind, m.inviteId, m.inviterName, m.canJoin, m.joinedOnOtherDevice,
+				m.joinerCount, m.participantCount, m.releaseReason,
+				m.costWarningMs === null ? 'nowarn' : Math.ceil(m.costWarningMs / 60_000),
+			].join('|')
+			if (sig === lastSig && row !== null) return
+			lastSig = sig
+			row?.remove()
+			row = host!.createDiv({ cls: 'at-invite-row' })
+			clockEl = null
+			const text = row.createSpan({ cls: 'at-invite-text' })
+
+			switch (m.kind) {
+				case 'offer': {
+					text.setText(`${m.inviterName} invites you to focus together · `)
+					addClock(m)
+					if (m.costWarningMs !== null) {
+						row.createSpan({
+							cls: 'at-invite-warn',
+							text: ` Your current session (${Math.ceil(m.costWarningMs / 60_000)}m left) will be interrupted at start (logged as fallen)`,
+						})
+					}
+					const actions = row.createSpan({ cls: 'at-invite-row-actions' })
+					addButton(actions, 'Join', 'join', !m.canJoin)
+					addButton(actions, 'Ignore', 'ignore')
+					break
+				}
+				case 'joined': {
+					if (m.joinedOnOtherDevice) {
+						text.setText(`Joined on another device — focus together with ${m.inviterName}`)
+					} else {
+						text.setText(`⏳ Focus together with ${m.inviterName} · `)
+						addClock(m)
+						const actions = row.createSpan({ cls: 'at-invite-row-actions' })
+						addButton(actions, 'Leave', 'leave')
+					}
+					break
+				}
+				case 'host': {
+					text.setText('Focus together · ')
+					addClock(m)
+					row.createSpan({ cls: 'at-invite-count', text: ` · ${m.joinerCount} joined` })
+					const actions = row.createSpan({ cls: 'at-invite-row-actions' })
+					addButton(actions, 'Cancel', 'cancel')
+					break
+				}
+				case 'synced': {
+					text.setText(`Focusing together with ${m.inviterName} · ${m.participantCount}`)
+					break
+				}
+				case 'released': {
+					text.setText(RELEASE_TEXT[m.releaseReason ?? 'expired'])
+					break
+				}
+			}
+		},
+
+		onSecond(s: PanelState): void {
+			const m = s.syncInvite
+			if (m === null || clockEl === null) return
+			const t = formatClock(m.remainingMs)
+			if (t !== lastClockText) {
+				clockEl.setText(t)
+				lastClockText = t
+			}
+		},
+	}
+}
