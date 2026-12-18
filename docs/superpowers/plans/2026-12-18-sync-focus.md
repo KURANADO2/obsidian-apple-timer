@@ -44,7 +44,7 @@
 - Produces:
   - `OFFSET_CLAMP_MS = 86_400_000`
   - `estimateOffset(localArrivalMs: number, relayNow: number): number | null`（offset = local − relay，本地快为正；|offset| > OFFSET_CLAMP_MS 返回 null）
-  - `toLocalStart(startAtMs: number, offset: number | null): number`（offset null → 原样返回 startAtMs）
+  - `toLocalStart(startAtMs: number, offset: number | null): number`（= startAtMs + offset；offset null → 原样返回 startAtMs）
   - `toRelayNow(localMs: number, offset: number | null): number`（relay = local − offset；null → 原样返回）
 
 - [ ] **Step 1: 写失败测试**
@@ -67,9 +67,9 @@ describe('estimateOffset', () => {
   })
 })
 describe('toLocalStart / toRelayNow', () => {
-  it('converts relay-clock start to local by subtracting offset', () => {
-    expect(toLocalStart(100_000, 3_000)).toBe(97_000)
-    expect(toRelayNow(97_000, 3_000)).toBe(100_000)
+  it('converts relay-clock start to local by adding offset', () => {
+    expect(toLocalStart(100_000, 3_000)).toBe(103_000)
+    expect(toRelayNow(103_000, 3_000)).toBe(100_000)
   })
   it('null offset falls back to the raw value (no NaN, no shift)', () => {
     expect(toLocalStart(100_000, null)).toBe(100_000)
@@ -289,7 +289,7 @@ onRoom 行为细则（测试逐条钉死）：
 ```ts
 // tests/inviteGuest.test.ts — 关键断言
 // offer: 他人槽位带 invite → state.phase='offered'，inviterName 取槽位 name
-// join → outbound {joined:id}；localStartMs = startAtMs − offset
+// join → outbound {joined:id}；localStartMs = startAtMs + offset
 // 释放证据四连（Review Focus 3/4 相关）：槽位消失/invite 消失 → inviter-left；id 变 → replaced；cancelled → cancelled
 // 自己断网模拟：不调 onRoom，state 保持 joined（胶水层只在新鲜 GET 时调 onRoom，此用例钉住「无证据不释放」）
 // joined 期间收到 B 的新 invite → 仍 joined A（承诺优先）
