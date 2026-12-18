@@ -302,3 +302,54 @@ describe('final-review fixes: nextFocusMs / hostAllowed / syncStartTooLate', () 
 		expect(syncStartTooLate(inv, T + 3_600_000, null)).toBe(true)
 	})
 })
+
+describe('InviteGuest release at/after the gathering instant (user testing issue 2)', () => {
+	function joinedAt(inv: InviteWire): InviteGuest {
+		const g = new InviteGuest()
+		g.onRoom([slot({ invite: inv })], 'me', T, OPTS)
+		g.join(T, 0)
+		return g
+	}
+	const freshAt = (at: number, over: Partial<SlotEntry> = {}) =>
+		slot({ seenAt: at, relayNow: at, localArrivalMs: at, ...over })
+
+	test('synced past T: invite normally expired, inviter alive → NO release', () => {
+		const inv = invite()
+		const g = joinedAt(inv)
+		g.markSynced()
+		const at = inv.startAtMs + 2000
+		g.onRoom([freshAt(at)], 'me', at, OPTS) // inviter slot alive, invite gone (expired at T)
+		expect(g.state.phase).toBe('synced')
+		expect(g.state.releaseReason).toBeNull()
+		expect(g.outbound()).toEqual({ synced: inv.id })
+	})
+	test('joined at T (timer pending ms): invite expired → commitment kept for the timer', () => {
+		const inv = invite()
+		const g = joinedAt(inv)
+		const at = inv.startAtMs
+		g.onRoom([freshAt(at)], 'me', at, OPTS)
+		expect(g.state.phase).toBe('joined')
+	})
+	test('synced past T: inviter created a NEW invite → running session not disturbed', () => {
+		const inv = invite()
+		const g = joinedAt(inv)
+		g.markSynced()
+		const at = inv.startAtMs + 2000
+		g.onRoom([freshAt(at, { invite: invite({ id: 'p1-next', startAtMs: at + 300_000 }) })], 'me', at, OPTS)
+		expect(g.state.phase).toBe('synced')
+	})
+	test('pre-T invite disappearance still releases (restart evidence intact)', () => {
+		const inv = invite()
+		const g = joinedAt(inv)
+		g.onRoom([slot()], 'me', T + 1000, OPTS)
+		expect(g.state.releaseReason).toBe('inviter-left')
+	})
+	test('inviter slot gone past T still releases (they truly left)', () => {
+		const inv = invite()
+		const g = joinedAt(inv)
+		g.markSynced()
+		g.onRoom([], 'me', inv.startAtMs + 2000, OPTS)
+		expect(g.state.phase).toBe('none')
+		expect(g.state.releaseReason).toBe('inviter-left')
+	})
+})

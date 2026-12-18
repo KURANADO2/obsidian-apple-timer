@@ -159,12 +159,20 @@ export class InviteGuest {
 			const inviterSlots = slots.filter((x) => x.personId === this.s.inviterPersonId && isFresh(x))
 			const live = inviterSlots.some((x) => x.invite !== undefined && x.invite.id === committedId && x.invite.cancelled !== true)
 			if (!live) {
-				let reason: InviteReleaseReason
-				if (inviterSlots.length === 0) reason = 'inviter-left'
-				else if (inviterSlots.some((x) => x.invite?.id === committedId && x.invite.cancelled === true)) reason = 'cancelled'
-				else if (inviterSlots.some((x) => x.invite !== undefined)) reason = 'replaced'
-				else reason = 'inviter-left'
-				this.release(reason)
+				if (inviterSlots.length === 0) {
+					this.release('inviter-left')
+				} else if (relayNow < this.s.invite.startAtMs) {
+					// pre-gathering: invite gone/changed/cancelled is restart or
+					// supersede evidence — release the commitment
+					let reason: InviteReleaseReason
+					if (inviterSlots.some((x) => x.invite?.id === committedId && x.invite.cancelled === true)) reason = 'cancelled'
+					else if (inviterSlots.some((x) => x.invite !== undefined)) reason = 'replaced'
+					else reason = 'inviter-left'
+					this.release(reason)
+				}
+				// at/after T the invite expires NORMALLY (it stops broadcasting at
+				// the gathering instant): a synced session runs on, a joined guest
+				// waits for its local timer — neither is a release (user issue 2)
 			}
 		}
 
