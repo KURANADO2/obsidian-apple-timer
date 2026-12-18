@@ -313,3 +313,49 @@ describe('visibleDiscovered', () => {
 		expect(visibleDiscovered(discovered, [atBoundary, liveFresh], T, poll)).toEqual(discovered)
 	})
 })
+
+describe('sync-focus fields passthrough (design 2026-12-18 §8.5)', () => {
+	const invite = { id: 'p1-123', startAtMs: T + 300_000, focusMs: 1_500_000 }
+	const presenceWithSync = {
+		name: 'Alice',
+		phase: 'idle' as const,
+		running: false,
+		remainingMs: 0,
+		cycleIndex: 0,
+		today: { count: 0, minutes: 0 },
+		invite,
+		joined: 'p2-9',
+		synced: 'p3-9',
+	}
+
+	test('upsertSlots carries invite/joined/synced from presence', () => {
+		const slots = upsertSlots([], room([member('p1.d1', 'p1', { presence: presenceWithSync })]), T)
+		expect(slots[0].invite).toEqual(invite)
+		expect(slots[0].joined).toBe('p2-9')
+		expect(slots[0].synced).toBe('p3-9')
+	})
+
+	test('old-shape response leaves the three fields undefined (not null)', () => {
+		const slots = upsertSlots([], room([member('p1.d1', 'p1')]), T)
+		expect(slots[0].invite).toBeUndefined()
+		expect(slots[0].joined).toBeUndefined()
+		expect(slots[0].synced).toBeUndefined()
+	})
+
+	test('mergeByPerson carries the display slot sync fields onto PersonView', () => {
+		const slots = upsertSlots([], room([member('p1.d1', 'p1', { presence: presenceWithSync })]), T)
+		const persons = mergeByPerson(slots, T, { myPersonId: 'me', pollIntervalMs: 3000 })
+		expect(persons).toHaveLength(1)
+		expect(persons[0].invite).toEqual(invite)
+		expect(persons[0].joined).toBe('p2-9')
+		expect(persons[0].synced).toBe('p3-9')
+	})
+
+	test('mergeByPerson without sync fields leaves them undefined', () => {
+		const slots = upsertSlots([], room([member('p1.d1', 'p1')]), T)
+		const persons = mergeByPerson(slots, T, { myPersonId: 'me', pollIntervalMs: 3000 })
+		expect(persons[0].invite).toBeUndefined()
+		expect(persons[0].joined).toBeUndefined()
+		expect(persons[0].synced).toBeUndefined()
+	})
+})

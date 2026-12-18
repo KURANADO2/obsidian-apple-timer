@@ -1,5 +1,5 @@
 import type { Phase } from '../types'
-import type { ConnectionState, DeviceKind, RoomState, SettledRecordWire, TodayStatsWire } from './protocol'
+import type { ConnectionState, DeviceKind, InviteWire, RoomState, SettledRecordWire, TodayStatsWire } from './protocol'
 import { interpolateRemaining, slotAgeMs, staleThresholdMs } from './protocol'
 
 /**
@@ -24,6 +24,10 @@ export interface SlotEntry {
 	task?: string
 	/** settled records shared with me by this slot's person (design §5.1) */
 	recs?: SettledRecordWire[]
+	/** sync-focus public fields (design 2026-12-18 §7) — coordination metadata only */
+	invite?: InviteWire
+	joined?: string
+	synced?: string
 	/** relay clock: last POST the relay saw for this slot */
 	seenAt: number
 	/** relay clock: when the room response was generated */
@@ -43,6 +47,10 @@ export interface PersonView {
 	today: TodayStatsWire
 	title?: string
 	task?: string
+	/** sync-focus fields of the display slot (design 2026-12-18 §8.5) */
+	invite?: InviteWire
+	joined?: string
+	synced?: string
 	/** non-stale slots of this person */
 	activeDeviceCount: number
 	stale: boolean
@@ -74,6 +82,9 @@ export function upsertSlots(prev: SlotEntry[], room: RoomState, localArrivalMs: 
 		title: m.private?.title,
 		task: m.private?.task,
 		recs: m.private?.recs,
+		invite: m.presence.invite,
+		joined: m.presence.joined,
+		synced: m.presence.synced,
 		seenAt: m.seenAt,
 		relayNow: room.relayNow,
 		localArrivalMs,
@@ -165,6 +176,11 @@ export function mergeByPerson(
 		}
 		if (title !== undefined && title !== '') view.title = title
 		if (task !== undefined && task !== '') view.task = task
+		// sync-focus: display-slot passthrough (no cross-slot fallback — the
+		// invite/joined/synced state belongs to the device the card represents)
+		if (selected.slot.invite !== undefined) view.invite = selected.slot.invite
+		if (selected.slot.joined !== undefined) view.joined = selected.slot.joined
+		if (selected.slot.synced !== undefined) view.synced = selected.slot.synced
 		persons.push(view)
 	}
 
