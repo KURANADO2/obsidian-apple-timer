@@ -44,7 +44,9 @@ export function syncFeatureEnabled(s: Pick<Settings, 'enablePresence' | 'broadca
 	return s.enablePresence && s.broadcastMyPresence && s.watchPeers
 }
 
-/** an invite keeps riding broadcasts this long past its start instant (§6.9) */
+/** late-fire tolerance for the start timer (machine sleep overshoot, §6.9).
+ * NOT an outbound window: invites stop broadcasting AT startAtMs — a dead
+ * invite past the gathering instant serves no one (user testing issues 1/2) */
 export const INVITE_GRACE_MS = 60_000
 /** a cancelled marker rides broadcasts this long so polling peers see it (§6.9) */
 export const CANCEL_CARRY_MS = 60_000
@@ -89,7 +91,9 @@ export class InviteHost {
 				? this.active
 				: undefined
 		}
-		return relayNow <= this.active.startAtMs + INVITE_GRACE_MS ? this.active : undefined
+		// the invite dies AT the gathering instant: joining past T is impossible,
+		// so riding it longer only shows dead offers / re-offers finished participants
+		return relayNow < this.active.startAtMs ? this.active : undefined
 	}
 
 	/** the live (non-cancelled) invite — expiry is the caller's check via outbound/startAtMs */
@@ -175,7 +179,7 @@ export class InviteGuest {
 				if (slot.personId === myPersonId || !isFresh(slot)) continue
 				const inv = slot.invite
 				if (inv === undefined || inv.cancelled === true) continue
-				if (relayNow > inv.startAtMs + INVITE_GRACE_MS) continue
+				if (relayNow >= inv.startAtMs) continue
 				if (inv.id === this.ignoredId) continue
 				if (best === null || slot.seenAt > best.seenAt) best = slot
 			}
@@ -298,6 +302,8 @@ export function buildInviteRowModel(input: {
 	featureEnabled: boolean
 	/** this device's own slot id — its residual joined broadcast is not "another device" (I2) */
 	mySlotId: string
+	/** the synced session this device is running (host or joiner), from main */
+	syncedInviteId: string | null
 }): InviteRowModel | null {
 	if (!input.featureEnabled) return null
 	const { host, guest, slots, myPersonId, nowLocalMs, offset, pollIntervalMs } = input
@@ -319,8 +325,20 @@ export function buildInviteRowModel(input: {
 		return { ...base, kind: 'released', inviteId: '', inviterName: '', remainingMs: 0, focusMs: 0, releaseReason: gs.releaseReason }
 	}
 
+	// synced session in progress — host AND joiner see the same "focusing
+	// together" row (the host's invite is dead at T, its countdown must not linger)
+	const syncedId = input.syncedInviteId ?? (gs.phase === 'synced' ? gs.invite?.id ?? null : null)
+	if (syncedId !== null) {
+		const persons = new Set<string>([myPersonId])
+		for (const s of slots) {
+			if (s.synced === syncedId && isFresh(s)) persons.add(s.personId)
+		}
+		const focusMs = gs.invite?.focusMs ?? host?.activeInvite()?.focusMs ?? 0
+		return { ...base, kind: 'synced', inviteId: syncedId, inviterName: gs.phase === 'synced' ? gs.inviterName : '', remainingMs: 0, focusMs, participantCount: persons.size }
+	}
+
 	const hostInv = host?.activeInvite() ?? null
-	if (host !== null && hostInv !== null && relayNow <= hostInv.startAtMs + INVITE_GRACE_MS) {
+	if (host !== null && hostInv !== null && relayNow < hostInv.startAtMs) {
 		return {
 			...base,
 			kind: 'host',
@@ -330,14 +348,6 @@ export function buildInviteRowModel(input: {
 			focusMs: hostInv.focusMs,
 			joinerCount: host.joinedCount(slots, nowLocalMs, pollIntervalMs),
 		}
-	}
-
-	if (gs.phase === 'synced' && gs.invite !== null) {
-		const persons = new Set<string>([myPersonId])
-		for (const s of slots) {
-			if (s.synced === gs.invite.id && isFresh(s)) persons.add(s.personId)
-		}
-		return { ...base, kind: 'synced', inviteId: gs.invite.id, inviterName: gs.inviterName, remainingMs: 0, focusMs: gs.invite.focusMs, participantCount: persons.size }
 	}
 
 	if (gs.phase === 'joined' && gs.invite !== null) {

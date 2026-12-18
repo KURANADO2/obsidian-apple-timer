@@ -764,6 +764,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			pollIntervalMs: this.settings.pollIntervalSec * 1000,
 			featureEnabled: syncFeatureEnabled(this.settings),
 			mySlotId: buildSlotId(this.personId, this.deviceSuffix),
+			syncedInviteId: this.syncedInviteId,
 		})
 	}
 
