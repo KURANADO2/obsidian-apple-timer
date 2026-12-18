@@ -24,7 +24,7 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 - **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; repeat 1–5 times so you don't miss it; preview button; optional desktop notification
 - **Survives restarts** — timer state persists in `data.json`; if a focus session fully elapsed while Obsidian was closed, a dialog asks whether you completed it (nothing is silently dropped or double-recorded)
 - **Mobile-friendly** — no Node-only APIs, `isDesktopOnly: false`; missing APIs (Notification, AudioContext) degrade silently
-- **Presence (opt-in)** — live focus status between people on your own self-hosted relay; off by default, per-pair title sharing and optional settled-record copying, no telemetry ([details below](#presence-opt-in))
+- **Presence (opt-in)** — live focus status between people on your own self-hosted relay, plus room invitations to start a focus session together; off by default, per-pair title sharing and optional settled-record copying, no telemetry ([details below](#presence-opt-in))
 
 ## Installation
 
@@ -342,6 +342,7 @@ The verdict counts **checked tasks that carry an estimate**: actual = all your o
 | Presence | Relay URL / Room token | empty — your self-hosted relay ([relay/README.md](https://github.com/KURANADO2/obsidian-apple-timer/blob/main/relay/README.md)) |
 | Presence | Display name | empty → falls back to Author name → "Anonymous" |
 | Presence | Let peers see my status / Show peers in my panel | on / on — independent switches |
+| Presence | Receive focus-together invites | on — show room invitations to start together (needs both switches above) |
 | Presence | Poll interval | 3 s (2/3/5/10) |
 | Presence | Room members | per-peer opt-ins (labeled `share my title` / `share my records` / `copy their records`): share title, share settled records, copy their settled records; ✕ on a row resets that person (drops the contact registration and turns every opt-in off); Copy/Paste pairing string; Test connection |
 
@@ -353,7 +354,7 @@ Duration changes apply to subsequent phases — a running session keeps its sche
 
 See when the people you focus with are focusing — live phase, countdown and today's 🍎 count in your timer panel, across vaults and devices. Presence is **off by default** and needs a tiny self-hosted relay (zero dependencies, memory-only) that everyone in the room connects to; there is no official server.
 
-**What is sent** (only while enabled, only to *your* relay): display name, phase, running flag, remaining time, cycle position, today's count & minutes, device kind. Your session **title and task text** go only to people you explicitly checked under Settings → Presence → Room members — never to the room at large; note paths never leave your vault. Completed session **records** (start/end/duration/status/interruptions, plus title only for title-opted-in peers) travel on the same per-pair channel, only to peers checked under *Share my settled records with them*.
+**What is sent** (only while enabled, only to *your* relay): display name, phase, running flag, remaining time, cycle position, today's count & minutes, device kind. Focus-together coordination (an invite's start time & length, who joined, who is synced) is public room metadata and carries **no** titles, tasks or records. Your session **title and task text** go only to people you explicitly checked under Settings → Presence → Room members — never to the room at large; note paths never leave your vault. Completed session **records** (start/end/duration/status/interruptions, plus title only for title-opted-in peers) travel on the same per-pair channel, only to peers checked under *Share my settled records with them*.
 
 **Set up a room in 3 steps:**
 
@@ -366,6 +367,8 @@ See when the people you focus with are focusing — live phase, countdown and to
 **When you do (and don't) need pairing strings:** relay URL + room token on every client is already enough to join a room and see each other live — if you configure all clients yourself (your own test vaults, your own team machines), you never click these two buttons. The pairing string exists for the async hand-off between two people: it bundles relay URL, room token, the sender's id and display name into one line, so nobody retypes the 64-hex token by hand (one wrong character = a silent 404), and pasting it **registers the sender as a contact who stays in your member list even while offline** — the only way to tick their opt-ins before they first come online. Click *Copy pairing string* once per peer you invite and send it over a private channel (it contains the room token); click *Paste pairing string* once per string you receive. Pasting your own string is refused.
 
 **Sharing settled records (off by default, opt-in on both ends):** in Settings → Presence → Room members, *share my records* puts your completed/abandoned focus and break rows on the wire for that person only; *copy their records* writes rows you receive into your own log file under their author name. A record lands only when **both** sides ticked each other, and only while fresh: records ride broadcasts for 3 minutes and receivers accept slots seen within 3 minutes, so a session appears in peers' logs at most ~6 minutes after it settles — anything older (peer offline, you offline, presence off) is never copied, by design. Copied rows carry no `anchor` (task paths never leave their vault) and never count toward your today summary. Upgrading order matters: upgrade the relay first, then both plugins — an old relay silently drops the record channel.
+
+**Focus together (synchronized sessions):** anyone in the room can invite the others to start a focus session at the same instant — *🍎 Focus together* in the Peers header, or the command **Invite room to focus together**, then pick a lead time (30 s / 1 / 5 / 10 min). Everyone who joins sees the same countdown under the ring; at the gathering instant each participant's current session yields (a running focus is logged as abandoned, a break is skipped) and the synced focus starts with the inviter's focus length. Joining is always an explicit click, and the join button warns you beforehand if a running session will be interrupted. The inviter sees the joiner count and can cancel; joiners can leave. Invites carry no titles or tasks, and the synced session is logged with an empty title and no task anchor. Countdowns are aligned through the relay's clock, and once you join, the start happens locally even if the relay becomes unreachable. Upgrade order matters here too: relay first, then plugins — an old relay silently drops the invite channel.
 
 **Security:** the relay operator can see all room traffic (self-hosting = self-trusting), and the room token is full authority — anyone holding it can read the room, including titles shared with other members. Rooms are for people who trust each other; use Tailscale or an HTTPS reverse proxy when the relay crosses networks you don't trust.
 
@@ -383,6 +386,7 @@ See when the people you focus with are focusing — live phase, countdown and to
 - Presence on mobile: being seen works only while Obsidian is in the foreground — iOS/Android suspend background JS, so peers see you go stale ~15 s after you leave the app
 - Presence rooms have no per-person credentials: anyone holding the room token can read titles shared with any member — use rooms only with people you trust
 - Two devices with the same vault open at once may copy a peer record twice within the sync-skew window (dedup keys travel in `data.json`, but a running instance does not hot-reload keys written by the other device) — accepted limitation
+- Focus-together commitments live in memory: restarting Obsidian leaves an invite or drops a joined countdown; break lengths are not yet adopted from the inviter (only the focus length), so breaks can drift apart after the first synced session
 
 ## Development
 

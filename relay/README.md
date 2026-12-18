@@ -4,6 +4,8 @@ Self-hosted relay for Apple Timer's opt-in **Presence** feature. Zero npm depend
 
 One relay process = one room per token. Everyone who should see each other uses the same URL + token.
 
+**Version compatibility:** the relay validates and forwards every presence field it knows; unknown fields are silently dropped. Plugin 1.14.0 added public focus-together coordination fields (`invite` / `joined` / `synced`) — **upgrade the relay before the plugins** (re-run `install.sh`, it is idempotent and keeps your token), otherwise an old relay strips the invite channel and focus-together invitations never reach the room. Old plugins keep working against a new relay.
+
 ## Quick start
 
 ```bash
