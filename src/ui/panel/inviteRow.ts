@@ -114,7 +114,11 @@ export function createInviteRowComponent(): PanelComponent {
 					break
 				}
 				case 'synced': {
-					text.setText(`Focusing together with ${m.inviterName} · ${m.participantCount}`)
+					// the host has no inviter name — drop the "with" rather than
+					// rendering "Focusing together with  · N"
+					text.setText(m.inviterName !== ''
+						? `Focusing together with ${m.inviterName} · ${m.participantCount}`
+						: `Focusing together · ${m.participantCount}`)
 					break
 				}
 				case 'released': {

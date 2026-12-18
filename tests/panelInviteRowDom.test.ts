@@ -186,3 +186,12 @@ describe('invite row cadences', () => {
 		expect(findAll(host, 'at-invite-row')).toHaveLength(0)
 	})
 })
+describe('synced row text for the host (empty inviter name)', () => {
+	test('host synced row reads "Focusing together · N", no dangling "with"', () => {
+		const { comp, host } = mountRow()
+		structure(comp, model({ kind: 'synced', inviterName: '', participantCount: 3 }))
+		const text = textOf(findOne(host, 'at-invite-row'))
+		expect(text).toContain('Focusing together · 3')
+		expect(text).not.toContain('with')
+	})
+})
