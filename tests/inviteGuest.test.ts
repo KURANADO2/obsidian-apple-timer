@@ -237,3 +237,16 @@ describe('yieldAction (Review Focus 5 decision layer)', () => {
 		expect(yieldAction('idle')).toBe('start')
 	})
 })
+describe('syncFeatureEnabled three-switch gate (design §6.13)', () => {
+	test('all eight combinations: only all-on enables the feature', async () => {
+		const { syncFeatureEnabled } = await import('../src/presence/invite')
+		for (const enablePresence of [false, true]) {
+			for (const broadcastMyPresence of [false, true]) {
+				for (const watchPeers of [false, true]) {
+					const expected = enablePresence && broadcastMyPresence && watchPeers
+					expect(syncFeatureEnabled({ enablePresence, broadcastMyPresence, watchPeers })).toBe(expected)
+				}
+			}
+		}
+	})
+})

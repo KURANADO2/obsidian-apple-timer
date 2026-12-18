@@ -10,7 +10,18 @@ import type { InviteWire, OutboundSync } from './protocol'
 import { slotAgeMs, staleThresholdMs } from './protocol'
 import type { SlotEntry } from './peerStore'
 import type { Phase } from '../types'
+import type { Settings } from '../settings'
 import { toLocalStart, toRelayNow } from './clockOffset'
+
+/**
+ * The feature needs all three presence switches (§6.13): receiving invites
+ * rides GET (watchPeers), broadcasting joined/synced rides POST
+ * (broadcastMyPresence) — missing either produces ghost participants or a
+ * blind initiator with no clock-offset samples.
+ */
+export function syncFeatureEnabled(s: Pick<Settings, 'enablePresence' | 'broadcastMyPresence' | 'watchPeers'>): boolean {
+	return s.enablePresence && s.broadcastMyPresence && s.watchPeers
+}
 
 /** an invite keeps riding broadcasts this long past its start instant (§6.9) */
 export const INVITE_GRACE_MS = 60_000

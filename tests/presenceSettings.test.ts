@@ -46,3 +46,17 @@ describe('record settings deep-copy guard (applied in main.ts onload, Task 8)', 
 		expect(merged.shareTitleWith).toBe(DEFAULT_SETTINGS.shareTitleWith)
 	})
 })
+
+describe('sync-focus settings (design 2026-12-18 §6.13)', () => {
+	test('receiveInvites ships enabled by default', () => {
+		expect(DEFAULT_SETTINGS.receiveInvites).toBe(true)
+	})
+
+	test('factory reset restores receiveInvites (behavior setting, not pairing data)', async () => {
+		const { resetToDefaults } = await import('../src/settings')
+		const current: Settings = { ...DEFAULT_SETTINGS, receiveInvites: false, presenceName: 'keep-me' }
+		const reset = resetToDefaults(current)
+		expect(reset.receiveInvites).toBe(true)
+		expect(reset.presenceName).toBe('keep-me')
+	})
+})

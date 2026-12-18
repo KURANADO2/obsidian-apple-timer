@@ -80,6 +80,8 @@ export interface Settings {
 	presenceName: string
 	broadcastMyPresence: boolean
 	watchPeers: boolean
+	/** receive room invitations to focus together (sync-focus design 2026-12-18 §6.1) */
+	receiveInvites: boolean
 	pollIntervalSec: number
 	/** {personId: true} — per-pair opt-in for sharing title/task */
 	shareTitleWith: Record<string, boolean>
@@ -124,6 +126,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	presenceName: '',
 	broadcastMyPresence: true,
 	watchPeers: true,
+	receiveInvites: true,
 	pollIntervalSec: 3,
 	shareTitleWith: {},
 	shareRecordsWith: {},
@@ -601,6 +604,16 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 					this.s.watchPeers = value
 					await this.save()
 					this.display()
+				})
+			)
+
+		new Setting(containerEl)
+			.setName('Receive focus-together invites')
+			.setDesc('Show invitations to start a focus session together with the room. Requires broadcasting and watching peers to be on')
+			.addToggle((toggle) =>
+				toggle.setValue(this.s.receiveInvites).onChange(async (value) => {
+					this.s.receiveInvites = value
+					await this.save()
 				})
 			)
 
