@@ -21,6 +21,7 @@ function model(over: Partial<InviteRowModel> = {}): InviteRowModel {
 		participantCount: 0,
 		canJoin: true,
 		costWarningMs: null,
+		costWarningKind: null,
 		releaseReason: null,
 		joinedOnOtherDevice: false,
 		...over,
@@ -75,6 +76,15 @@ describe('invite row kinds', () => {
 		const text = textOf(findOne(host, 'at-invite-row'))
 		expect(text).toContain('7m left')
 		expect(text).toContain('fallen')
+	})
+
+	test('break receiver warning says skipped, never fallen (I4)', () => {
+		const { comp, host } = mountRow()
+		structure(comp, model({ costWarningMs: 180_000, costWarningKind: 'break' }))
+		const text = textOf(findOne(host, 'at-invite-row'))
+		expect(text).toContain('3m left')
+		expect(text).toContain('skipped')
+		expect(text).not.toContain('fallen')
 	})
 
 	test('offer past start → Join disabled', () => {

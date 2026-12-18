@@ -81,10 +81,13 @@ export function createInviteRowComponent(): PanelComponent {
 					text.setText(`${m.inviterName} invites you to focus together · `)
 					addClock(m)
 					if (m.costWarningMs !== null) {
-						row.createSpan({
-							cls: 'at-invite-warn',
-							text: ` Your current session (${Math.ceil(m.costWarningMs / 60_000)}m left) will be interrupted at start (logged as fallen)`,
-						})
+						const mins = Math.ceil(m.costWarningMs / 60_000)
+						// the warning must match what yielding actually does (I4):
+						// a focus is logged as fallen, a break is skipped with no record
+						const warn = m.costWarningKind === 'break'
+							? ` Your break (${mins}m left) will be skipped when the session starts`
+							: ` Your current session (${mins}m left) will be interrupted at start (logged as fallen)`
+						row.createSpan({ cls: 'at-invite-warn', text: warn })
 					}
 					const actions = row.createSpan({ cls: 'at-invite-row-actions' })
 					addButton(actions, 'Join', 'join', !m.canJoin)

@@ -5,13 +5,14 @@ import { broadcastName, shouldBroadcast } from './broadcast'
 import { dayKey } from './format/time'
 import { PresenceClient, type HttpResult, type PresenceHttp } from './presence/client'
 import { mergeByPerson, upsertSlots, visibleDiscovered, type PresencePanelState, type SlotEntry } from './presence/peerStore'
-import { InviteGuest, InviteHost, buildInviteRowModel, syncFeatureEnabled, yieldAction, type InviteRowModel } from './presence/invite'
+import { InviteGuest, InviteHost, buildInviteRowModel, hostAllowed, nextFocusMs, syncFeatureEnabled, syncStartTooLate, yieldAction, type InviteRowModel } from './presence/invite'
 import { estimateOffset, toLocalStart } from './presence/clockOffset'
 import type { InviteWire } from './presence/protocol'
 import {
 	DEVICE_SUFFIX_KEY,
 	REQUEST_TIMEOUT_MS,
 	WINDOW_MS,
+	buildSlotId,
 	ensureDeviceSuffix,
 	formatPairingString,
 	mergeMemberRoster,
@@ -573,6 +574,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			this.clearSyncTimer()
 			this.inviteHost = null
 			this.inviteGuest.leave()
+			// leave() is a no-op on synced — without endSynced the guest would
+			// broadcast a ghost synced marker forever (final review M1 regrade)
+			this.inviteGuest.endSynced()
 			this.syncedInviteId = null
 		}
 		// structure entry ① (panel design §8 R2): setConfig/setTitle emit no engine
@@ -759,6 +763,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			offset: this.syncOffset,
 			pollIntervalMs: this.settings.pollIntervalSec * 1000,
 			featureEnabled: syncFeatureEnabled(this.settings),
+			mySlotId: buildSlotId(this.personId, this.deviceSuffix),
 		})
 	}
 
@@ -778,8 +783,11 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		} else if (action === 'ignore') {
 			this.inviteGuest.ignore()
 		} else {
+			// cancel clears only the HOST's own timer — a guest commitment's
+			// timer must survive (final review I3, ownership rule)
+			const hostInvId = this.inviteHost?.activeInvite()?.id ?? null
 			this.inviteHost?.cancel(Date.now(), this.syncOffset)
-			this.clearSyncTimer()
+			if (this.syncTimerInviteId === hostInvId) this.clearSyncTimer()
 			this.presence?.notifyEngineEvent()
 		}
 		this.refreshUI()
@@ -790,6 +798,12 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			new Notice('Apple Timer: enable presence, broadcasting and watching peers to focus together')
 			return
 		}
+		// a joined/synced commitment owns the single start timer — hosting would
+		// silently displace it (final review I3); refuse with a clear way out
+		if (!hostAllowed(this.inviteGuest.state.phase)) {
+			new Notice('Apple Timer: leave your current focus-together commitment before inviting the room')
+			return
+		}
 		new InviteModal(this.app, (leadMs) => this.hostInvite(leadMs)).open()
 	}
 
@@ -797,7 +811,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		if (this.inviteHost === null) this.inviteHost = new InviteHost(this.personId)
 		const invite = this.inviteHost.create({
 			leadMs,
-			focusMs: this.engine.plannedTotalMs(),
+			// the NEXT focus length, never the current phase's (final review I1)
+			focusMs: nextFocusMs(this.engine.getSnapshot(), this.settings.focusMinutes),
 			nowLocalMs: Date.now(),
 			offset: this.syncOffset,
 		})
@@ -829,6 +844,15 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	/** gathering instant: yield the current session, then start the synced focus.
 	 * Never checks relay reachability — the commitment is local (anti-goal 5). */
 	private handleSyncStart(invite: InviteWire): void {
+		// machine sleep can overshoot the gathering instant by hours — a stale
+		// commitment lapses silently, never yields a session late (M4 regrade)
+		if (syncStartTooLate(invite, Date.now(), this.syncOffset)) {
+			this.inviteGuest.leave()
+			this.inviteGuest.endSynced()
+			this.syncedInviteId = null
+			this.refreshUI()
+			return
+		}
 		this.sound.unlock()
 		const action = yieldAction(this.engine.getSnapshot().phase)
 		if (action === 'abandon') this.engine.abandon()

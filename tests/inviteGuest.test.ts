@@ -250,3 +250,38 @@ describe('syncFeatureEnabled three-switch gate (design §6.13)', () => {
 		}
 	})
 })
+
+describe('final-review fixes: nextFocusMs / hostAllowed / syncStartTooLate', () => {
+	test('nextFocusMs: idle default comes from settings, not the current phase', async () => {
+		const { nextFocusMs } = await import('../src/presence/invite')
+		const idle = { phase: 'idle' as const, running: false, endsAtMs: null, remainingMs: null, startedAtMs: null, cycleIndex: 0, cycleFallen: 0, title: '', anchor: null, interruptions: 0 }
+		expect(nextFocusMs(idle, 25)).toBe(1_500_000)
+		expect(nextFocusMs({ ...idle, pendingFocusMs: 1_800_000 }, 25)).toBe(1_800_000)
+		expect(nextFocusMs(idle, 0.4)).toBe(24_000)
+	})
+	test('nextFocusMs: busy initiator still advertises the NEXT focus length (I1)', async () => {
+		const { nextFocusMs } = await import('../src/presence/invite')
+		const base = { phase: 'focus' as const, running: true, endsAtMs: T + 600_000, remainingMs: null, startedAtMs: T, cycleIndex: 1, cycleFallen: 0, title: '', anchor: null, interruptions: 0, sessionTotalMs: 600_000 }
+		expect(nextFocusMs(base, 25)).toBe(1_500_000)
+		expect(nextFocusMs({ ...base, phase: 'shortBreak' as const, running: false, endsAtMs: null, remainingMs: 300_000, sessionTotalMs: 300_000 }, 25)).toBe(1_500_000)
+		expect(nextFocusMs({ ...base, pendingFocusMs: 1_200_000 }, 25)).toBe(1_200_000)
+	})
+	test('hostAllowed: only uncommitted guests may host (I3)', async () => {
+		const { hostAllowed } = await import('../src/presence/invite')
+		expect(hostAllowed('none')).toBe(true)
+		expect(hostAllowed('offered')).toBe(true)
+		expect(hostAllowed('joined')).toBe(false)
+		expect(hostAllowed('synced')).toBe(false)
+	})
+	test('syncStartTooLate: fires only within start + grace on the relay clock (M4 regrade)', async () => {
+		const { syncStartTooLate, INVITE_GRACE_MS } = await import('../src/presence/invite')
+		const inv = { id: 'x', startAtMs: T, focusMs: 1_500_000 }
+		expect(syncStartTooLate(inv, T - 1000, 0)).toBe(false)
+		expect(syncStartTooLate(inv, T + INVITE_GRACE_MS, 0)).toBe(false)
+		expect(syncStartTooLate(inv, T + INVITE_GRACE_MS + 1, 0)).toBe(true)
+		// local = relay + offset: relay T+60000 is exactly the grace boundary
+		expect(syncStartTooLate(inv, T + INVITE_GRACE_MS + 5000, 5000)).toBe(false)
+		expect(syncStartTooLate(inv, T + INVITE_GRACE_MS + 5001, 5000)).toBe(true)
+		expect(syncStartTooLate(inv, T + 3_600_000, null)).toBe(true)
+	})
+})

@@ -39,6 +39,7 @@ function input(overrides: Record<string, unknown> = {}) {
 		offset: 0,
 		pollIntervalMs: 3000,
 		featureEnabled: true,
+		mySlotId: 'me.d1',
 		...overrides,
 	}
 }
@@ -198,5 +199,38 @@ describe('buildInviteRowModel other-device join to a DEAD invite (GUI S8 fix)', 
 		expect(m?.kind).toBe('offer')
 		expect(m?.inviteId).toBe('p1-2')
 		expect(m?.canJoin).toBe(true)
+	})
+})
+
+describe('final-review fixes: own-slot exclusion + break warning kind', () => {
+	test('my OWN residual slot with joined never shows other-device row (I2)', () => {
+		const slots = [
+			slot({ invite: invite() }),
+			slot({ slotId: 'me.d1', personId: 'me', joined: 'p1-1' }), // this device, pre-Leave broadcast residue
+		]
+		const m = buildInviteRowModel(input({ slots, mySlotId: 'me.d1' }))
+		expect(m?.kind ?? null).toBeNull()
+	})
+	test('other-device row still works when the slot is a DIFFERENT device', () => {
+		const slots = [
+			slot({ invite: invite() }),
+			slot({ slotId: 'me.d2', personId: 'me', device: 'ios', joined: 'p1-1' }),
+		]
+		const m = buildInviteRowModel(input({ slots, mySlotId: 'me.d1' }))
+		expect(m?.kind).toBe('joined')
+		expect(m?.joinedOnOtherDevice).toBe(true)
+	})
+	test('break receiver warning is kind break, not focus (I4)', () => {
+		const g = new InviteGuest()
+		g.onRoom([slot({ invite: invite() })], 'me', T, { pollIntervalMs: 3000, offset: 0, receiveInvites: true })
+		const m = buildInviteRowModel(input({ guest: g, enginePhase: 'shortBreak', engineRemainingMs: 180_000 }))
+		expect(m?.costWarningMs).toBe(180_000)
+		expect(m?.costWarningKind).toBe('break')
+	})
+	test('focus receiver warning is kind focus', () => {
+		const g = new InviteGuest()
+		g.onRoom([slot({ invite: invite() })], 'me', T, { pollIntervalMs: 3000, offset: 0, receiveInvites: true })
+		const m = buildInviteRowModel(input({ guest: g, enginePhase: 'focus', engineRemainingMs: 420_000 }))
+		expect(m?.costWarningKind).toBe('focus')
 	})
 })

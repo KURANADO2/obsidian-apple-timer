@@ -513,7 +513,7 @@ git commit -m "feat(settings): receiveInvites toggle + three-switch feature gate
 2. join 动作：`inviteGuest.join(...)` 成功后 schedule 定时器于 `localStartMs`，并 `presence?.notifyEngineEvent()` 立即广播 joined；guest 释放/leave/cancel 时清定时器
 3. 定时器触发（handleSyncStart，发起人与加入者同一路径）：`sound.unlock()` → 按 `yieldAction(engine.getSnapshot().phase)` 执行 abandon()/skipBreak(false)/直接 → `engine.editPendingDuration(invite.focusMs)`（idle 下写 pendingFocusMs）→ `engine.startFocus({ title: '', anchor: null })` → 加入者 `inviteGuest.markSynced()`、两角色都置 `syncedInviteId = id` → notifyEngineEvent。**启动不检查中继连接状态**（反目标 5）
 4. 引擎事件订阅：focus-completed/focus-abandoned 且 syncedInviteId 匹配 → `inviteGuest.endSynced()`、清 syncedInviteId、notifyEngineEvent
-5. host 动作：openInviteModal → InviteModal 选 LEAD_PRESETS_MS 之一 → `inviteHost.create({ leadMs, focusMs: engine.plannedTotalMs(), nowLocalMs: Date.now(), offset: syncOffset })` → **发起人自己也 schedule 定时器于 toLocalStart(startAtMs, syncOffset)**（spec §5.6 发起人同样让位）→ notifyEngineEvent；cancel → host.cancel + 清本地定时器
+5. host 动作：openInviteModal → InviteModal 选 LEAD_PRESETS_MS 之一 → `inviteHost.create({ leadMs, focusMs: nextFocusMs(engine.getSnapshot(), settings.focusMinutes)（下次专注时长，非当前阶段——终审 I1 修正）, nowLocalMs: Date.now(), offset: syncOffset })` → **发起人自己也 schedule 定时器于 toLocalStart(startAtMs, syncOffset)**（spec §5.6 发起人同样让位）→ notifyEngineEvent；cancel → host.cancel + 清本地定时器
 6. released 提示 10s 后清除（setTimeout → 清 releaseReason → refreshUI）
 7. saveSettings 热重启 presence 时：inviteHost/inviteGuest 状态保留（承诺不因设置保存丢失），但 syncFeatureEnabled 变 false 时清定时器、清 host、guest.leave()；onunload 清定时器
 8. InviteModal：四个预设按钮（30s / 1min / 5min / 10min），文案 "Focus together in…"，禁 pomodoro

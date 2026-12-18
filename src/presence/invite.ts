@@ -9,9 +9,30 @@
 import type { InviteWire, OutboundSync } from './protocol'
 import { slotAgeMs, staleThresholdMs } from './protocol'
 import type { SlotEntry } from './peerStore'
-import type { Phase } from '../types'
+import type { Phase, TimerSnapshot } from '../types'
 import type { Settings } from '../settings'
 import { toLocalStart, toRelayNow } from './clockOffset'
+
+/**
+ * The focus length an invite advertises: the NEXT focus, never the current
+ * phase (final review I1 — a busy initiator in a break must not advertise
+ * the break length). Override-aware, phase-independent (spec §6.4).
+ */
+export function nextFocusMs(snap: TimerSnapshot, focusMinutes: number): number {
+	return snap.pendingFocusMs ?? focusMinutes * 60_000
+}
+
+/** hosting requires an uncommitted guest — a joined/synced commitment must
+ * not be silently displaced by the single start timer (final review I3) */
+export function hostAllowed(phase: GuestState['phase']): boolean {
+	return phase === 'none' || phase === 'offered'
+}
+
+/** a start timer firing after start + grace (e.g. machine sleep overshoot)
+ * must lapse silently, never yield a session hours late (final review M4) */
+export function syncStartTooLate(invite: InviteWire, nowLocalMs: number, offset: number | null): boolean {
+	return toRelayNow(nowLocalMs, offset) > invite.startAtMs + INVITE_GRACE_MS
+}
 
 /**
  * The feature needs all three presence switches (§6.13): receiving invites
@@ -253,6 +274,8 @@ export interface InviteRowModel {
 	canJoin: boolean
 	/** current session's remaining ms when the receiver is busy — the informed-consent cost */
 	costWarningMs: number | null
+	/** what yielding actually does: focus → fallen record, break → skipped, no record (I4) */
+	costWarningKind: 'focus' | 'break' | null
 	releaseReason: InviteReleaseReason | null
 	joinedOnOtherDevice: boolean
 }
@@ -273,6 +296,8 @@ export function buildInviteRowModel(input: {
 	offset: number | null
 	pollIntervalMs: number
 	featureEnabled: boolean
+	/** this device's own slot id — its residual joined broadcast is not "another device" (I2) */
+	mySlotId: string
 }): InviteRowModel | null {
 	if (!input.featureEnabled) return null
 	const { host, guest, slots, myPersonId, nowLocalMs, offset, pollIntervalMs } = input
@@ -285,6 +310,7 @@ export function buildInviteRowModel(input: {
 		participantCount: 0,
 		canJoin: false,
 		costWarningMs: null as number | null,
+		costWarningKind: null as 'focus' | 'break' | null,
 		releaseReason: null as InviteReleaseReason | null,
 		joinedOnOtherDevice: false,
 	}
@@ -331,7 +357,7 @@ export function buildInviteRowModel(input: {
 	// invite must still be LIVE in the room — a residual slot joined to a dead
 	// invite must not block the local offer (GUI S8)
 	if (gs.phase === 'none' || gs.phase === 'offered') {
-		const mine = slots.find((s) => s.personId === myPersonId && s.joined !== undefined && isFresh(s))
+		const mine = slots.find((s) => s.personId === myPersonId && s.slotId !== input.mySlotId && s.joined !== undefined && isFresh(s))
 		const inviterSlot = mine?.joined !== undefined ? slots.find((s) => s.invite?.id === mine.joined) : undefined
 		if (mine !== undefined && mine.joined !== undefined && inviterSlot !== undefined) {
 			const inv = inviterSlot.invite
@@ -358,6 +384,7 @@ export function buildInviteRowModel(input: {
 			focusMs: gs.invite.focusMs,
 			canJoin: localStart > nowLocalMs,
 			costWarningMs: input.enginePhase !== 'idle' ? input.engineRemainingMs : null,
+			costWarningKind: input.enginePhase === 'idle' ? null : input.enginePhase === 'focus' ? 'focus' : 'break',
 		}
 	}
 
