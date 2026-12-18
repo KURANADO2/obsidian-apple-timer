@@ -493,6 +493,13 @@ body.theme-dark .at-root {
 	letter-spacing: 0.06em;
 }
 
+.at-peers-invite {
+	margin-left: auto;
+	margin-right: 6px;
+	font-size: 0.7rem;
+	padding: 1px 8px;
+}
+
 /* relay connection dot: green = reachable, amber = retrying, red = failed */
 .at-conn-dot {
 	width: 8px;

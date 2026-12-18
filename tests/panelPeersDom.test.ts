@@ -15,7 +15,8 @@ import { describe, expect, test } from 'vitest'
 import { createPeersComponent } from '../src/ui/panel/peers'
 import type { PanelComponent } from '../src/ui/panel/types'
 import type { PersonView, PresencePanelState } from '../src/presence/peerStore'
-import { countTextWrites, findOne, makePanelEl, makePanelState } from './panelDomStub'
+import { DEFAULT_SETTINGS } from '../src/settings'
+import { countTextWrites, findAll, findOne, makePanelEl, makePanelState } from './panelDomStub'
 
 function person(over: Partial<PersonView> = {}): PersonView {
 	return {
@@ -204,5 +205,63 @@ describe('structure changes still rebuild; presence null hides', () => {
 		expect(conn.classes.has('at-conn-retrying')).toBe(true)
 		expect(conn.attrs['title']).toBe('Retrying…')
 		expect(section.children[1]).toBe(cardA)
+	})
+})
+
+describe('focus-together entry button (sync-focus design 2026-12-18 §6.3)', () => {
+	function mountWithCtx() {
+		const host = makePanelEl()
+		const calls: string[] = []
+		const comp = createPeersComponent()
+		comp.mount(host, { openInviteModal: () => calls.push('modal') } as any)
+		return { comp, host, calls }
+	}
+	const settingsWith = (over: Record<string, boolean>) => ({ ...DEFAULT_SETTINGS, ...over })
+	const dispatch = (comp: PanelComponent, settings: any) =>
+		comp.onStructure!(makePanelState({ presence: presence([person()]), settings }))
+
+	test('button lives in the peers head when the section is visible', () => {
+		const { comp, host } = mountWithCtx()
+		dispatch(comp, settingsWith({ enablePresence: true, broadcastMyPresence: true, watchPeers: true }))
+		const btns = findAll(host, 'at-peers-invite')
+		expect(btns).toHaveLength(1)
+		expect(btns[0].text).toContain('Focus together')
+	})
+
+	test('all eight switch combinations: only all-on enables the button', () => {
+		const { comp, host } = mountWithCtx()
+		for (const enablePresence of [false, true]) {
+			for (const broadcastMyPresence of [false, true]) {
+				for (const watchPeers of [false, true]) {
+					dispatch(comp, settingsWith({ enablePresence, broadcastMyPresence, watchPeers }))
+					const btn = findAll(host, 'at-peers-invite')[0]
+					expect(btn.disabled).toBe(!(enablePresence && broadcastMyPresence && watchPeers))
+				}
+			}
+		}
+	})
+
+	test('enabled click opens the invite modal exactly once', () => {
+		const { comp, host, calls } = mountWithCtx()
+		dispatch(comp, settingsWith({ enablePresence: true, broadcastMyPresence: true, watchPeers: true }))
+		findAll(host, 'at-peers-invite')[0].listeners.click[0]()
+		expect(calls).toEqual(['modal'])
+	})
+
+	test('settings flip gates the button WITHOUT rebuilding the cards', () => {
+		const { comp, host } = mountWithCtx()
+		const on = settingsWith({ enablePresence: true, broadcastMyPresence: true, watchPeers: true })
+		dispatch(comp, on)
+		const card = findOne(host, 'at-peer-card')
+		dispatch(comp, settingsWith({ enablePresence: true, broadcastMyPresence: true, watchPeers: false }))
+		expect(findAll(host, 'at-peers-invite')[0].disabled).toBe(true)
+		expect(findOne(host, 'at-peer-card')).toBe(card)
+	})
+
+	test('presence null hides the section including the button (zero UI trace)', () => {
+		const { comp, host } = mountWithCtx()
+		dispatch(comp, settingsWith({ enablePresence: true, broadcastMyPresence: true, watchPeers: true }))
+		comp.onStructure!(makePanelState({ presence: null }))
+		expect(findAll(host, 'at-peers-invite')).toHaveLength(0)
 	})
 })

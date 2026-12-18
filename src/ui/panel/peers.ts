@@ -1,8 +1,10 @@
 import type { ConnectionState } from '../../presence/protocol'
 import type { PersonView, PresencePanelState } from '../../presence/peerStore'
+import { syncFeatureEnabled } from '../../presence/invite'
+import type { Settings } from '../../settings'
 import type { PeerCardModel } from '../viewHelpers'
 import { peerCardModel, peerStructureChanged } from '../viewHelpers'
-import type { PanelComponent, PanelState } from './types'
+import type { PanelComponent, PanelCtx, PanelState } from './types'
 
 /** connection dot tooltips (design §9.5.4) — moved here with the peers DOM */
 const CONN_TOOLTIP: Record<ConnectionState, string> = {
@@ -116,11 +118,28 @@ export function createPeersComponent(): PanelComponent {
 		return { personId: person.personId, card, dot, nameEl, devicesEl, phaseEl, clockEl, todayEl, lastSeenEl, model, stale: person.stale }
 	}
 
+	// sync-focus entry button (design 2026-12-18 §6.3): lives in the head,
+	// gated by the three presence switches; settings flips patch it in place
+	let ctx: PanelCtx | null = null
+	let inviteBtn: HTMLButtonElement | null = null
+	let lastSettings: Settings | null = null
+
+	const applyInviteGate = (): void => {
+		if (inviteBtn === null) return
+		const on = lastSettings !== null && syncFeatureEnabled(lastSettings)
+		inviteBtn.disabled = !on
+		inviteBtn.setAttribute('title', on
+			? 'Invite the room to start a focus session together'
+			: 'Enable presence, broadcasting and watching to use this')
+	}
+
 	const rebuild = (presence: PresencePanelState): void => {
 		peersEl!.empty()
 		cards = []
 		const head = peersEl!.createDiv({ cls: 'at-peers-head' })
 		head.createSpan({ cls: 'at-peers-title', text: 'Peers' })
+		inviteBtn = head.createEl('button', { cls: 'at-btn at-peers-invite', text: '🍎 Focus together' })
+		inviteBtn.addEventListener('click', () => ctx?.openInviteModal?.())
 		connEl = head.createSpan({ cls: `at-conn-dot at-conn-${presence.connection}` })
 		connState = presence.connection
 		setConnTooltip(presence.connection)
@@ -210,7 +229,8 @@ export function createPeersComponent(): PanelComponent {
 		cards = ordered
 	}
 
-	const update = (presence: PresencePanelState | null): void => {
+	const update = (presence: PresencePanelState | null, settings: Settings | null): void => {
+		lastSettings = settings
 		if (peersEl === null) return
 		if (presence === null) {
 			// master switch / watch off → zero UI trace; drop the build baseline
@@ -224,6 +244,7 @@ export function createPeersComponent(): PanelComponent {
 			connState = null
 			cards = []
 			builtPersons = null
+			inviteBtn = null
 			return
 		}
 		if (hidden) {
@@ -238,6 +259,7 @@ export function createPeersComponent(): PanelComponent {
 			)
 		) {
 			rebuild(presence)
+			applyInviteGate()
 			return
 		}
 		// structure unchanged: move the cards into the fresh model order
@@ -247,10 +269,11 @@ export function createPeersComponent(): PanelComponent {
 		applyConnection(presence.connection)
 		for (let i = 0; i < cards.length; i++) applyCard(cards[i], presence.persons[i])
 		builtPersons = presence.persons
+		applyInviteGate()
 	}
 
 	return {
-		mount(host: HTMLElement): void {
+		mount(host: HTMLElement, c: PanelCtx): void {
 			// self-guard: a double mount without dispose must not leak the old section
 			peersEl?.remove()
 			peersEl = host.createDiv({ cls: 'at-peers' })
@@ -260,6 +283,9 @@ export function createPeersComponent(): PanelComponent {
 			connState = null
 			cards = []
 			builtPersons = null
+			ctx = c ?? null
+			inviteBtn = null
+			lastSettings = null
 		},
 
 		dispose(): void {
@@ -270,14 +296,17 @@ export function createPeersComponent(): PanelComponent {
 			cards = []
 			builtPersons = null
 			hidden = true
+			ctx = null
+			inviteBtn = null
+			lastSettings = null
 		},
 
 		onSecond(s: PanelState): void {
-			update(s.presence)
+			update(s.presence, s.settings)
 		},
 
 		onStructure(s: PanelState): void {
-			update(s.presence)
+			update(s.presence, s.settings)
 		},
 	}
 }
