@@ -566,6 +566,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				shareTitleWith: this.settings.shareTitleWith,
 				shareRecordsWith: this.settings.shareRecordsWith,
 			}),
+			// sync-focus: real host/guest wiring lands in Task 10; empty until then
+			getSync: () => ({}),
 			personId: this.personId,
 			deviceSuffix: this.deviceSuffix,
 			device: this.deviceKind,

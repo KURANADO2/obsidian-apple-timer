@@ -1,5 +1,5 @@
 import type { TimerSnapshot } from '../types'
-import type { ConnectionState, DeviceKind, RoomState, SettledRecordWire, TodayStatsWire } from './protocol'
+import type { ConnectionState, DeviceKind, OutboundSync, RoomState, SettledRecordWire, TodayStatsWire } from './protocol'
 import { BACKOFF_CAP_MS, DEBOUNCE_MS, RECS_MAX, REQUEST_TIMEOUT_MS, WINDOW_MS, buildPresenceMessage, parseRoomState } from './protocol'
 
 /**
@@ -52,6 +52,8 @@ export interface PresenceClientDeps {
 	getToday(): TodayStatsWire
 	/** read fresh on every tick */
 	getConfig(): PresenceClientConfig
+	/** sync-focus outbound (invite/joined/synced), read fresh on every tick */
+	getSync(): OutboundSync
 	personId: string
 	deviceSuffix: string
 	device: DeviceKind
@@ -178,6 +180,7 @@ export class PresenceClient {
 					shareTitleWith: cfg.shareTitleWith,
 					shareRecordsWith: cfg.shareRecordsWith,
 					settled: this.settledForWire(nowMs),
+					sync: this.deps.getSync(),
 				})
 				const result = await this.withTimeout(this.deps.http.post(postUrl, cfg.roomToken, JSON.stringify(message)))
 				if (result.status !== 200) ok = false

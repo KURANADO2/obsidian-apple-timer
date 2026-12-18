@@ -144,6 +144,7 @@ function makeHarness(
 		getSnapshot: () => IDLE_SNAPSHOT,
 		getToday: () => ({ count: 2, minutes: 50 }),
 		getConfig: () => config,
+		getSync: () => ({}),
 		personId: 'p1',
 		deviceSuffix: 'd1',
 		device: 'desktop',
@@ -497,5 +498,40 @@ describe('settled record carry window (design §5.2)', () => {
 		h.client.noteSettledRecord(wire(1))
 		h.clock.advance(3000); await flush()
 		expect(lastPostRecs(h)).toBeUndefined()
+	})
+})
+
+describe('sync-focus OutboundSync riding broadcasts (design 2026-12-18 §8.4)', () => {
+	const INVITE = { id: 'p1-1', startAtMs: 305_000, focusMs: 1_500_000 }
+
+	test('getSync fields ride the POST top level', async () => {
+		const h = makeHarness({}, { getSync: () => ({ invite: INVITE, joined: 'p2-1', synced: 'p3-1' }) })
+		h.client.start()
+		h.clock.advance(0); await flush()
+		const body = JSON.parse(h.http.posts()[0].body!)
+		expect(body.invite).toEqual(INVITE)
+		expect(body.joined).toBe('p2-1')
+		expect(body.synced).toBe('p3-1')
+	})
+
+	test('empty getSync keeps the old message shape', async () => {
+		const h = makeHarness({}, { getSync: () => ({}) })
+		h.client.start()
+		h.clock.advance(0); await flush()
+		const body = JSON.parse(h.http.posts()[0].body!)
+		expect('invite' in body).toBe(false)
+		expect('joined' in body).toBe(false)
+		expect('synced' in body).toBe(false)
+	})
+
+	test('getSync is read fresh on every tick', async () => {
+		let sync: { joined?: string } = {}
+		const h = makeHarness({}, { getSync: () => sync })
+		h.client.start()
+		h.clock.advance(0); await flush()
+		expect(JSON.parse(h.http.posts()[0].body!).joined).toBeUndefined()
+		sync = { joined: 'p2-1' }
+		h.clock.advance(3000); await flush()
+		expect(JSON.parse(h.http.posts()[1].body!).joined).toBe('p2-1')
 	})
 })
