@@ -169,3 +169,34 @@ describe('buildInviteRowModel released kind', () => {
 		expect(m?.releaseReason).toBe('inviter-left')
 	})
 })
+describe('buildInviteRowModel other-device join while locally offered (GUI S7 fix)', () => {
+	test('my other device joined → informational row outranks the local offer', () => {
+		const g = new InviteGuest()
+		g.onRoom([slot({ invite: invite() })], 'me', T, { pollIntervalMs: 3000, offset: 0, receiveInvites: true })
+		expect(g.state.phase).toBe('offered')
+		const slots = [
+			slot({ invite: invite() }),
+			slot({ slotId: 'me.d2', personId: 'me', device: 'ios', joined: 'p1-1' }),
+		]
+		const m = buildInviteRowModel(input({ guest: g, slots }))
+		expect(m?.kind).toBe('joined')
+		expect(m?.joinedOnOtherDevice).toBe(true)
+		expect(m?.canJoin).toBe(false)
+	})
+})
+
+describe('buildInviteRowModel other-device join to a DEAD invite (GUI S8 fix)', () => {
+	test('other device joined an invite no longer in the room → local offer wins', () => {
+		const g = new InviteGuest()
+		g.onRoom([slot({ invite: invite({ id: 'p1-2' }) })], 'me', T, { pollIntervalMs: 3000, offset: 0, receiveInvites: true })
+		const slots = [
+			slot({ invite: invite({ id: 'p1-2' }) }),
+			// residual slot of my other device, joined to an invite nobody carries anymore
+			slot({ slotId: 'me.d2', personId: 'me', device: 'ios', joined: 'p1-1' }),
+		]
+		const m = buildInviteRowModel(input({ guest: g, slots }))
+		expect(m?.kind).toBe('offer')
+		expect(m?.inviteId).toBe('p1-2')
+		expect(m?.canJoin).toBe(true)
+	})
+})

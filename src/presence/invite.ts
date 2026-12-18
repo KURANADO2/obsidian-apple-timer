@@ -325,17 +325,21 @@ export function buildInviteRowModel(input: {
 		}
 	}
 
-	// another device of mine joined — this device shows the state but never starts
-	if (gs.phase === 'none') {
+	// another device of mine joined — this device shows the state but never starts.
+	// Applies while locally uncommitted (none OR offered): the offer is usually
+	// still on screen when the other device's join arrives (GUI S7). The joined
+	// invite must still be LIVE in the room — a residual slot joined to a dead
+	// invite must not block the local offer (GUI S8)
+	if (gs.phase === 'none' || gs.phase === 'offered') {
 		const mine = slots.find((s) => s.personId === myPersonId && s.joined !== undefined && isFresh(s))
-		if (mine !== undefined && mine.joined !== undefined) {
-			const inviterSlot = slots.find((s) => s.invite?.id === mine.joined)
-			const inv = inviterSlot?.invite
+		const inviterSlot = mine?.joined !== undefined ? slots.find((s) => s.invite?.id === mine.joined) : undefined
+		if (mine !== undefined && mine.joined !== undefined && inviterSlot !== undefined) {
+			const inv = inviterSlot.invite
 			return {
 				...base,
 				kind: 'joined',
 				inviteId: mine.joined,
-				inviterName: inviterSlot?.name ?? '',
+				inviterName: inviterSlot.name,
 				remainingMs: inv !== undefined ? Math.max(0, toLocalStart(inv.startAtMs, offset) - nowLocalMs) : 0,
 				focusMs: inv?.focusMs ?? 0,
 				joinedOnOtherDevice: true,

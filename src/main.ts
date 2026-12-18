@@ -612,12 +612,16 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				shareRecordsWith: this.settings.shareRecordsWith,
 			}),
 			// sync-focus outbound: host invite + guest joined + the shared synced
-			// marker (initiator and joiner alike, design §6.6)
-			getSync: () => ({
-				...this.inviteHost?.outbound(Date.now(), this.syncOffset),
-				...this.inviteGuest.outbound(),
-				...(this.syncedInviteId !== null ? { synced: this.syncedInviteId } : {}),
-			}),
+			// marker (initiator and joiner alike, design §6.6). The invite must be
+			// WRAPPED, not spread — InviteWire's own fields are not OutboundSync's
+			getSync: () => {
+				const invite = this.inviteHost?.outbound(Date.now(), this.syncOffset)
+				return {
+					...(invite !== undefined ? { invite } : {}),
+					...this.inviteGuest.outbound(),
+					...(this.syncedInviteId !== null ? { synced: this.syncedInviteId } : {}),
+				}
+			},
 			personId: this.personId,
 			deviceSuffix: this.deviceSuffix,
 			device: this.deviceKind,
