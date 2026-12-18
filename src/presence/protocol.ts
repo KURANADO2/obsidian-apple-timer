@@ -6,6 +6,9 @@ import type { Phase, SessionRecord, TimerSnapshot } from '../types'
  *
  * Shared constants mirror relay/relay-core.mjs (name ≤40 both ends; private
  * text: client cuts at 80, relay defends at 200) — keep the two files in sync.
+ * Sync-focus fields (invite/joined/synced, design 2026-12-18 §7) are PUBLIC
+ * coordination metadata: invite.id ≤128, focusMs > 0 ≤ 24h (fractional minutes
+ * legal), startAtMs on the RELAY clock. Mirror these caps in relay-core.mjs.
  */
 
 export type DeviceKind = 'desktop' | 'ios' | 'android'
@@ -23,6 +26,31 @@ export interface PresencePayload {
 	remainingMs: number
 	cycleIndex: number
 	today: TodayStatsWire
+	/** room-level synchronized-focus invite (sync-focus design §7; public, no private data) */
+	invite?: InviteWire
+	/** inviteId this device has joined (until start or leave) */
+	joined?: string
+	/** inviteId this device is synced with (during the synced focus) */
+	synced?: string
+}
+
+/**
+ * one synchronized-focus invite on the wire (sync-focus design §7).
+ * startAtMs is on the RELAY clock; focusMs supports fractional minutes
+ * (seconds mode, clock editor). No title/task/anchor ever rides this channel.
+ */
+export interface InviteWire {
+	id: string
+	startAtMs: number
+	focusMs: number
+	cancelled?: boolean
+}
+
+/** what this device broadcasts for sync-focus — merged onto the message top level */
+export interface OutboundSync {
+	invite?: InviteWire
+	joined?: string
+	synced?: string
 }
 
 export interface PrivateEntry {
@@ -93,6 +121,10 @@ export const REQUEST_TIMEOUT_MS = 5_000
 export const DEBOUNCE_MS = 250
 export const BACKOFF_CAP_MS = 30_000
 export const DEVICE_SUFFIX_KEY = 'apple-timer-device-suffix'
+/** invite id / joined / synced string cap — mirrors relay-core.mjs INVITE_ID_MAX */
+export const INVITE_ID_MAX = 128
+/** focusMs cap (24h) — mirrors relay-core.mjs FOCUS_MS_MAX; fractional minutes legal */
+export const FOCUS_MS_MAX = 86_400_000
 
 const DEVICES: readonly string[] = ['desktop', 'ios', 'android']
 const PHASES: readonly string[] = ['idle', 'focus', 'shortBreak', 'longBreak']
@@ -138,6 +170,8 @@ export function buildPresenceMessage(input: {
 	shareRecordsWith?: Record<string, boolean>
 	/** carry-window buffer, newest first; capped at RECS_MAX on the wire */
 	settled?: SettledRecordWire[]
+	/** sync-focus fields (design 2026-12-18 §7); absent = old message shape */
+	sync?: OutboundSync
 }): PresenceMessage {
 	const { personId, deviceSuffix, device, name, snapshot, nowMs, today, shareTitleWith } = input
 	const shareRecordsWith = input.shareRecordsWith ?? {}
@@ -154,6 +188,12 @@ export function buildPresenceMessage(input: {
 		cycleIndex: snapshot.cycleIndex,
 		today: { count: today.count, minutes: today.minutes },
 	}
+
+	// sync-focus (design §7): public coordination metadata on the top level,
+	// never inside private — present only when set, so old shapes stay byte-identical
+	if (input.sync?.invite) msg.invite = input.sync.invite
+	if (input.sync?.joined) msg.joined = input.sync.joined
+	if (input.sync?.synced) msg.synced = input.sync.synced
 
 	// per-pair opt-in (design §8.4): title/task reach the wire ONLY for peers
 	// explicitly checked in settings, keyed by their personId — and never for
@@ -246,6 +286,29 @@ function isNum(v: unknown): v is number {
 	return typeof v === 'number' && Number.isFinite(v) && v >= 0
 }
 
+/**
+ * strict invite validation (sync-focus design §7) — mirrors relay-core.mjs
+ * sanitizeInvite. Off-shape → null; the caller drops the field without
+ * sinking the message/room. focusMs is NOT rounded (seconds mode legal).
+ */
+export function sanitizeInvite(raw: unknown): InviteWire | null {
+	if (!isObj(raw)) return null
+	if (typeof raw.id !== 'string' || raw.id.length < 1 || raw.id.length > INVITE_ID_MAX) return null
+	if (!isNum(raw.startAtMs)) return null
+	if (typeof raw.focusMs !== 'number' || !Number.isFinite(raw.focusMs) || raw.focusMs <= 0 || raw.focusMs > FOCUS_MS_MAX) return null
+	const w: InviteWire = { id: raw.id, startAtMs: raw.startAtMs, focusMs: raw.focusMs }
+	if (raw.cancelled !== undefined) {
+		if (typeof raw.cancelled !== 'boolean') return null
+		if (raw.cancelled) w.cancelled = true
+	}
+	return w
+}
+
+/** joined/synced pass through only as non-empty strings within the id cap */
+function sanitizeSyncId(raw: unknown): string | undefined {
+	return typeof raw === 'string' && raw.length >= 1 && raw.length <= INVITE_ID_MAX ? raw : undefined
+}
+
 /** strict parse of a GET /room response — anything off-shape is null (→ backoff) */
 export function parseRoomState(text: string): RoomState | null {
 	let raw: unknown
@@ -289,6 +352,13 @@ export function parseRoomState(text: string): RoomState | null {
 				today: { count: p.today.count, minutes: p.today.minutes },
 			},
 		}
+		// sync-focus fields (design §7): a bad invite drops the field, never the room
+		const invite = sanitizeInvite(p.invite)
+		if (invite !== null) member.presence.invite = invite
+		const joined = sanitizeSyncId(p.joined)
+		if (joined !== undefined) member.presence.joined = joined
+		const synced = sanitizeSyncId(p.synced)
+		if (synced !== undefined) member.presence.synced = synced
 		if (isObj(m.private)) {
 			const entry: PrivateEntry = {}
 			if (typeof m.private.title === 'string') entry.title = m.private.title
