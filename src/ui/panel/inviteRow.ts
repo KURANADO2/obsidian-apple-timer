@@ -124,6 +124,15 @@ export function createInviteRowComponent(): PanelComponent {
 						const rest = names.length - 2
 						text.setText(`Focusing with ${shown}${rest > 0 ? ` +${rest}` : ''}`)
 					}
+					// Leave exits the GROUP, not the focus session — the local
+					// session runs on; only the synced broadcast stops (user report:
+					// the host-refusal Notice said "leave" but no entry existed)
+					{
+						const actions = row.createSpan({ cls: 'at-invite-row-actions' })
+						const btn = actions.createEl('button', { cls: 'at-btn at-invite-btn', text: 'Leave' })
+						btn.setAttribute('title', 'Leave the group — your focus session continues')
+						btn.addEventListener('click', () => ctx?.syncInviteAction?.('leave'))
+					}
 					break
 				}
 				case 'released': {

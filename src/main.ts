@@ -779,6 +779,10 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		} else if (action === 'leave') {
 			const invId = this.inviteGuest.state.invite?.id ?? null
 			this.inviteGuest.leave()
+			// mid-session Leave (synced row, host or joiner): exit the group but
+			// keep the running focus — drop the synced marker so peers stop counting me
+			this.inviteGuest.endSynced()
+			this.syncedInviteId = null
 			if (this.syncTimerInviteId === invId) this.clearSyncTimer()
 			this.presence?.notifyEngineEvent()
 		} else if (action === 'ignore') {

@@ -123,13 +123,16 @@ describe('invite row kinds', () => {
 		expect(actions).toEqual(['cancel'])
 	})
 
-	test('synced: names of companions, no countdown, no buttons (UX 2)', () => {
-		const { comp, host } = mountRow()
+	test('synced: names of companions, no countdown, Leave to exit the group (UX 2)', () => {
+		const { comp, host, actions } = mountRow()
 		structure(comp, model({ kind: 'synced', participantNames: ['Alice'], participantCount: 2 }))
 		const text = textOf(findOne(host, 'at-invite-row'))
 		expect(text).toContain('Focusing with Alice')
-		expect(findAll(host, 'at-invite-btn')).toHaveLength(0)
 		expect(findAll(host, 'at-invite-clock')).toHaveLength(0)
+		const btns = findAll(host, 'at-invite-btn')
+		expect(btns.map((b: any) => b.text)).toEqual(['Leave'])
+		btns[0].listeners.click[0]()
+		expect(actions).toEqual(['leave'])
 	})
 	test('synced: two names shown, rest as +N', () => {
 		const { comp, host } = mountRow()
@@ -210,5 +213,6 @@ describe('synced row text for the host (names, no inviter name)', () => {
 		const text = textOf(findOne(host, 'at-invite-row'))
 		expect(text).toContain('Focusing with Bob, Carol +1')
 		expect(text).not.toContain('with  ')
+		expect(findAll(host, 'at-invite-btn').map((b: any) => b.text)).toEqual(['Leave'])
 	})
 })
