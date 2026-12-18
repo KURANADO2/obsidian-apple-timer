@@ -49,19 +49,18 @@ describe('InviteHost.create', () => {
 })
 
 describe('InviteHost expiry', () => {
-	test('outbound survives until startAtMs + grace, then disappears', () => {
+	test('outbound stops AT the start instant — no dead invite rides past T (issue 1)', () => {
 		const host = new InviteHost('me1')
 		const inv = host.create({ leadMs: 300_000, focusMs: 1_500_000, nowLocalMs: T, offset: 0 })
-		const deadline = inv.startAtMs + INVITE_GRACE_MS
-		expect(host.outbound(deadline, 0)).toEqual(inv)
-		expect(host.outbound(deadline + 1, 0)).toBeUndefined()
+		expect(host.outbound(inv.startAtMs - 1, 0)).toEqual(inv)
+		expect(host.outbound(inv.startAtMs, 0)).toBeUndefined()
 	})
 	test('expiry is evaluated on the relay clock (offset shifts the local deadline)', () => {
 		const host = new InviteHost('me1')
 		const inv = host.create({ leadMs: 300_000, focusMs: 1_500_000, nowLocalMs: T, offset: 5_000 })
-		// local deadline = relay deadline + offset
-		expect(host.outbound(inv.startAtMs + INVITE_GRACE_MS + 5_000, 5_000)).toEqual(inv)
-		expect(host.outbound(inv.startAtMs + INVITE_GRACE_MS + 5_001, 5_000)).toBeUndefined()
+		// local deadline = relay start + offset
+		expect(host.outbound(inv.startAtMs + 5_000 - 1, 5_000)).toEqual(inv)
+		expect(host.outbound(inv.startAtMs + 5_000, 5_000)).toBeUndefined()
 	})
 	test('no invite → outbound undefined', () => {
 		expect(new InviteHost('me1').outbound(T, 0)).toBeUndefined()

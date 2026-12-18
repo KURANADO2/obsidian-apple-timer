@@ -40,6 +40,7 @@ function input(overrides: Record<string, unknown> = {}) {
 		pollIntervalMs: 3000,
 		featureEnabled: true,
 		mySlotId: 'me.d1',
+		syncedInviteId: null,
 		...overrides,
 	}
 }
@@ -72,11 +73,22 @@ describe('buildInviteRowModel host kind', () => {
 		const inv = host.create({ leadMs: 300_000, focusMs: 1_500_000, nowLocalMs: T, offset: 0 })
 		expect(buildInviteRowModel(input({ host, nowLocalMs: inv.startAtMs + 60_001 }))).toBeNull()
 	})
-	test('countdown clamps at zero past the start instant (within grace)', () => {
+	test('past start without a synced session → no host row (issue 1)', () => {
 		const host = new InviteHost('me')
 		const inv = host.create({ leadMs: 300_000, focusMs: 1_500_000, nowLocalMs: T, offset: 0 })
-		const m = buildInviteRowModel(input({ host, nowLocalMs: inv.startAtMs + 1000 }))
-		expect(m?.kind).toBe('host')
+		expect(buildInviteRowModel(input({ host, nowLocalMs: inv.startAtMs + 1000 }))).toBeNull()
+	})
+	test('host during the synced focus sees synced kind, not a 00:00 host row (issue 2)', () => {
+		const host = new InviteHost('me')
+		const inv = host.create({ leadMs: 300_000, focusMs: 1_500_000, nowLocalMs: T, offset: 0 })
+		const at = inv.startAtMs + 5000
+		const slots = [
+			slot({ slotId: 'p1.d1', personId: 'p1', synced: inv.id, seenAt: at, relayNow: at, localArrivalMs: at }),
+			slot({ slotId: 'p2.d1', personId: 'p2', synced: inv.id, seenAt: at, relayNow: at, localArrivalMs: at }),
+		]
+		const m = buildInviteRowModel(input({ host, slots, nowLocalMs: at, syncedInviteId: inv.id }))
+		expect(m?.kind).toBe('synced')
+		expect(m?.participantCount).toBe(3)
 		expect(m?.remainingMs).toBe(0)
 	})
 })

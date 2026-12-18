@@ -64,10 +64,14 @@ describe('InviteGuest offer', () => {
 		g.onRoom([slot({ invite: invite({ cancelled: true }) })], 'me', T, OPTS)
 		expect(g.state.phase).toBe('none')
 	})
-	test('expired invite (past start + grace) is not offered', () => {
+	test('invite at/past its start instant is not offered even from a FRESH slot (issue 1)', () => {
 		const g = new InviteGuest()
 		const inv = invite()
-		g.onRoom([slot({ invite: inv })], 'me', inv.startAtMs + INVITE_GRACE_MS + 1, OPTS)
+		const at = inv.startAtMs
+		g.onRoom([slot({ invite: inv, seenAt: at, relayNow: at, localArrivalMs: at })], 'me', at, OPTS)
+		expect(g.state.phase).toBe('none')
+		const at2 = at + 1
+		g.onRoom([slot({ invite: inv, seenAt: at2, relayNow: at2, localArrivalMs: at2 })], 'me', at2, OPTS)
 		expect(g.state.phase).toBe('none')
 	})
 	test('stale inviter slot does not offer', () => {
@@ -80,12 +84,25 @@ describe('InviteGuest offer', () => {
 		g.onRoom([slot({ invite: invite() })], 'me', T, { ...OPTS, receiveInvites: false })
 		expect(g.state.phase).toBe('none')
 	})
-	test('an offered invite expires back to none on a later room', () => {
+	test('an offered invite expires back to none at its start instant', () => {
 		const g = new InviteGuest()
 		const inv = invite()
 		g.onRoom([slot({ invite: inv })], 'me', T, OPTS)
-		g.onRoom([slot({ invite: inv, seenAt: inv.startAtMs + INVITE_GRACE_MS + 1, relayNow: inv.startAtMs + INVITE_GRACE_MS + 1, localArrivalMs: inv.startAtMs + INVITE_GRACE_MS + 1 })], 'me', inv.startAtMs + INVITE_GRACE_MS + 1, OPTS)
+		const at = inv.startAtMs + 1
+		g.onRoom([slot({ invite: inv, seenAt: at, relayNow: at, localArrivalMs: at })], 'me', at, OPTS)
 		expect(g.state.phase).toBe('none')
+	})
+	test('after the synced focus ends, the same invite past start is NOT re-offered (issue 2)', () => {
+		const g = new InviteGuest()
+		const inv = invite()
+		g.onRoom([slot({ invite: inv })], 'me', T, OPTS)
+		g.join(T, 0)
+		g.markSynced()
+		g.endSynced()
+		const at = inv.startAtMs + 5000
+		g.onRoom([slot({ invite: inv, seenAt: at, relayNow: at, localArrivalMs: at })], 'me', at, OPTS)
+		expect(g.state.phase).toBe('none')
+		expect(g.state.invite).toBeNull()
 	})
 })
 
