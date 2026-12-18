@@ -1,0 +1,171 @@
+import { describe, expect, test } from 'vitest'
+import { InviteGuest, InviteHost, buildInviteRowModel } from '../src/presence/invite'
+import type { InviteWire } from '../src/presence/protocol'
+import type { SlotEntry } from '../src/presence/peerStore'
+
+const T = 1_700_000_000_000
+
+function slot(overrides: Partial<SlotEntry> = {}): SlotEntry {
+	return {
+		slotId: 'p1.d1',
+		personId: 'p1',
+		device: 'desktop',
+		name: 'Alice',
+		phase: 'idle',
+		running: false,
+		remainingMs: 0,
+		cycleIndex: 0,
+		today: { count: 0, minutes: 0 },
+		seenAt: T,
+		relayNow: T,
+		localArrivalMs: T,
+		...overrides,
+	}
+}
+
+function invite(overrides: Partial<InviteWire> = {}): InviteWire {
+	return { id: 'p1-1', startAtMs: T + 300_000, focusMs: 1_500_000, ...overrides }
+}
+
+function input(overrides: Record<string, unknown> = {}) {
+	return {
+		host: null as InviteHost | null,
+		guest: new InviteGuest(),
+		slots: [] as SlotEntry[],
+		myPersonId: 'me',
+		enginePhase: 'idle' as const,
+		engineRemainingMs: 0,
+		nowLocalMs: T,
+		offset: 0,
+		pollIntervalMs: 3000,
+		featureEnabled: true,
+		...overrides,
+	}
+}
+
+describe('buildInviteRowModel gating', () => {
+	test('feature disabled → null even with a live invite', () => {
+		const host = new InviteHost('me')
+		host.create({ leadMs: 300_000, focusMs: 1_500_000, nowLocalMs: T, offset: 0 })
+		expect(buildInviteRowModel(input({ host, featureEnabled: false }))).toBeNull()
+	})
+	test('nothing happening → null', () => {
+		expect(buildInviteRowModel(input())).toBeNull()
+	})
+})
+
+describe('buildInviteRowModel host kind', () => {
+	test('live host invite → host row with countdown and joiner count', () => {
+		const host = new InviteHost('me')
+		host.create({ leadMs: 300_000, focusMs: 1_500_000, nowLocalMs: T, offset: 0 })
+		const slots = [slot({ slotId: 'p2.d1', personId: 'p2', joined: `me-${T}` })]
+		const m = buildInviteRowModel(input({ host, slots }))
+		expect(m?.kind).toBe('host')
+		expect(m?.remainingMs).toBe(300_000)
+		expect(m?.joinerCount).toBe(1)
+		expect(m?.focusMs).toBe(1_500_000)
+		expect(m?.canJoin).toBe(false)
+	})
+	test('expired host invite → null', () => {
+		const host = new InviteHost('me')
+		const inv = host.create({ leadMs: 300_000, focusMs: 1_500_000, nowLocalMs: T, offset: 0 })
+		expect(buildInviteRowModel(input({ host, nowLocalMs: inv.startAtMs + 60_001 }))).toBeNull()
+	})
+	test('countdown clamps at zero past the start instant (within grace)', () => {
+		const host = new InviteHost('me')
+		const inv = host.create({ leadMs: 300_000, focusMs: 1_500_000, nowLocalMs: T, offset: 0 })
+		const m = buildInviteRowModel(input({ host, nowLocalMs: inv.startAtMs + 1000 }))
+		expect(m?.kind).toBe('host')
+		expect(m?.remainingMs).toBe(0)
+	})
+})
+
+describe('buildInviteRowModel offer kind', () => {
+	function offeredGuest(): InviteGuest {
+		const g = new InviteGuest()
+		g.onRoom([slot({ invite: invite() })], 'me', T, { pollIntervalMs: 3000, offset: 0, receiveInvites: true })
+		return g
+	}
+
+	test('idle receiver → offer, canJoin, no cost warning', () => {
+		const m = buildInviteRowModel(input({ guest: offeredGuest(), slots: [slot({ invite: invite() })] }))
+		expect(m?.kind).toBe('offer')
+		expect(m?.inviterName).toBe('Alice')
+		expect(m?.canJoin).toBe(true)
+		expect(m?.costWarningMs).toBeNull()
+		expect(m?.remainingMs).toBe(300_000)
+	})
+	test('busy receiver → cost warning carries the current session remaining (Review Focus 5)', () => {
+		const m = buildInviteRowModel(input({
+			guest: offeredGuest(),
+			enginePhase: 'focus',
+			engineRemainingMs: 420_000,
+		}))
+		expect(m?.kind).toBe('offer')
+		expect(m?.costWarningMs).toBe(420_000)
+	})
+	test('start instant already past → canJoin false', () => {
+		const g = new InviteGuest()
+		const inv = invite()
+		g.onRoom([slot({ invite: inv })], 'me', T, { pollIntervalMs: 3000, offset: 0, receiveInvites: true })
+		const m = buildInviteRowModel(input({ guest: g, nowLocalMs: inv.startAtMs + 1 }))
+		expect(m?.kind).toBe('offer')
+		expect(m?.canJoin).toBe(false)
+	})
+})
+
+describe('buildInviteRowModel joined / synced kinds', () => {
+	function joinedGuest(): InviteGuest {
+		const g = new InviteGuest()
+		g.onRoom([slot({ invite: invite() })], 'me', T, { pollIntervalMs: 3000, offset: 0, receiveInvites: true })
+		g.join(T, 0)
+		return g
+	}
+
+	test('joined → joined row with inviter name and countdown', () => {
+		const m = buildInviteRowModel(input({ guest: joinedGuest() }))
+		expect(m?.kind).toBe('joined')
+		expect(m?.inviterName).toBe('Alice')
+		expect(m?.remainingMs).toBe(300_000)
+		expect(m?.joinedOnOtherDevice).toBe(false)
+	})
+	test('synced → participant count deduped by person, including myself', () => {
+		const g = joinedGuest()
+		g.markSynced()
+		const slots = [
+			slot({ slotId: 'p1.d1', personId: 'p1', synced: 'p1-1' }),
+			slot({ slotId: 'p2.d1', personId: 'p2', synced: 'p1-1' }),
+			slot({ slotId: 'p2.d2', personId: 'p2', device: 'ios', synced: 'p1-1' }),
+			slot({ slotId: 'p3.d1', personId: 'p3', synced: 'other' }),
+		]
+		const m = buildInviteRowModel(input({ guest: g, slots }))
+		expect(m?.kind).toBe('synced')
+		expect(m?.participantCount).toBe(3) // p1 + p2 + me
+		expect(m?.remainingMs).toBe(0)
+	})
+	test('another device of mine joined → joined row, no local join/start (Review Focus 4)', () => {
+		const slots = [
+			slot({ invite: invite() }),
+			slot({ slotId: 'me.d2', personId: 'me', device: 'ios', joined: 'p1-1' }),
+		]
+		const m = buildInviteRowModel(input({ slots }))
+		expect(m?.kind).toBe('joined')
+		expect(m?.joinedOnOtherDevice).toBe(true)
+		expect(m?.canJoin).toBe(false)
+		expect(m?.inviteId).toBe('p1-1')
+	})
+})
+
+describe('buildInviteRowModel released kind', () => {
+	test('release reason outranks a fresh offer; carries the reason', () => {
+		const g = new InviteGuest()
+		g.onRoom([slot({ invite: invite() })], 'me', T, { pollIntervalMs: 3000, offset: 0, receiveInvites: true })
+		g.join(T, 0)
+		g.onRoom([], 'me', T + 1000, { pollIntervalMs: 3000, offset: 0, receiveInvites: true })
+		// a new offer arrives while the released reason is still shown
+		g.onRoom([slot({ slotId: 'p2.d1', personId: 'p2', name: 'Bob', invite: invite({ id: 'p2-1' }) })], 'me', T + 2000, { pollIntervalMs: 3000, offset: 0, receiveInvites: true })
+		const m = buildInviteRowModel(input({ guest: g, nowLocalMs: T + 2000 }))
+		expect(m?.kind).toBe('released')
+		expect(m?.releaseReason).toBe('inviter-left')
+	})
+})

@@ -228,3 +228,123 @@ export function yieldAction(phase: Phase): 'abandon' | 'skip-break' | 'start' {
 	if (phase === 'shortBreak' || phase === 'longBreak') return 'skip-break'
 	return 'start'
 }
+
+/** the slim row's display model (design §5.4) — pure assembly, no side effects */
+export interface InviteRowModel {
+	kind: 'offer' | 'joined' | 'host' | 'synced' | 'released'
+	inviteId: string
+	inviterName: string
+	/** ms to the local gathering instant, clamped ≥ 0; 0 for synced/released */
+	remainingMs: number
+	focusMs: number
+	joinerCount: number
+	participantCount: number
+	canJoin: boolean
+	/** current session's remaining ms when the receiver is busy — the informed-consent cost */
+	costWarningMs: number | null
+	releaseReason: InviteReleaseReason | null
+	joinedOnOtherDevice: boolean
+}
+
+/**
+ * Priority: released > host > synced > joined > other-device-joined > offer.
+ * (Hosting and joining simultaneously is a rare edge; the user's own initiative
+ * wins the row — designer call, spec silent.)
+ */
+export function buildInviteRowModel(input: {
+	host: InviteHost | null
+	guest: InviteGuest
+	slots: readonly SlotEntry[]
+	myPersonId: string
+	enginePhase: Phase
+	engineRemainingMs: number
+	nowLocalMs: number
+	offset: number | null
+	pollIntervalMs: number
+	featureEnabled: boolean
+}): InviteRowModel | null {
+	if (!input.featureEnabled) return null
+	const { host, guest, slots, myPersonId, nowLocalMs, offset, pollIntervalMs } = input
+	const relayNow = toRelayNow(nowLocalMs, offset)
+	const threshold = staleThresholdMs(pollIntervalMs)
+	const isFresh = (s: SlotEntry): boolean => slotAgeMs(s.seenAt, s.relayNow, s.localArrivalMs, nowLocalMs) <= threshold
+	const gs = guest.state
+	const base = {
+		joinerCount: 0,
+		participantCount: 0,
+		canJoin: false,
+		costWarningMs: null as number | null,
+		releaseReason: null as InviteReleaseReason | null,
+		joinedOnOtherDevice: false,
+	}
+
+	if (gs.releaseReason !== null) {
+		return { ...base, kind: 'released', inviteId: '', inviterName: '', remainingMs: 0, focusMs: 0, releaseReason: gs.releaseReason }
+	}
+
+	const hostInv = host?.activeInvite() ?? null
+	if (host !== null && hostInv !== null && relayNow <= hostInv.startAtMs + INVITE_GRACE_MS) {
+		return {
+			...base,
+			kind: 'host',
+			inviteId: hostInv.id,
+			inviterName: '',
+			remainingMs: Math.max(0, toLocalStart(hostInv.startAtMs, offset) - nowLocalMs),
+			focusMs: hostInv.focusMs,
+			joinerCount: host.joinedCount(slots, nowLocalMs, pollIntervalMs),
+		}
+	}
+
+	if (gs.phase === 'synced' && gs.invite !== null) {
+		const persons = new Set<string>([myPersonId])
+		for (const s of slots) {
+			if (s.synced === gs.invite.id && isFresh(s)) persons.add(s.personId)
+		}
+		return { ...base, kind: 'synced', inviteId: gs.invite.id, inviterName: gs.inviterName, remainingMs: 0, focusMs: gs.invite.focusMs, participantCount: persons.size }
+	}
+
+	if (gs.phase === 'joined' && gs.invite !== null) {
+		return {
+			...base,
+			kind: 'joined',
+			inviteId: gs.invite.id,
+			inviterName: gs.inviterName,
+			remainingMs: Math.max(0, toLocalStart(gs.invite.startAtMs, offset) - nowLocalMs),
+			focusMs: gs.invite.focusMs,
+		}
+	}
+
+	// another device of mine joined — this device shows the state but never starts
+	if (gs.phase === 'none') {
+		const mine = slots.find((s) => s.personId === myPersonId && s.joined !== undefined && isFresh(s))
+		if (mine !== undefined && mine.joined !== undefined) {
+			const inviterSlot = slots.find((s) => s.invite?.id === mine.joined)
+			const inv = inviterSlot?.invite
+			return {
+				...base,
+				kind: 'joined',
+				inviteId: mine.joined,
+				inviterName: inviterSlot?.name ?? '',
+				remainingMs: inv !== undefined ? Math.max(0, toLocalStart(inv.startAtMs, offset) - nowLocalMs) : 0,
+				focusMs: inv?.focusMs ?? 0,
+				joinedOnOtherDevice: true,
+			}
+		}
+	}
+
+	if (gs.phase === 'offered' && gs.invite !== null) {
+		const localStart = toLocalStart(gs.invite.startAtMs, offset)
+		return {
+			...base,
+			kind: 'offer',
+			inviteId: gs.invite.id,
+			inviterName: gs.inviterName,
+			remainingMs: Math.max(0, localStart - nowLocalMs),
+			focusMs: gs.invite.focusMs,
+			canJoin: localStart > nowLocalMs,
+			costWarningMs: input.enginePhase !== 'idle' ? input.engineRemainingMs : null,
+		}
+	}
+
+	return null
+}
