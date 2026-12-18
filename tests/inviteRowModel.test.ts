@@ -246,3 +246,31 @@ describe('final-review fixes: own-slot exclusion + break warning kind', () => {
 		expect(m?.costWarningKind).toBe('focus')
 	})
 })
+
+describe('participantNames in the synced row (UX 2: who am I focusing with)', () => {
+	test('names of other synced participants, deduped by person, self excluded, sorted', () => {
+		const g = new InviteGuest()
+		g.onRoom([slot({ invite: invite() })], 'me', T, { pollIntervalMs: 3000, offset: 0, receiveInvites: true })
+		g.join(T, 0)
+		g.markSynced()
+		const slots = [
+			slot({ slotId: 'p2.d1', personId: 'p2', name: 'Bob', synced: 'p1-1' }),
+			slot({ slotId: 'p1.d1', personId: 'p1', name: 'Alice', synced: 'p1-1' }),
+			slot({ slotId: 'p2.d2', personId: 'p2', name: 'Bob', device: 'ios', synced: 'p1-1' }),
+			slot({ slotId: 'me.d1', personId: 'me', name: 'Me', synced: 'p1-1' }),
+			slot({ slotId: 'p3.d1', personId: 'p3', name: 'Carol', synced: 'other-id' }),
+		]
+		const m = buildInviteRowModel(input({ guest: g, slots }))
+		expect(m?.kind).toBe('synced')
+		expect(m?.participantNames).toEqual(['Alice', 'Bob'])
+	})
+	test('stale synced slots contribute no names', () => {
+		const g = new InviteGuest()
+		g.onRoom([slot({ invite: invite() })], 'me', T, { pollIntervalMs: 3000, offset: 0, receiveInvites: true })
+		g.join(T, 0)
+		g.markSynced()
+		const stale = slot({ slotId: 'p2.d1', personId: 'p2', name: 'Bob', synced: 'p1-1', seenAt: T - 20_000 })
+		const m = buildInviteRowModel(input({ guest: g, slots: [stale] }))
+		expect(m?.participantNames).toEqual([])
+	})
+})

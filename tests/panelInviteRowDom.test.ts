@@ -22,6 +22,7 @@ function model(over: Partial<InviteRowModel> = {}): InviteRowModel {
 		canJoin: true,
 		costWarningMs: null,
 		costWarningKind: null,
+		participantNames: [],
 		releaseReason: null,
 		joinedOnOtherDevice: false,
 		...over,
@@ -96,7 +97,7 @@ describe('invite row kinds', () => {
 	test('joined: countdown text + Leave', () => {
 		const { comp, host, actions } = mountRow()
 		structure(comp, model({ kind: 'joined' }))
-		expect(textOf(findOne(host, 'at-invite-row'))).toContain('Focus together with Alice')
+		expect(textOf(findOne(host, 'at-invite-row'))).toContain('Starting with Alice in')
 		const btns = findAll(host, 'at-invite-btn')
 		expect(btns.map((b: any) => b.text)).toEqual(['Leave'])
 		btns[0].listeners.click[0]()
@@ -122,14 +123,30 @@ describe('invite row kinds', () => {
 		expect(actions).toEqual(['cancel'])
 	})
 
-	test('synced: participant count, no countdown, no buttons', () => {
+	test('synced: names of companions, no countdown, no buttons (UX 2)', () => {
 		const { comp, host } = mountRow()
-		structure(comp, model({ kind: 'synced', participantCount: 3 }))
+		structure(comp, model({ kind: 'synced', participantNames: ['Alice'], participantCount: 2 }))
 		const text = textOf(findOne(host, 'at-invite-row'))
-		expect(text).toContain('Focusing together with Alice')
-		expect(text).toContain('3')
+		expect(text).toContain('Focusing with Alice')
 		expect(findAll(host, 'at-invite-btn')).toHaveLength(0)
 		expect(findAll(host, 'at-invite-clock')).toHaveLength(0)
+	})
+	test('synced: two names shown, rest as +N', () => {
+		const { comp, host } = mountRow()
+		structure(comp, model({ kind: 'synced', participantNames: ['Alice', 'Bob', 'Carol'], participantCount: 4 }))
+		expect(textOf(findOne(host, 'at-invite-row'))).toContain('Focusing with Alice, Bob +1')
+	})
+	test('synced: no names propagated yet → plain fallback', () => {
+		const { comp, host } = mountRow()
+		structure(comp, model({ kind: 'synced', participantNames: [], participantCount: 1 }))
+		expect(textOf(findOne(host, 'at-invite-row'))).toContain('Focusing together')
+	})
+	test('offer and host countdowns read "starts in" (UX 3)', () => {
+		const { comp, host } = mountRow()
+		structure(comp, model())
+		expect(textOf(findOne(host, 'at-invite-row'))).toContain('starts in')
+		structure(comp, model({ kind: 'host', inviterName: '', joinerCount: 1 }))
+		expect(textOf(findOne(host, 'at-invite-row'))).toContain('starts in')
 	})
 
 	test('released: reason text, no buttons', () => {
@@ -186,12 +203,12 @@ describe('invite row cadences', () => {
 		expect(findAll(host, 'at-invite-row')).toHaveLength(0)
 	})
 })
-describe('synced row text for the host (empty inviter name)', () => {
-	test('host synced row reads "Focusing together · N", no dangling "with"', () => {
+describe('synced row text for the host (names, no inviter name)', () => {
+	test('host synced row lists joiner names, no dangling "with"', () => {
 		const { comp, host } = mountRow()
-		structure(comp, model({ kind: 'synced', inviterName: '', participantCount: 3 }))
+		structure(comp, model({ kind: 'synced', inviterName: '', participantNames: ['Bob', 'Carol', 'Dan'], participantCount: 4 }))
 		const text = textOf(findOne(host, 'at-invite-row'))
-		expect(text).toContain('Focusing together · 3')
-		expect(text).not.toContain('with')
+		expect(text).toContain('Focusing with Bob, Carol +1')
+		expect(text).not.toContain('with  ')
 	})
 })

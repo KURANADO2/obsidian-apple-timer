@@ -428,6 +428,15 @@ body.theme-dark .at-root {
 	text-align: center;
 }
 
+/* ---- 7a. invite modal custom lead row (UX 1) ---- */
+
+.at-invite-custom {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 10px;
+}
+
 /* ---- 7b. sync-focus invite row (design 2026-12-18 §5.4) ---- */
 
 .at-invite-row {

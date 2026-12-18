@@ -78,7 +78,7 @@ export function createInviteRowComponent(): PanelComponent {
 
 			switch (m.kind) {
 				case 'offer': {
-					text.setText(`${m.inviterName} invites you to focus together · `)
+					text.setText(`${m.inviterName} invites you to focus together · starts in `)
 					addClock(m)
 					if (m.costWarningMs !== null) {
 						const mins = Math.ceil(m.costWarningMs / 60_000)
@@ -98,7 +98,7 @@ export function createInviteRowComponent(): PanelComponent {
 					if (m.joinedOnOtherDevice) {
 						text.setText(`Joined on another device — focus together with ${m.inviterName}`)
 					} else {
-						text.setText(`⏳ Focus together with ${m.inviterName} · `)
+						text.setText(`⏳ Starting with ${m.inviterName} in `)
 						addClock(m)
 						const actions = row.createSpan({ cls: 'at-invite-row-actions' })
 						addButton(actions, 'Leave', 'leave')
@@ -106,7 +106,7 @@ export function createInviteRowComponent(): PanelComponent {
 					break
 				}
 				case 'host': {
-					text.setText('Focus together · ')
+					text.setText('Focus together · starts in ')
 					addClock(m)
 					row.createSpan({ cls: 'at-invite-count', text: ` · ${m.joinerCount} joined` })
 					const actions = row.createSpan({ cls: 'at-invite-row-actions' })
@@ -114,11 +114,16 @@ export function createInviteRowComponent(): PanelComponent {
 					break
 				}
 				case 'synced': {
-					// the host has no inviter name — drop the "with" rather than
-					// rendering "Focusing together with  · N"
-					text.setText(m.inviterName !== ''
-						? `Focusing together with ${m.inviterName} · ${m.participantCount}`
-						: `Focusing together · ${m.participantCount}`)
+					// names answer "who am I focusing with" for host and joiner alike
+					// (UX 2); cap at two names + remainder to keep the single line
+					const names = m.participantNames
+					if (names.length === 0) {
+						text.setText('Focusing together')
+					} else {
+						const shown = names.slice(0, 2).join(', ')
+						const rest = names.length - 2
+						text.setText(`Focusing with ${shown}${rest > 0 ? ` +${rest}` : ''}`)
+					}
 					break
 				}
 				case 'released': {

@@ -52,6 +52,18 @@ export const INVITE_GRACE_MS = 60_000
 export const CANCEL_CARRY_MS = 60_000
 /** lead-time presets offered by the invite modal (§6.2); 30s is the propagation floor */
 export const LEAD_PRESETS_MS: readonly number[] = [30_000, 60_000, 300_000, 600_000]
+/** custom lead bounds in minutes (UX 1): floor keeps propagation margin */
+export const CUSTOM_LEAD_MIN_MIN = 0.5
+export const CUSTOM_LEAD_MAX_MIN = 120
+
+/** custom lead input → ms; null when malformed or out of range (UX 1) */
+export function parseCustomLead(raw: string): number | null {
+	const trimmed = raw.trim()
+	if (trimmed === '') return null
+	const n = Number(trimmed)
+	if (!Number.isFinite(n) || n < CUSTOM_LEAD_MIN_MIN || n > CUSTOM_LEAD_MAX_MIN) return null
+	return Math.round(n * 60_000)
+}
 
 /**
  * Initiator side (§6.9): one active invite per person. create supersedes any
@@ -283,6 +295,8 @@ export interface InviteRowModel {
 	focusMs: number
 	joinerCount: number
 	participantCount: number
+	/** names of the OTHER synced participants, deduped by person, sorted (UX 2) */
+	participantNames: string[]
 	canJoin: boolean
 	/** current session's remaining ms when the receiver is busy — the informed-consent cost */
 	costWarningMs: number | null
@@ -322,6 +336,7 @@ export function buildInviteRowModel(input: {
 	const base = {
 		joinerCount: 0,
 		participantCount: 0,
+		participantNames: [] as string[],
 		canJoin: false,
 		costWarningMs: null as number | null,
 		costWarningKind: null as 'focus' | 'break' | null,
@@ -338,11 +353,14 @@ export function buildInviteRowModel(input: {
 	const syncedId = input.syncedInviteId ?? (gs.phase === 'synced' ? gs.invite?.id ?? null : null)
 	if (syncedId !== null) {
 		const persons = new Set<string>([myPersonId])
+		const nameByPerson = new Map<string, string>()
 		for (const s of slots) {
-			if (s.synced === syncedId && isFresh(s)) persons.add(s.personId)
+			if (s.synced !== syncedId || !isFresh(s)) continue
+			persons.add(s.personId)
+			if (s.personId !== myPersonId && !nameByPerson.has(s.personId)) nameByPerson.set(s.personId, s.name)
 		}
 		const focusMs = gs.invite?.focusMs ?? host?.activeInvite()?.focusMs ?? 0
-		return { ...base, kind: 'synced', inviteId: syncedId, inviterName: gs.phase === 'synced' ? gs.inviterName : '', remainingMs: 0, focusMs, participantCount: persons.size }
+		return { ...base, kind: 'synced', inviteId: syncedId, inviterName: gs.phase === 'synced' ? gs.inviterName : '', remainingMs: 0, focusMs, participantCount: persons.size, participantNames: [...nameByPerson.values()].sort() }
 	}
 
 	const hostInv = host?.activeInvite() ?? null

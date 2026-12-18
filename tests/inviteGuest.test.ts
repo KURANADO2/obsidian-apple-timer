@@ -353,3 +353,21 @@ describe('InviteGuest release at/after the gathering instant (user testing issue
 		expect(g.state.releaseReason).toBe('inviter-left')
 	})
 })
+
+describe('parseCustomLead (UX 1: custom lead minutes)', () => {
+	test('valid minutes → ms, decimals allowed', async () => {
+		const { parseCustomLead } = await import('../src/presence/invite')
+		expect(parseCustomLead('2.5')).toBe(150_000)
+		expect(parseCustomLead('0.5')).toBe(30_000)
+		expect(parseCustomLead('120')).toBe(7_200_000)
+		expect(parseCustomLead(' 3 ')).toBe(180_000)
+	})
+	test('out of range / malformed → null', async () => {
+		const { parseCustomLead } = await import('../src/presence/invite')
+		expect(parseCustomLead('0.4')).toBeNull()
+		expect(parseCustomLead('121')).toBeNull()
+		expect(parseCustomLead('abc')).toBeNull()
+		expect(parseCustomLead('')).toBeNull()
+		expect(parseCustomLead('-5')).toBeNull()
+	})
+})
