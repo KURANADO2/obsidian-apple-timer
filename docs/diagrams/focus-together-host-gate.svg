@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="700" viewBox="0 0 920 700" font-family="-apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+      <path d="M0,0 L8,4.5 L0,9 z" fill="#64748b"/>
+    </marker>
+  </defs>
+  <rect width="920" height="700" fill="#fafaf8"/>
+  <text x="460" y="30" text-anchor="middle" font-size="20" font-weight="700" fill="#1f2937">「Focus together」发起门控（按钮＋命令同规则）</text>
+
+  <!-- start -->
+  <rect x="180" y="52" width="240" height="48" rx="24" fill="#eef2ff" stroke="#5b6ee1" stroke-width="1.5"/>
+  <text x="300" y="81" text-anchor="middle" font-size="14" font-weight="600" fill="#3d4db7">点按钮／命令面板发起</text>
+  <line x1="300" y1="100" x2="300" y2="128" stroke="#64748b" marker-end="url(#arr)"/>
+
+  <!-- d1 -->
+  <polygon points="300,130 445,184 300,238 155,184" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+  <text x="300" y="189" text-anchor="middle" font-size="13" fill="#1f2937">三个 presence 开关全开？</text>
+  <line x1="445" y1="184" x2="600" y2="184" stroke="#64748b" marker-end="url(#arr)"/>
+  <text x="520" y="174" text-anchor="middle" font-size="12.5" fill="#6b7280">否</text>
+  <rect x="600" y="160" width="280" height="48" rx="10" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="740" y="189" text-anchor="middle" font-size="13" fill="#475569">置灰：去设置开启三个开关</text>
+  <line x1="300" y1="238" x2="300" y2="266" stroke="#64748b" marker-end="url(#arr)"/>
+  <text x="314" y="258" font-size="12.5" fill="#6b7280">是</text>
+
+  <!-- d2 -->
+  <polygon points="300,268 445,322 300,376 155,322" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+  <text x="300" y="318" text-anchor="middle" font-size="13" fill="#1f2937">我是加入者，</text>
+  <text x="300" y="336" text-anchor="middle" font-size="13" fill="#1f2937">或正在 synced 中？</text>
+  <line x1="445" y1="322" x2="600" y2="322" stroke="#64748b" marker-end="url(#arr)"/>
+  <text x="520" y="312" text-anchor="middle" font-size="12.5" fill="#6b7280">是</text>
+  <rect x="600" y="298" width="280" height="48" rx="10" fill="#fdecea" stroke="#d9483b"/>
+  <text x="740" y="320" text-anchor="middle" font-size="13" fill="#9c3227">置灰：先完成或退出</text>
+  <text x="740" y="337" text-anchor="middle" font-size="12" fill="#9c3227">（对称拒绝，197be06）</text>
+  <line x1="300" y1="376" x2="300" y2="404" stroke="#64748b" marker-end="url(#arr)"/>
+  <text x="314" y="396" font-size="12.5" fill="#6b7280">否</text>
+
+  <!-- ok -->
+  <rect x="180" y="406" width="240" height="52" rx="12" fill="#e8f5ec" stroke="#3a9d5d" stroke-width="2"/>
+  <text x="300" y="437" text-anchor="middle" font-size="14" font-weight="700" fill="#2c7a47">可点击 → 打开模态</text>
+
+  <!-- notes -->
+  <rect x="120" y="492" width="680" height="150" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="144" y="520" font-size="13" fill="#334155">· 主持中有人加入：仍可直接重发（顶替，维持基线）；已加入者看到 replaced</text>
+  <text x="144" y="546" font-size="13" fill="#334155">· 另一台设备已加入：不置灰（启动只发生在点击加入的那台设备）</text>
+  <text x="144" y="572" font-size="13" fill="#334155">· 到点后邀请自然死亡（进入 synced 后被对称拒绝挡）</text>
+  <text x="144" y="598" font-size="13" fill="#8a6420">· §13 join 守卫：本机有存活 host 邀请时 Join 被拒（防钟差漂移窗口偷定时器）</text>
+  <text x="144" y="624" font-size="13" fill="#8a6420">· §13 行优先级：散伙通知（released）不再盖住自己的 host 行</text>
+</svg>

@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1060" height="1160" viewBox="0 0 1060 1160" font-family="-apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif">
+  <defs>
+    <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+      <path d="M0,0 L8,4.5 L0,9 z" fill="#64748b"/>
+    </marker>
+  </defs>
+  <rect width="1060" height="1160" fill="#fafaf8"/>
+  <text x="530" y="36" text-anchor="middle" font-size="20" font-weight="700" fill="#1f2937">房间级邀请 · 端到端时序（1.14.0 基线＋§13 加固）</text>
+  <text x="530" y="60" text-anchor="middle" font-size="13" fill="#6b7280">A＝发起者　B/C＝房间其他成员；invite 在 presence 顶层公开，谁 GET 都看得到，Join 自愿</text>
+
+  <!-- lane headers -->
+  <rect x="65" y="80" width="170" height="44" rx="10" fill="#fdecea" stroke="#d9483b"/>
+  <text x="150" y="107" text-anchor="middle" font-size="15" font-weight="600" fill="#9c3227">A · 发起者</text>
+  <rect x="345" y="80" width="150" height="44" rx="10" fill="#eef2ff" stroke="#5b6ee1"/>
+  <text x="420" y="107" text-anchor="middle" font-size="15" font-weight="600" fill="#3d4db7">中继</text>
+  <rect x="605" y="80" width="170" height="44" rx="10" fill="#e8f5ec" stroke="#3a9d5d"/>
+  <text x="690" y="107" text-anchor="middle" font-size="15" font-weight="600" fill="#2c7a47">C · 成员</text>
+  <rect x="845" y="80" width="170" height="44" rx="10" fill="#e8f5ec" stroke="#3a9d5d"/>
+  <text x="930" y="107" text-anchor="middle" font-size="15" font-weight="600" fill="#2c7a47">B · 成员</text>
+
+  <!-- lifelines -->
+  <g stroke="#cbd5e1" stroke-dasharray="4 4">
+    <line x1="150" y1="124" x2="150" y2="1030"/>
+    <line x1="420" y1="124" x2="420" y2="1030"/>
+    <line x1="690" y1="124" x2="690" y2="1030"/>
+    <line x1="930" y1="124" x2="930" y2="1030"/>
+  </g>
+
+  <!-- 1. modal -->
+  <rect x="15" y="142" width="270" height="44" rx="8" fill="#ffffff" stroke="#d9483b"/>
+  <text x="150" y="169" text-anchor="middle" font-size="13" fill="#1f2937">模态：选提前量（预设/自定义）→ 发起</text>
+
+  <!-- 2. POST -->
+  <line x1="150" y1="225" x2="420" y2="225" stroke="#64748b" marker-end="url(#arr)"/>
+  <text x="285" y="215" text-anchor="middle" font-size="13" fill="#334155" paint-order="stroke" stroke="#fafaf8" stroke-width="4">POST presence＋invite（顶层公开）</text>
+
+  <!-- 3. GET cindy -->
+  <line x1="420" y1="285" x2="690" y2="285" stroke="#64748b" marker-end="url(#arr)"/>
+  <text x="555" y="275" text-anchor="middle" font-size="13" fill="#334155" paint-order="stroke" stroke="#fafaf8" stroke-width="4">GET ?me=cindy：快照含 invite</text>
+
+  <!-- 4. offer row -->
+  <rect x="565" y="312" width="250" height="44" rx="8" fill="#ffffff" stroke="#3a9d5d"/>
+  <text x="690" y="339" text-anchor="middle" font-size="13" fill="#1f2937">小字行 offer：[Join] [Ignore]</text>
+
+  <!-- 5. GET bob -->
+  <line x1="420" y1="400" x2="930" y2="400" stroke="#64748b" marker-end="url(#arr)"/>
+  <text x="675" y="390" text-anchor="middle" font-size="13" fill="#334155" paint-order="stroke" stroke="#fafaf8" stroke-width="4">GET ?me=bob：同样含 invite（公开）</text>
+
+  <!-- 6. B offer -->
+  <rect x="815" y="427" width="230" height="44" rx="8" fill="#ffffff" stroke="#3a9d5d"/>
+  <text x="930" y="454" text-anchor="middle" font-size="13" fill="#2c7a47">B 也见 offer：自愿 Join/Ignore</text>
+
+  <!-- 7. join -->
+  <line x1="690" y1="515" x2="420" y2="515" stroke="#64748b" marker-end="url(#arr)"/>
+  <text x="555" y="505" text-anchor="middle" font-size="13" fill="#334155" paint-order="stroke" stroke="#fafaf8" stroke-width="4">POST joined=inviteId（公开）</text>
+
+  <!-- 8. host sees joiner -->
+  <line x1="420" y1="565" x2="150" y2="565" stroke="#64748b" marker-end="url(#arr)"/>
+  <text x="285" y="555" text-anchor="middle" font-size="13" fill="#334155" paint-order="stroke" stroke="#fafaf8" stroke-width="4">快照含 C.joined → 小字行「1 joined」</text>
+
+  <!-- T band -->
+  <rect x="40" y="600" width="980" height="36" rx="8" fill="#fff7e6" stroke="#d9a441"/>
+  <text x="530" y="623" text-anchor="middle" font-size="14" font-weight="600" fill="#8a6420">T ＝ 集合时刻（startAtMs 按中继钟，双方用钟差校正到本地）</text>
+
+  <!-- yield -->
+  <rect x="15" y="664" width="270" height="54" rx="8" fill="#ffffff" stroke="#d9483b"/>
+  <text x="150" y="686" text-anchor="middle" font-size="12.5" fill="#1f2937">让位：focus→abandon 落果</text>
+  <text x="150" y="704" text-anchor="middle" font-size="12.5" fill="#1f2937">break→skip／idle→直接开始</text>
+  <rect x="565" y="664" width="250" height="54" rx="8" fill="#ffffff" stroke="#3a9d5d"/>
+  <text x="690" y="686" text-anchor="middle" font-size="12.5" fill="#1f2937">同款让位</text>
+  <text x="690" y="704" text-anchor="middle" font-size="12.5" fill="#1f2937">（不依赖中继可达）</text>
+
+  <!-- start -->
+  <rect x="15" y="748" width="270" height="44" rx="8" fill="#ffffff" stroke="#d9483b"/>
+  <text x="150" y="775" text-anchor="middle" font-size="13" fill="#1f2937">startFocus（邀请时长·纯空记录）</text>
+  <rect x="590" y="748" width="200" height="44" rx="8" fill="#ffffff" stroke="#3a9d5d"/>
+  <text x="690" y="775" text-anchor="middle" font-size="13" fill="#1f2937">startFocus（同款）</text>
+
+  <!-- synced posts -->
+  <line x1="150" y1="830" x2="420" y2="830" stroke="#64748b" marker-end="url(#arr)"/>
+  <text x="285" y="820" text-anchor="middle" font-size="13" fill="#334155" paint-order="stroke" stroke="#fafaf8" stroke-width="4">POST synced=inviteId（公开）</text>
+  <line x1="690" y1="858" x2="420" y2="858" stroke="#64748b" marker-end="url(#arr)"/>
+  <text x="555" y="848" text-anchor="middle" font-size="13" fill="#334155" paint-order="stroke" stroke="#fafaf8" stroke-width="4">POST synced=inviteId（公开）</text>
+
+  <!-- note -->
+  <rect x="60" y="884" width="940" height="56" rx="8" fill="#eef2ff" stroke="#5b6ee1"/>
+  <text x="530" y="907" text-anchor="middle" font-size="13" fill="#3d4db7">invite 到点停播；已加入者小字行「Focusing together · N people」</text>
+  <text x="530" y="927" text-anchor="middle" font-size="13" fill="#3d4db7">未加入的 B 也看得到 synced 公开标记——「谁和谁在一组」对房间可见（纯协调信号）</text>
+
+  <!-- end -->
+  <rect x="15" y="972" width="270" height="44" rx="8" fill="#ffffff" stroke="#d9483b"/>
+  <text x="150" y="999" text-anchor="middle" font-size="13" fill="#1f2937">专注结束 → synced 消失、行移除</text>
+  <rect x="565" y="972" width="250" height="44" rx="8" fill="#ffffff" stroke="#3a9d5d"/>
+  <text x="690" y="999" text-anchor="middle" font-size="13" fill="#1f2937">专注结束 → synced 消失、行移除</text>
+
+  <!-- cancel / supersede branch -->
+  <rect x="40" y="1046" width="980" height="88" rx="10" fill="#fdecea" stroke="#d9483b" stroke-dasharray="6 3"/>
+  <text x="60" y="1074" font-size="14" font-weight="700" fill="#9c3227">分支｜取消 与 顶替（维持基线语义）</text>
+  <text x="60" y="1098" font-size="13" fill="#7c3a30">A 在 T 前点 Cancel → cancelled 标记捎带 60s → 已加入者释放「Invite cancelled by the inviter」</text>
+  <text x="60" y="1120" font-size="13" fill="#7c3a30">A 也可不取消直接重发（顶替）：已加入者看到新邀请 → replaced；§13 加固后散伙通知不再盖住 A 自己的新 host 行</text>
+</svg>

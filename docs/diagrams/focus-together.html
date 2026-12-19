@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus together · 逻辑图解</title>
+<style>
+  :root {
+    --bg: #f6f6f3;
+    --card: #ffffff;
+    --ink: #1f2937;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --accent: #d9483b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+    line-height: 1.6;
+  }
+  main { max-width: 1120px; margin: 0 auto; padding: 40px 20px 80px; }
+  header h1 { font-size: 26px; margin: 0 0 8px; }
+  header p { color: var(--muted); margin: 0 0 6px; font-size: 14px; }
+  section {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 24px 24px 16px;
+    margin-top: 28px;
+  }
+  section h2 { font-size: 18px; margin: 0 0 4px; }
+  section h2 .no { color: var(--accent); margin-right: 8px; }
+  section p.desc { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
+  section img { width: 100%; height: auto; display: block; border-radius: 8px; }
+  footer { color: var(--muted); font-size: 13px; margin-top: 32px; }
+  code { background: #f1f5f9; border-radius: 4px; padding: 1px 5px; font-size: 0.9em; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Focus together · 逻辑图解</h1>
+    <p>范围：1.14.0 房间级公开邀请基线 ＋ §13 基线加固（释放文案诚实化、行优先级、join 守卫、同人裁决、Join 禁用态刷新、focusMs 匹配）</p>
+    <p>选择性邀请（§12）已于 2026-12-19 取消：邀请维持房间级公开广播，不做勾选/私袋</p>
+    <p>三张图均为独立 SVG，位于 <code>docs/diagrams/</code>，日后可直接嵌入 README</p>
+  </header>
+
+  <section>
+    <h2><span class="no">1</span>端到端时序</h2>
+    <p class="desc">A 发起 → 房间所有人（B/C）都见 offer、自愿 Join → T 时刻双方各自本地让位开始（不依赖中继可达）→ synced 公开标记 → 专注结束行移除；底部为取消与顶替分支</p>
+    <img src="focus-together-sequence.svg" alt="房间级邀请端到端时序图">
+  </section>
+
+  <section>
+    <h2><span class="no">2</span>接收者状态机</h2>
+    <p class="desc">none → offered → joined → synced 四态与全部回边；释放只认新鲜快照的正面证据，五种释放理由（cancelled/replaced/revoked/unreachable/inviter-left）各自的触发条件与文案见底部图例</p>
+    <img src="focus-together-guest-states.svg" alt="InviteGuest 状态机与释放理由">
+  </section>
+
+  <section>
+    <h2><span class="no">3</span>发起门控</h2>
+    <p class="desc">「Focus together」按钮与命令同规则的两层判定：开关齐全 → 非加入者/非 synced（对称拒绝）；主持中可直接重发（顶替）。底部黄字为 §13 加固点</p>
+    <img src="focus-together-host-gate.svg" alt="发起按钮门控决策流程图">
+  </section>
+
+  <footer>全量逻辑评审 13 条发现：6 条基线漏洞＋文档进 §13 修复范围；选择性邀请相关发现随 §12 取消而作废</footer>
+</main>
+</body>
+</html>
