@@ -196,7 +196,7 @@ describe('presence, members, pairing, restore (task 4)', () => {
 		expect(fullRows(two.tab)).toHaveLength(38)
 
 		const defs = two.tab.getSettingDefinitions() as any[]
-		const membersGroup = defs.find((d: any) => d.heading === 'Room members') as any
+		const membersGroup = defs.find((d: any) => d.heading === 'Room members')
 		const lastMemberItem = membersGroup.items[membersGroup.items.length - 1]
 		expect(lastMemberItem.name).toBe('')
 		expect(lastMemberItem.aliases).toContain('pairing')
