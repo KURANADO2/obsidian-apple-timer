@@ -283,12 +283,15 @@ describe('final-review fixes: nextFocusMs / hostAllowed / syncStartTooLate', () 
 		expect(nextFocusMs({ ...base, phase: 'shortBreak' as const, running: false, endsAtMs: null, remainingMs: 300_000, sessionTotalMs: 300_000 }, 25)).toBe(1_500_000)
 		expect(nextFocusMs({ ...base, pendingFocusMs: 1_200_000 }, 25)).toBe(1_200_000)
 	})
-	test('hostAllowed: only uncommitted guests may host (I3)', async () => {
+	test('hostAllowed: uncommitted guest AND no active synced session (symmetric refusal)', async () => {
 		const { hostAllowed } = await import('../src/presence/invite')
-		expect(hostAllowed('none')).toBe(true)
-		expect(hostAllowed('offered')).toBe(true)
-		expect(hostAllowed('joined')).toBe(false)
-		expect(hostAllowed('synced')).toBe(false)
+		expect(hostAllowed('none', false)).toBe(true)
+		expect(hostAllowed('offered', false)).toBe(true)
+		expect(hostAllowed('joined', false)).toBe(false)
+		expect(hostAllowed('synced', false)).toBe(false)
+		// the host's own synced session blocks too — guest phase alone is not enough
+		expect(hostAllowed('none', true)).toBe(false)
+		expect(hostAllowed('offered', true)).toBe(false)
 	})
 	test('syncStartTooLate: fires only within start + grace on the relay clock (M4 regrade)', async () => {
 		const { syncStartTooLate, INVITE_GRACE_MS } = await import('../src/presence/invite')

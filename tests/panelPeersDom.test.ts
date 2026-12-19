@@ -265,3 +265,53 @@ describe('focus-together entry button (sync-focus design 2026-12-18 §6.3)', () 
 		expect(findAll(host, 'at-peers-invite')).toHaveLength(0)
 	})
 })
+
+describe('focus-together button host gate (symmetric refusal during synced)', () => {
+	function mountBtn() {
+		const host = makePanelEl()
+		const comp = createPeersComponent()
+		comp.mount(host, { openInviteModal: () => {} } as any)
+		return { comp, host }
+	}
+	const settingsOn = { ...DEFAULT_SETTINGS, enablePresence: true, broadcastMyPresence: true, watchPeers: true }
+	function rowModel(kind: string, over: Record<string, unknown> = {}): any {
+		return { kind, inviteId: 'x', inviterName: 'A', remainingMs: 1000, focusMs: 1000, joinerCount: 0, participantCount: 0, participantNames: [], canJoin: true, costWarningMs: null, costWarningKind: null, releaseReason: null, joinedOnOtherDevice: false, ...over }
+	}
+	const dispatch = (comp: PanelComponent, syncInvite: any) =>
+		comp.onStructure!(makePanelState({ presence: presence([person()]), settings: settingsOn, syncInvite }))
+	const btn = (host: any) => findAll(host, 'at-peers-invite')[0]
+
+	test('synced session → button disabled with explanatory tooltip', () => {
+		const { comp, host } = mountBtn()
+		dispatch(comp, rowModel('synced'))
+		expect(btn(host).disabled).toBe(true)
+		expect(btn(host).attrs.title).toContain('session')
+	})
+	test('joined countdown (local) → disabled', () => {
+		const { comp, host } = mountBtn()
+		dispatch(comp, rowModel('joined'))
+		expect(btn(host).disabled).toBe(true)
+	})
+	test('joined on ANOTHER device → this device may still host', () => {
+		const { comp, host } = mountBtn()
+		dispatch(comp, rowModel('joined', { joinedOnOtherDevice: true }))
+		expect(btn(host).disabled).toBe(false)
+	})
+	test('offer / host / null → enabled', () => {
+		const { comp, host } = mountBtn()
+		dispatch(comp, rowModel('offer'))
+		expect(btn(host).disabled).toBe(false)
+		dispatch(comp, rowModel('host'))
+		expect(btn(host).disabled).toBe(false)
+		dispatch(comp, null)
+		expect(btn(host).disabled).toBe(false)
+	})
+	test('gate flips without rebuilding cards when the session ends', () => {
+		const { comp, host } = mountBtn()
+		dispatch(comp, rowModel('synced'))
+		const card = findOne(host, 'at-peer-card')
+		dispatch(comp, null)
+		expect(btn(host).disabled).toBe(false)
+		expect(findOne(host, 'at-peer-card')).toBe(card)
+	})
+})

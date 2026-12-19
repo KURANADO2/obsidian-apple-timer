@@ -803,10 +803,10 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			new Notice('Apple Timer: enable presence, broadcasting and watching peers to focus together')
 			return
 		}
-		// a joined/synced commitment owns the single start timer — hosting would
-		// silently displace it (final review I3); refuse with a clear way out
-		if (!hostAllowed(this.inviteGuest.state.phase)) {
-			new Notice('Apple Timer: leave your current focus-together commitment before inviting the room')
+		// symmetric refusal: a joined commitment OR a running synced session
+		// (host or joiner) owns the start timer and the row — refuse with a way out
+		if (!hostAllowed(this.inviteGuest.state.phase, this.syncedInviteId !== null)) {
+			new Notice('Apple Timer: finish or leave the current focus-together session before inviting the room')
 			return
 		}
 		new InviteModal(this.app, (leadMs) => this.hostInvite(leadMs)).open()

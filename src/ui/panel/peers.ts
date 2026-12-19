@@ -1,6 +1,7 @@
 import type { ConnectionState } from '../../presence/protocol'
 import type { PersonView, PresencePanelState } from '../../presence/peerStore'
 import { syncFeatureEnabled } from '../../presence/invite'
+import type { InviteRowModel } from '../../presence/invite'
 import type { Settings } from '../../settings'
 import type { PeerCardModel } from '../viewHelpers'
 import { peerCardModel, peerStructureChanged } from '../viewHelpers'
@@ -124,13 +125,20 @@ export function createPeersComponent(): PanelComponent {
 	let inviteBtn: HTMLButtonElement | null = null
 	let lastSettings: Settings | null = null
 
-	const applyInviteGate = (): void => {
+	const applyInviteGate = (syncInvite: InviteRowModel | null): void => {
 		if (inviteBtn === null) return
-		const on = lastSettings !== null && syncFeatureEnabled(lastSettings)
+		const featureOn = lastSettings !== null && syncFeatureEnabled(lastSettings)
+		// symmetric refusal: a local joined countdown or a running synced session
+		// (host or joiner) blocks hosting; another device's join does not
+		const committed = syncInvite !== null
+			&& (syncInvite.kind === 'synced' || (syncInvite.kind === 'joined' && !syncInvite.joinedOnOtherDevice))
+		const on = featureOn && !committed
 		inviteBtn.disabled = !on
 		inviteBtn.setAttribute('title', on
 			? 'Invite the room to start a focus session together'
-			: 'Enable presence, broadcasting and watching to use this')
+			: committed
+				? 'Finish or leave the current focus-together session to invite'
+				: 'Enable presence, broadcasting and watching to use this')
 	}
 
 	const rebuild = (presence: PresencePanelState): void => {
@@ -229,7 +237,7 @@ export function createPeersComponent(): PanelComponent {
 		cards = ordered
 	}
 
-	const update = (presence: PresencePanelState | null, settings: Settings | null): void => {
+	const update = (presence: PresencePanelState | null, settings: Settings | null, syncInvite: InviteRowModel | null): void => {
 		lastSettings = settings
 		if (peersEl === null) return
 		if (presence === null) {
@@ -259,7 +267,7 @@ export function createPeersComponent(): PanelComponent {
 			)
 		) {
 			rebuild(presence)
-			applyInviteGate()
+			applyInviteGate(syncInvite)
 			return
 		}
 		// structure unchanged: move the cards into the fresh model order
@@ -269,7 +277,7 @@ export function createPeersComponent(): PanelComponent {
 		applyConnection(presence.connection)
 		for (let i = 0; i < cards.length; i++) applyCard(cards[i], presence.persons[i])
 		builtPersons = presence.persons
-		applyInviteGate()
+		applyInviteGate(syncInvite)
 	}
 
 	return {
@@ -302,11 +310,11 @@ export function createPeersComponent(): PanelComponent {
 		},
 
 		onSecond(s: PanelState): void {
-			update(s.presence, s.settings)
+			update(s.presence, s.settings, s.syncInvite)
 		},
 
 		onStructure(s: PanelState): void {
-			update(s.presence, s.settings)
+			update(s.presence, s.settings, s.syncInvite)
 		},
 	}
 }

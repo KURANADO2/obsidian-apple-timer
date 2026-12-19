@@ -22,10 +22,12 @@ export function nextFocusMs(snap: TimerSnapshot, focusMinutes: number): number {
 	return snap.pendingFocusMs ?? focusMinutes * 60_000
 }
 
-/** hosting requires an uncommitted guest — a joined/synced commitment must
- * not be silently displaced by the single start timer (final review I3) */
-export function hostAllowed(phase: GuestState['phase']): boolean {
-	return phase === 'none' || phase === 'offered'
+/** hosting requires an uncommitted guest AND no active synced session —
+ * symmetric for host and joiner: during a synced focus neither may start a
+ * new invite (the single start timer and the row belong to the running
+ * session; final review I3 + user discussion 2026-12-19) */
+export function hostAllowed(phase: GuestState['phase'], syncedActive: boolean): boolean {
+	return (phase === 'none' || phase === 'offered') && !syncedActive
 }
 
 /** a start timer firing after start + grace (e.g. machine sleep overshoot)
