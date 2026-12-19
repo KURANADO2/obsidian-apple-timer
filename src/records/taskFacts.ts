@@ -34,7 +34,15 @@ export class TaskFactIndex {
 	async getFacts(paths: string[]): Promise<TaskFact[]> {
 		const out: TaskFact[] = []
 		for (const path of paths) {
-			const st = await this.io.stat(path)
+			let st: { mtimeMs: number } | null
+			try {
+				st = await this.io.stat(path)
+			} catch (e) {
+				// est④: a stat exception on one file must not reject the whole
+				// calibration view — skip it, retry next render (read-tolerance precedent)
+				console.warn(`Apple Timer: could not stat ${path} for task estimates`, e)
+				continue
+			}
 			if (st === null) {
 				this.cache.delete(path)
 				continue

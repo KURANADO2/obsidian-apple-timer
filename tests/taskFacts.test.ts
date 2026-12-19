@@ -9,6 +9,7 @@ class FakeFactsIO implements VaultIO {
 	files = new Map<string, { content: string; mtimeMs: number }>()
 	readCalls: string[] = []
 	readErrors = new Set<string>()
+	statErrors = new Set<string>()
 
 	async exists(): Promise<boolean> { return false }
 	async mkdir(): Promise<void> { /* unused */ }
@@ -23,6 +24,7 @@ class FakeFactsIO implements VaultIO {
 	}
 
 	async stat(path: string): Promise<{ mtimeMs: number } | null> {
+		if (this.statErrors.has(path)) throw new Error(`EIO-stat: ${path}`)
 		const f = this.files.get(path)
 		return f ? { mtimeMs: f.mtimeMs } : null
 	}
@@ -127,6 +129,22 @@ describe('TaskFactIndex', () => {
 			{ path: 'B.md', blockId: 'apple-b', est: 3, checked: false },
 		])
 		io.readErrors.delete('A.md')
+		const facts = await idx.getFacts(['A.md', 'B.md'])
+		expect(facts).toContainEqual({ path: 'A.md', blockId: 'apple-a', est: 2, checked: false })
+	})
+
+	test('est④: stat error skips the file without throwing and retries next time', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {})
+		const io = new FakeFactsIO()
+		io.files.set('A.md', { content: '- [ ] t (est:: 2) ^apple-a\n', mtimeMs: 1 })
+		io.files.set('B.md', { content: '- [ ] u (est:: 3) ^apple-b\n', mtimeMs: 1 })
+		io.statErrors.add('A.md')
+		const idx = new TaskFactIndex(io)
+		// a stat exception on ONE file must not reject the whole calibration view
+		expect(await idx.getFacts(['A.md', 'B.md'])).toEqual([
+			{ path: 'B.md', blockId: 'apple-b', est: 3, checked: false },
+		])
+		io.statErrors.delete('A.md')
 		const facts = await idx.getFacts(['A.md', 'B.md'])
 		expect(facts).toContainEqual({ path: 'A.md', blockId: 'apple-a', est: 2, checked: false })
 	})
