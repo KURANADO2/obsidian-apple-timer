@@ -203,6 +203,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 	/** in-memory today counters, seeded from the log file at startup and on day change */
 	todayStats = { count: 0, minutes: 0 }
+	/** bumped on every successful focus-completed increment; lets an in-flight
+	 * baseline reload detect that a completion landed after its file snapshot (M2) */
+	private todayStatsGen = 0
 	private statsDay = ''
 
 	/** the just-completed focus awaiting an optional wrap-up note (design 2026-12-17 §7.1);
@@ -1038,7 +1041,18 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		const now = Date.now()
 		this.statsDay = dayKey(now)
 		try {
-			const content = await this.store.readToday(now)
+			// M2: a focus completion can land (store.write + in-memory increment)
+			// while this read is in flight. Applying the pre-write snapshot would
+			// clobber that increment. Re-read while a completion landed during the
+			// read (bounded — the window is microscopic, one re-read normally wins).
+			let content: string
+			let gen: number
+			let tries = 0
+			do {
+				gen = this.todayStatsGen
+				content = await this.store.readToday(now)
+				tries++
+			} while (this.todayStatsGen !== gen && tries < 4)
 			this.todayStats = computeTodayStats(parseRecordLines(content), now, this.settings.author)
 		} catch (e) {
 			// a broken/unreachable log must not break startup — the panel shows zeros
@@ -1114,13 +1128,19 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 						// offer the wrap-up note only after the record is safely on disk;
 						// only COMPLETED focus asks — abandoned never (shouldOfferWrapUp)
 						if (shouldOfferWrapUp(event.type, s)) this.pendingWrapUp = record
+						// M1: the today counter follows the LOG, not the attempt — only a
+						// successful write increments it (a failed write surfaces a Notice
+						// and leaves the count untouched, matching the heatmap's truth)
+						if (event.type === 'focus-completed') {
+							this.todayStats.count += 1
+							this.todayStats.minutes += record.durationMinutes
+							// M2: signal any in-flight baseline reload that a completion
+							// landed after its snapshot was taken (see loadTodayBaseline)
+							this.todayStatsGen++
+						}
 					} catch (e) {
 						// IO failures surface to the user, never swallowed (Review Focus 3)
 						new Notice(`Apple Timer: failed to save record — ${errMsg(e)}`)
-					}
-					if (event.type === 'focus-completed') {
-						this.todayStats.count += 1
-						this.todayStats.minutes += record.durationMinutes
 					}
 				}
 				if (event.type === 'focus-completed') {
