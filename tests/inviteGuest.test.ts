@@ -140,6 +140,19 @@ describe('InviteGuest join / leave / ignore', () => {
 		expect(g.outbound()).toEqual({})
 		expect(g.localStartMs(0)).toBeNull()
 	})
+	test('leave suppresses re-offer of the same invite (no 1s nag)', () => {
+		const g = joinedGuest()
+		g.leave()
+		g.onRoom([slot({ invite: invite() })], 'me', T + 1000, OPTS)
+		expect(g.state.phase).toBe('none')
+	})
+	test('a newer invite id offers again after leave', () => {
+		const g = joinedGuest()
+		g.leave()
+		g.onRoom([slot({ invite: invite({ id: 'p1-9' }) })], 'me', T + 1000, OPTS)
+		expect(g.state.phase).toBe('offered')
+		expect(g.state.invite?.id).toBe('p1-9')
+	})
 	test('ignore suppresses the same invite id but not a newer one', () => {
 		const g = new InviteGuest()
 		g.onRoom([slot({ invite: invite() })], 'me', T, OPTS)

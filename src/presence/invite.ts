@@ -266,7 +266,13 @@ export class InviteGuest {
 	}
 
 	leave(): void {
-		if (this.s.phase === 'joined') this.release(null)
+		if (this.s.phase === 'joined') {
+			// leaving is an explicit "not now" for THIS invite: suppress re-offer
+			// of the same id (same mechanism as ignore), else the next fresh
+			// snapshot re-picks the still-live invite and nags ~1s after Leave
+			if (this.s.invite !== null) this.ignoredId = this.s.invite.id
+			this.release(null)
+		}
 	}
 
 	ignore(): void {

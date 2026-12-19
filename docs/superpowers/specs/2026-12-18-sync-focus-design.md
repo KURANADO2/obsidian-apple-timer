@@ -271,6 +271,7 @@ CSS 类名与最终英文文案打磨、inviteId 具体格式、模态实现细�
 5. **Join 禁用态秒级刷新（10）**：inviteRow onSecond 同步 patch Join 的 disabled（中继断联＋引擎 idle 时倒计时走 0 后不再亮着）
 6. **synced focusMs 匹配（11）**：synced 行模型 focusMs 按 input.syncedInviteId 匹配 host/guest 邀请取值，不再可能取到旁人 offer 的时长（当前 DOM 不消费，纯埋雷拆除）
 7. **文档补句（12/13/9）**：receiveInvites 设置描述补「关闭只影响新邀请，已加入的倒计时不受影响，用 Leave 退出」；spec／README 补发起侧多设备语义（同一人两台设备可各自发起、各自进不同 synced 组）与多设备下 revoked 可达性（发起设备真死、另一台在线 → revoked）；§6.9 TTL 措辞已更正
+8. **Leave 兼压制该邀请（终审后用户追加拍板 2026-12-19）**：`InviteGuest.leave()` 释放承诺时同时记 `ignoredId`（与 Ignore 同款机制）——Leave 后同一条邀请不再重弹（消除 Leave 约 1s 后 offer 重现的 nagging）；A 重发新 id 才再看到。断网自愈重加走 release（unreachable）不记 ignoredId，不受影响；压制为设备级，与 Ignore 现状一致
 
 ### 13.3 明确不做
 

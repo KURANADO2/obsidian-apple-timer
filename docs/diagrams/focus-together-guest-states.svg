@@ -42,7 +42,7 @@
 
   <!-- joined -> none (leave / release) -->
   <path d="M 660,236 V 360 H 150 V 236" fill="none" stroke="#d9483b" marker-end="url(#arrR)"/>
-  <text x="430" y="350" text-anchor="middle" font-size="12.5" fill="#9c3227" paint-order="stroke" stroke="#fafaf8" stroke-width="4">Leave 退出｜释放：cancelled·replaced·revoked·unreachable·inviter-left</text>
+  <text x="430" y="350" text-anchor="middle" font-size="12.5" fill="#9c3227" paint-order="stroke" stroke="#fafaf8" stroke-width="4">Leave 退出（兼压制该邀请）｜释放：cancelled·replaced·revoked·unreachable·inviter-left</text>
 
   <!-- synced -> none -->
   <path d="M 920,236 V 420 H 165 V 236" fill="none" stroke="#64748b" marker-end="url(#arr)"/>
@@ -58,5 +58,5 @@
   <text x="84" y="660" font-size="13" fill="#334155">inviter-left：发起人槽位真没了（中继重启／全设备长期离线被驱逐）→「Inviter left — invite cancelled」</text>
   <text x="84" y="692" font-size="13" fill="#334155">到点后 invite 正常停播 ≠ 释放：synced 继续跑，joined 等本地定时器；断网恢复后 offer 重现、一键重加自愈</text>
   <text x="84" y="728" font-size="13" font-weight="600" fill="#8a6420">承诺优先：joined/synced 期间收到的其他 offer 一律忽略；释放/集合后才恢复「只显示最新一条」</text>
-  <text x="84" y="752" font-size="12.5" fill="#6b7280">Ignore 只压制该 invite id；行优先级 synced &gt; host &gt; released：自己的 host 行不会被别人的取消横幅遮住</text>
+  <text x="84" y="752" font-size="12.5" fill="#6b7280">Ignore 与 Leave 都压制该 invite id（新邀请才再弹）；行优先级 synced &gt; host &gt; released：自己的 host 行不会被别人的取消横幅遮住</text>
 </svg>
