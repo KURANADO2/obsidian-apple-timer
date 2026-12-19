@@ -15,6 +15,8 @@ const RELEASE_TEXT: Record<InviteReleaseReason, string> = {
 	cancelled: 'Invite cancelled by the inviter',
 	replaced: 'Invite replaced by a newer one',
 	expired: 'Invite expired',
+	revoked: 'Invite is no longer active',
+	unreachable: 'Inviter unreachable — invite released',
 }
 
 export function createInviteRowComponent(): PanelComponent {

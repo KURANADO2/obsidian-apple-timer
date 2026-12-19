@@ -159,11 +159,11 @@ describe('InviteGuest release evidence (spec §6.9, Review Focus 3)', () => {
 		expect(g.state.releaseReason).toBe('inviter-left')
 		expect(g.outbound()).toEqual({})
 	})
-	test('inviter slot present but invite field gone (restart) → inviter-left', () => {
+	test('inviter slot present but invite field gone (restart) → revoked', () => {
 		const g = joinedGuest()
 		g.onRoom([slot()], 'me', T + 1000, OPTS)
 		expect(g.state.phase).toBe('none')
-		expect(g.state.releaseReason).toBe('inviter-left')
+		expect(g.state.releaseReason).toBe('revoked')
 	})
 	test('invite id changed → replaced', () => {
 		const g = joinedGuest()
@@ -175,10 +175,30 @@ describe('InviteGuest release evidence (spec §6.9, Review Focus 3)', () => {
 		g.onRoom([slot({ invite: invite({ cancelled: true }) })], 'me', T + 1000, OPTS)
 		expect(g.state.releaseReason).toBe('cancelled')
 	})
-	test('stale inviter slot counts as gone', () => {
+	test('stale inviter slots → unreachable (host unreachable, not left)', () => {
 		const g = joinedGuest()
 		g.onRoom([slot({ invite: invite(), seenAt: T - 20_000 })], 'me', T + 1000, OPTS)
+		expect(g.state.releaseReason).toBe('unreachable')
+	})
+	test('no inviter slot at all → inviter-left', () => {
+		const g = joinedGuest()
+		g.onRoom([], 'me', T + 1000, OPTS)
 		expect(g.state.releaseReason).toBe('inviter-left')
+	})
+	test('hosting device dead but another device fresh → revoked, not unreachable', () => {
+		const g = joinedGuest()
+		g.onRoom([
+			slot({ slotId: 'p1.d1', invite: invite(), seenAt: T - 20_000 }),
+			slot({ slotId: 'p1.d2', device: 'ios' }),
+		], 'me', T + 1000, OPTS)
+		expect(g.state.releaseReason).toBe('revoked')
+	})
+	test('unreachable release still lets the offer return when host recovers', () => {
+		const g = joinedGuest()
+		g.onRoom([slot({ invite: invite(), seenAt: T - 20_000 })], 'me', T + 1000, OPTS)
+		expect(g.state.releaseReason).toBe('unreachable')
+		g.onRoom([slot({ invite: invite() })], 'me', T + 2000, OPTS)
+		expect(g.state.phase).toBe('offered')
 	})
 	test('no fresh room (own network down) → commitment kept: join does not self-expire', () => {
 		const g = joinedGuest()
@@ -341,11 +361,11 @@ describe('InviteGuest release at/after the gathering instant (user testing issue
 		g.onRoom([freshAt(at, { invite: invite({ id: 'p1-next', startAtMs: at + 300_000 }) })], 'me', at, OPTS)
 		expect(g.state.phase).toBe('synced')
 	})
-	test('pre-T invite disappearance still releases (restart evidence intact)', () => {
+	test('pre-T invite disappearance still releases (restart evidence intact, revoked)', () => {
 		const inv = invite()
 		const g = joinedAt(inv)
 		g.onRoom([slot()], 'me', T + 1000, OPTS)
-		expect(g.state.releaseReason).toBe('inviter-left')
+		expect(g.state.releaseReason).toBe('revoked')
 	})
 	test('inviter slot gone past T still releases (they truly left)', () => {
 		const inv = invite()

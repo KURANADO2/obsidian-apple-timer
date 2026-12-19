@@ -159,6 +159,18 @@ describe('invite row kinds', () => {
 		expect(findAll(host, 'at-invite-btn')).toHaveLength(0)
 	})
 
+	test('released: revoked reads neutral, not "inviter left"', () => {
+		const { comp, host } = mountRow()
+		structure(comp, model({ kind: 'released', releaseReason: 'revoked', inviterName: '' }))
+		expect(textOf(findOne(host, 'at-invite-row'))).toContain('Invite is no longer active')
+	})
+
+	test('released: unreachable names the network, not a departure', () => {
+		const { comp, host } = mountRow()
+		structure(comp, model({ kind: 'released', releaseReason: 'unreachable', inviterName: '' }))
+		expect(textOf(findOne(host, 'at-invite-row'))).toContain('Inviter unreachable — invite released')
+	})
+
 	test('Join and Ignore clicks route to ctx actions', () => {
 		const { comp, host, actions } = mountRow()
 		structure(comp, model())

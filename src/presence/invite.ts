@@ -131,7 +131,7 @@ export class InviteHost {
 	}
 }
 
-export type InviteReleaseReason = 'inviter-left' | 'cancelled' | 'replaced' | 'expired'
+export type InviteReleaseReason = 'inviter-left' | 'cancelled' | 'replaced' | 'expired' | 'revoked' | 'unreachable'
 
 export interface GuestState {
 	phase: 'none' | 'offered' | 'joined' | 'synced'
@@ -170,18 +170,23 @@ export class InviteGuest {
 		// inviter's fresh slots (their other devices never carry the invite)
 		if ((this.s.phase === 'joined' || this.s.phase === 'synced') && this.s.invite !== null && this.s.inviterPersonId !== null) {
 			const committedId = this.s.invite.id
-			const inviterSlots = slots.filter((x) => x.personId === this.s.inviterPersonId && isFresh(x))
+			const inviterAll = slots.filter((x) => x.personId === this.s.inviterPersonId)
+			const inviterSlots = inviterAll.filter(isFresh)
 			const live = inviterSlots.some((x) => x.invite !== undefined && x.invite.id === committedId && x.invite.cancelled !== true)
 			if (!live) {
-				if (inviterSlots.length === 0) {
+				if (inviterAll.length === 0) {
 					this.release('inviter-left')
+				} else if (inviterSlots.length === 0) {
+					// every slot of the inviter is stale: a network blip, not a
+					// departure — honest wording, no grace (spec §13.1.3)
+					this.release('unreachable')
 				} else if (relayNow < this.s.invite.startAtMs) {
 					// pre-gathering: invite gone/changed/cancelled is restart or
 					// supersede evidence — release the commitment
 					let reason: InviteReleaseReason
 					if (inviterSlots.some((x) => x.invite?.id === committedId && x.invite.cancelled === true)) reason = 'cancelled'
 					else if (inviterSlots.some((x) => x.invite !== undefined)) reason = 'replaced'
-					else reason = 'inviter-left'
+					else reason = 'revoked'
 					this.release(reason)
 				}
 				// at/after T the invite expires NORMALLY (it stops broadcasting at
