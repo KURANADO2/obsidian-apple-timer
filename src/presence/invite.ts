@@ -150,6 +150,13 @@ export interface GuestState {
 	releaseReason: InviteReleaseReason | null
 }
 
+/** creation instant embedded in an invite id (`${personId}-${Date.now()}`);
+ * unparseable ids sort oldest so a malformed id never wins a tie-break */
+function inviteCreatedMs(inv: InviteWire): number {
+	const n = Number(inv.id.slice(inv.id.lastIndexOf('-') + 1))
+	return Number.isFinite(n) ? n : 0
+}
+
 /**
  * Receiver side (§6.9). Release only on POSITIVE evidence from a fresh room
  * snapshot — the glue calls onRoom only on fresh GETs, so own-network-down
@@ -210,13 +217,27 @@ export class InviteGuest {
 				if (this.s.phase === 'offered') this.clearOffer()
 				return
 			}
-			let best: SlotEntry | null = null
+			// two-stage pick (§13.2.4): within one person the newer-CREATED invite
+			// wins (two devices' POST phases drift; seenAt would flip-flop the row),
+			// across persons the newest seenAt wins (pinned v1 semantics)
+			const byPerson = new Map<string, SlotEntry>()
 			for (const slot of slots) {
 				if (slot.personId === myPersonId || !isFresh(slot)) continue
 				const inv = slot.invite
 				if (inv === undefined || inv.cancelled === true) continue
 				if (relayNow >= inv.startAtMs) continue
 				if (inv.id === this.ignoredId) continue
+				const cur = byPerson.get(slot.personId)
+				if (cur === undefined) {
+					byPerson.set(slot.personId, slot)
+					continue
+				}
+				const ca = inviteCreatedMs(inv)
+				const cb = inviteCreatedMs(cur.invite!)
+				if (ca > cb || (ca === cb && slot.seenAt > cur.seenAt)) byPerson.set(slot.personId, slot)
+			}
+			let best: SlotEntry | null = null
+			for (const slot of byPerson.values()) {
 				if (best === null || slot.seenAt > best.seenAt) best = slot
 			}
 			if (best !== null && best.invite !== undefined) {

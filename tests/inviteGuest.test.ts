@@ -59,6 +59,14 @@ describe('InviteGuest offer', () => {
 		expect(g.state.invite?.id).toBe('p2-1')
 		expect(g.state.inviterName).toBe('Bob')
 	})
+	test('same person two devices: newer-created invite wins regardless of seenAt phase', () => {
+		const g = new InviteGuest()
+		g.onRoom([
+			slot({ slotId: 'p1.d1', seenAt: T - 1000, invite: invite({ id: 'p1-100' }) }),
+			slot({ slotId: 'p1.d2', device: 'ios', seenAt: T - 2000, invite: invite({ id: 'p1-200' }) }),
+		], 'me', T, OPTS)
+		expect(g.state.invite?.id).toBe('p1-200')
+	})
 	test('cancelled invite is not offered', () => {
 		const g = new InviteGuest()
 		g.onRoom([slot({ invite: invite({ cancelled: true }) })], 'me', T, OPTS)
