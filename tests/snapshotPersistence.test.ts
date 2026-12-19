@@ -99,6 +99,30 @@ describe('SnapshotPersistence', () => {
 		await vi.advanceTimersByTimeAsync(2_100)
 		expect(commits).toHaveLength(1)
 	})
+
+	test('M3: flushOnUnload commits the latest state a pending trailing write would have dropped', async () => {
+		vi.useFakeTimers()
+		const { p, commits, set } = setup(snap())
+		await p.save(false, T)
+		set(snap({ title: 'paused-just-now' }))
+		await p.save(false, T + 500) // inside throttle → trailing scheduled, not yet written
+		expect(commits).toHaveLength(1)
+		p.flushOnUnload()
+		await vi.advanceTimersByTimeAsync(0)
+		expect(commits).toHaveLength(2)
+		expect(commits[1]).toMatchObject({ title: 'paused-just-now' })
+		// the trailing timer is cancelled — no duplicate write afterwards
+		await vi.advanceTimersByTimeAsync(2_100)
+		expect(commits).toHaveLength(2)
+	})
+
+	test('M3: flushOnUnload respects rulingPending — the stale snapshot survives (C1)', async () => {
+		const { p, commits } = setup(snap())
+		p.rulingPending = true
+		p.flushOnUnload()
+		await Promise.resolve()
+		expect(commits).toEqual([])
+	})
 })
 
 // the idle-null guard lives in main.ts's readState closure; extracted pure so the

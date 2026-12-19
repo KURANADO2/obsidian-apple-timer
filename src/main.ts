@@ -182,6 +182,21 @@ export class SnapshotPersistence {
 			this.trailingTimer = null
 		}
 	}
+
+	/** M3: best-effort final flush on plugin unload. dispose() cancels a pending
+	 * trailing write, which would drop a pause/resume that landed inside the
+	 * throttle window (records are safe — they write separately). Bypasses
+	 * throttle + memoization to commit the latest state, but respects
+	 * rulingPending (C1): the stale snapshot must survive an unfinished ruling.
+	 * Synchronous trigger of an async commit — onunload cannot await it. */
+	flushOnUnload(): void {
+		if (this.rulingPending) return
+		if (this.trailingTimer !== null) {
+			window.clearTimeout(this.trailingTimer)
+			this.trailingTimer = null
+		}
+		void this.commit(this.readState())
+	}
 }
 
 export default class AppleTimerPlugin extends Plugin implements SettingsHost {
@@ -558,6 +573,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			window.clearTimeout(this.syncReleaseTimerId)
 			this.syncReleaseTimerId = null
 		}
+		this.snapshots?.flushOnUnload()
 		this.snapshots?.dispose()
 		this.statsBlocks?.dispose()
 		this.badges?.dispose()
