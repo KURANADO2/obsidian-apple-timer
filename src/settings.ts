@@ -1,4 +1,5 @@
 import { App, Notice, Plugin, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
+import type { SettingDefinitionControl, SettingDefinitionItem } from 'obsidian'
 import type { TaskAppleStyle } from './records/badges'
 import { forgetContact } from './presence/protocol'
 import { ConfirmModal } from './ui/confirmModal'
@@ -19,7 +20,7 @@ export { durationSliderSpec, type DurationSliderSpec }
 
 // unit conversions moved to the pure control-value module (design 2026-12-19);
 // imported for display()'s own use and re-exported for existing import paths
-import { minutesToSlider, sliderToMinutes } from './settings/controlValues'
+import { minutesToSlider, readControlValue, sliderToMinutes, writeControlValue, type ControlKey } from './settings/controlValues'
 export { minutesToSlider, sliderToMinutes }
 
 export type Rotation = 'none' | 'daily' | 'monthly' | 'yearly'
@@ -180,6 +181,152 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 
 	private async save(): Promise<void> {
 		await this.host.saveSettings()
+	}
+
+	// ---- declarative settings (design 2026-12-19) ----
+
+	getControlValue(key: string): unknown {
+		return readControlValue(this.s, key as ControlKey)
+	}
+
+	async setControlValue(key: string, value: unknown): Promise<void> {
+		writeControlValue(this.s, key as ControlKey, value)
+		if (key === 'systemNotification' && value === true) requestSystemNotificationPermission()
+		await this.save()
+		// structural changes rebuild the definitions (slider limits/unit mapping,
+		// presence roster); plain value changes need no re-render (spec §5.3)
+		if (key === 'secondsMode' || key === 'enablePresence' || key === 'watchPeers') this.update()
+	}
+
+	private toggleDef(name: string, desc: string, key: ControlKey): SettingDefinitionControl {
+		return { name, desc, control: { type: 'toggle', key } }
+	}
+
+	private textDef(name: string, desc: string, key: ControlKey, placeholder: string): SettingDefinitionControl {
+		return { name, desc, control: { type: 'text', key, placeholder } }
+	}
+
+	private dropdownDef(name: string, desc: string, key: ControlKey, options: Record<string, string>): SettingDefinitionControl {
+		return { name, desc, control: { type: 'dropdown', key, options } }
+	}
+
+	private sliderDef(name: string, desc: string, key: ControlKey, min: number, max: number, step: number): SettingDefinitionControl {
+		// displayFormat '' keeps today's look: imperative sliders never showed an
+		// inline value (no setDynamicTooltip). 1.13.1+ API; on exactly 1.13.0 the
+		// framework ignores it — accepted cosmetic difference (spec §5.1)
+		return { name, desc, control: { type: 'slider', key, min, max, step, displayFormat: () => '' } }
+	}
+
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		const focusSpec = durationSliderSpec(this.s.secondsMode, 'focus')
+		const breakSpec = durationSliderSpec(this.s.secondsMode, 'break')
+		return [
+			{
+				type: 'group',
+				heading: 'Timers',
+				items: [
+					this.toggleDef('Seconds mode (testing)',
+						'Duration sliders use seconds instead of minutes for fast end-to-end testing. '
+						+ 'Numbers keep their value and change unit when toggled — reset your durations after switching back',
+						'secondsMode'),
+					this.sliderDef('Focus duration', 'Length of a focus session, in minutes', 'focusMinutes', focusSpec.min, focusSpec.max, focusSpec.step),
+					this.sliderDef('Short break duration', 'Length of a short break, in minutes', 'shortBreakMinutes', breakSpec.min, breakSpec.max, breakSpec.step),
+					this.sliderDef('Long break duration', 'Length of a long break, in minutes', 'longBreakMinutes', breakSpec.min, breakSpec.max, breakSpec.step),
+					this.sliderDef('Long break interval', 'Take a long break every N focus sessions', 'longBreakInterval', 2, 8, 1),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Automation',
+				items: [
+					this.toggleDef('Auto-start breaks', 'Start the break countdown automatically when a focus session completes', 'autoStartBreak'),
+					this.toggleDef('Auto-start next focus session', 'Start the next focus session automatically when a break ends (reuses the previous title and anchor)', 'autoStartFocus'),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Logging',
+				items: [
+					this.toggleDef('Enable logging', 'Write completed and abandoned sessions to a Markdown log file', 'enableLogging'),
+					this.textDef('Log folder', 'Vault folder for log files', 'recordFolder', 'Apple'),
+					this.dropdownDef('Log file rotation', 'How often a new log file is started', 'rotation', {
+						none: 'No rotation',
+						daily: 'Daily',
+						monthly: 'Monthly',
+						yearly: 'Yearly',
+					}),
+					this.toggleDef('Ask what moved forward', 'After a focus session completes, offer an optional one-line progress note in the panel', 'askWrapUpNote'),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Task linking',
+				items: [
+					this.toggleDef('Write child line under task', 'After a completed focus session anchored to a task, append a summary child line under it', 'writeTaskChildLine'),
+					this.toggleDef('Auto-append block reference', 'Add a ^apple-xxxxxx block reference to the task line when anchoring, if it has none', 'autoBlockId'),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Sound',
+				items: [
+					this.toggleDef('Enable sound', 'Play a sound when a session ends', 'enableSound'),
+					{
+						name: 'Alert sound',
+						desc: 'Built-in synthesized sounds, or any audio file in your vault',
+						render: (setting: Setting) => {
+							setting.setName('Alert sound').setDesc('Built-in synthesized sounds, or any audio file in your vault')
+							setting.addDropdown((dropdown) => {
+								for (const choice of BUILTIN_SOUNDS) {
+									dropdown.addOption(choice.id, choice.label)
+								}
+								const files = listAudioFiles(this.app.vault)
+								const known = new Set([...BUILTIN_SOUNDS.map((c) => c.id), ...files.map((f) => f.path)])
+								for (const file of files) {
+									dropdown.addOption(file.path, file.basename)
+								}
+								// keep a dangling selection visible instead of silently resetting
+								if (!known.has(this.s.sound)) {
+									dropdown.addOption(this.s.sound, this.s.sound)
+								}
+								dropdown.setValue(this.s.sound).onChange(async (value) => {
+									this.s.sound = value
+									await this.save()
+								})
+							})
+							setting.addButton((button) =>
+								button.setButtonText('Preview').onClick(() => {
+									void this.host.previewSound?.()
+								})
+							)
+						},
+					},
+					this.sliderDef('Volume', 'Playback volume for the alert sound', 'volume', 0, 100, 1),
+					this.sliderDef('Repeat', 'Play the alert sound this many times, with a short gap between plays', 'soundRepeat', REPEAT_MIN, REPEAT_MAX, 1),
+					this.sliderDef('Repeat gap', 'Silence between repeat plays, in seconds', 'soundGapSec', GAP_MIN_SEC, GAP_MAX_SEC, 0.1),
+					this.toggleDef('Also alert on break end', 'Play a sound when a break ends, too', 'notifyBreakEnd'),
+					this.toggleDef('System notification', 'Show a desktop notification when a session ends (desktop only; disabled gracefully on mobile)', 'systemNotification'),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Appearance & author',
+				items: [
+					this.toggleDef('Show status bar timer', 'Display a compact countdown in the status bar', 'showStatusBar'),
+					this.toggleDef('Show attention badges', 'Cumulative focus time beside note titles and apple counts at task line ends', 'showAttentionBadges'),
+					this.toggleDef('Show apple counts on task lines', 'Cumulative completed-session apples at the end of anchored task lines', 'showTaskApples'),
+					this.dropdownDef('Task apple style', 'How the task apple count is drawn', 'taskAppleStyle', {
+						multiplier: 'Multiplier (🍎×3)',
+						repeat: 'Repeated apples (🍎🍎)',
+					}),
+					this.dropdownDef('Cycle display', "How the current cycle's progress is drawn", 'panelCycleStyle', {
+						dots: 'Dots (default)',
+						twig: 'Storybook twig',
+					}),
+					this.textDef('Author name', 'Optional. Written as the author field in log records (for shared-vault setups)', 'author', 'Your name'),
+				],
+			},
+		]
 	}
 
 	display(): void {

@@ -73,6 +73,6 @@ export function writeControlValue(s: Settings, key: ControlKey, value: unknown):
 		default:
 			// scalar pass-through — the tab only routes values whose type matches
 			// the Settings field; Record fields are not ControlKeys
-			;(s as Record<string, unknown>)[key] = value
+			;(s as unknown as Record<string, unknown>)[key] = value
 	}
 }
