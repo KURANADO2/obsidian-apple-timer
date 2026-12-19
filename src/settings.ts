@@ -609,7 +609,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Receive focus-together invites')
-			.setDesc('Show invitations to start a focus session together with the room. Requires broadcasting and watching peers to be on')
+			.setDesc('Show invitations to start a focus session together with the room. Requires broadcasting and watching peers to be on. Turning this off only affects new invitations — a countdown you already joined runs on; use Leave to exit')
 			.addToggle((toggle) =>
 				toggle.setValue(this.s.receiveInvites).onChange(async (value) => {
 					this.s.receiveInvites = value
