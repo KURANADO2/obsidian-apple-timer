@@ -1,4 +1,4 @@
-import { App, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian'
+import { App, Notice, Plugin, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type { TaskAppleStyle } from './records/badges'
 import { forgetContact } from './presence/protocol'
 import { ConfirmModal } from './ui/confirmModal'
@@ -757,10 +757,9 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				'Reset timers, automation, logging, task linking, sound, appearance and presence switches to their defaults. '
 				+ 'Author name, display name, relay URL, room token, contacts and sharing choices are kept'
 			)
-			.addButton((button) =>
+			.addButton((button) => {
 				button
 					.setButtonText('Restore defaults')
-					.setWarning()
 					.onClick(() => {
 						new ConfirmModal(
 							this.app,
@@ -776,6 +775,11 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 							}
 						).open()
 					})
-			)
+				// setDestructive needs Obsidian 1.13.0 (minAppVersion is 1.7.2, and
+				// raising it belongs to the declarative-settings task). Guard it so
+				// older builds keep an unstyled button — the ConfirmModal still guards
+				// the reset — instead of the deprecated setWarning.
+				if (requireApiVersion('1.13.0')) button.setDestructive()
+			})
 	}
 }

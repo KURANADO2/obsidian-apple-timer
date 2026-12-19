@@ -74,8 +74,12 @@ export class DropdownComponent extends BaseComponent {
 export class ButtonComponent extends BaseComponent {
 	setButtonText(_t: string): this { return this }
 	setCta(): this { return this }
+	setDestructive(): this { return this }
 	onClick(_cb: (evt: MouseEvent) => any): this { return this }
 }
+
+/** tests run against the latest API surface — version guards take the new branch */
+export function requireApiVersion(_version: string): boolean { return true }
 
 export class Setting {
 	settingEl: any = {}

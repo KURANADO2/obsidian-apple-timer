@@ -4,7 +4,7 @@
  * field parser cannot read back — a dead field. The modal must reject values
  * beyond MAX_SAFE_INTEGER (whose decimal string never uses exponential form).
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { beforeEach, describe, expect, test } from 'vitest'
 import { EstimateModal } from '../src/ui/estimateModal'
 import { Notice } from './obsidian-stub'
 

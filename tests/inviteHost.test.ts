@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { CANCEL_CARRY_MS, INVITE_GRACE_MS, InviteHost } from '../src/presence/invite'
+import { CANCEL_CARRY_MS, InviteHost } from '../src/presence/invite'
 import type { SlotEntry } from '../src/presence/peerStore'
 
 const T = 1_700_000_000_000

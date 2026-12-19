@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { INVITE_GRACE_MS, InviteGuest, yieldAction } from '../src/presence/invite'
+import { InviteGuest, yieldAction } from '../src/presence/invite'
 import type { InviteWire } from '../src/presence/protocol'
 import type { SlotEntry } from '../src/presence/peerStore'
 
