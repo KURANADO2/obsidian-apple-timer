@@ -1,14 +1,16 @@
 import { describe, expect, test, vi } from 'vitest'
-import { App, ButtonComponent, DropdownComponent, Setting } from 'obsidian'
+import { App, ButtonComponent, DropdownComponent, Setting, ToggleComponent } from 'obsidian'
 import { AppleTimerSettingTab, DEFAULT_SETTINGS, type SettingsHost } from '../src/settings'
 
-function makeTab() {
+function makeTab(members?: Array<{ personId: string; name: string }>) {
+	const saveSpy = vi.fn(async () => {})
 	const host = {
 		settings: structuredClone(DEFAULT_SETTINGS),
-		saveSettings: vi.fn(async () => {}),
+		saveSettings: saveSpy,
+		...(members ? { getPresenceMembers: () => members } : {}),
 	} as unknown as SettingsHost
 	const tab = new AppleTimerSettingTab(new App(), host)
-	return { tab, host }
+	return { tab, host, saveSpy }
 }
 
 /** stub-only surface (updateCalls) is not on the real obsidian types */
@@ -30,17 +32,27 @@ function allItems(tab: AppleTimerSettingTab): any[] {
 		.flatMap((g: any) => g.items ?? [])
 }
 
+/** every row including top-level definitions (Restore), in render order */
+function fullRows(tab: AppleTimerSettingTab): any[] {
+	return tab.getSettingDefinitions().flatMap((d: any) => (d.type === 'group' ? (d.items ?? []) : [d]))
+}
+
 describe('declarative definitions — six sections (task 3)', () => {
-	test('group headings in order', () => {
+	test('first six group headings in order (full tree guarded in task 4 block)', () => {
 		const { tab } = makeTab()
 		const groups = tab.getSettingDefinitions().filter((d: any) => d.type === 'group')
-		expect(groups.map((g: any) => g.heading)).toEqual([
+		expect(groups.slice(0, 6).map((g: any) => g.heading)).toEqual([
 			'Timers', 'Automation', 'Logging', 'Task linking', 'Sound', 'Appearance & author',
 		])
 	})
 
-	test('25 control rows match the audited name/type/key table', () => {
+	test('25 control rows in the first six sections match the audited name/type/key table', () => {
 		const { tab } = makeTab()
+		const six = ['Timers', 'Automation', 'Logging', 'Task linking', 'Sound', 'Appearance & author']
+		const sixControls = tab.getSettingDefinitions()
+			.filter((d: any) => d.type === 'group' && six.includes(d.heading))
+			.flatMap((g: any) => g.items ?? [])
+			.filter((d: any) => d.control)
 		const expected = [
 			{ name: 'Seconds mode (testing)', type: 'toggle', key: 'secondsMode' },
 			{ name: 'Focus duration', type: 'slider', key: 'focusMinutes' },
@@ -68,7 +80,7 @@ describe('declarative definitions — six sections (task 3)', () => {
 			{ name: 'Cycle display', type: 'dropdown', key: 'panelCycleStyle' },
 			{ name: 'Author name', type: 'text', key: 'author' },
 		]
-		const actual = controlDefs(tab).map((d: any) => ({ name: d.name, type: d.control.type, key: d.control.key }))
+		const actual = sixControls.map((d: any) => ({ name: d.name, type: d.control.type, key: d.control.key }))
 		expect(actual).toEqual(expected)
 	})
 
@@ -109,10 +121,10 @@ describe('declarative definitions — six sections (task 3)', () => {
 	})
 
 	test('setControlValue writes through and saves exactly once', async () => {
-		const { tab, host } = makeTab()
+		const { tab, host, saveSpy } = makeTab()
 		await tab.setControlValue('volume', 40)
 		expect(host.settings.volume).toBe(40)
-		expect(host.saveSettings).toHaveBeenCalledTimes(1)
+		expect(saveSpy).toHaveBeenCalledTimes(1)
 	})
 
 	test('structural keys trigger update(); plain keys do not', async () => {
@@ -124,10 +136,10 @@ describe('declarative definitions — six sections (task 3)', () => {
 	})
 
 	test('systemNotification write is safe under node (Notification guard) and saves', async () => {
-		const { tab, host } = makeTab()
+		const { tab, host, saveSpy } = makeTab()
 		await tab.setControlValue('systemNotification', true)
 		expect(host.settings.systemNotification).toBe(true)
-		expect(host.saveSettings).toHaveBeenCalledTimes(1)
+		expect(saveSpy).toHaveBeenCalledTimes(1)
 	})
 
 	test('Alert sound render builds dropdown + button; dangling selection stays visible', () => {
@@ -145,5 +157,169 @@ describe('declarative definitions — six sections (task 3)', () => {
 		def.render(setting2, {} as any)
 		const dropdown2 = setting2.components.find((c: any) => c instanceof DropdownComponent) as unknown as { options: Record<string, string> }
 		expect(dropdown2.options['gone.mp3']).toBe('gone.mp3')
+	})
+})
+
+describe('presence, members, pairing, restore (task 4)', () => {
+	test('all 8 group headings in order', () => {
+		const { tab } = makeTab()
+		const groups = tab.getSettingDefinitions().filter((d: any) => d.type === 'group')
+		expect(groups.map((g: any) => g.heading)).toEqual([
+			'Timers', 'Automation', 'Logging', 'Task linking', 'Sound', 'Appearance & author', 'Presence', 'Room members',
+		])
+	})
+
+	test('Presence has 7 control rows plus the masked Room token render row', () => {
+		const { tab } = makeTab()
+		const presence = tab.getSettingDefinitions().find((d: any) => d.heading === 'Presence') as any
+		const controls = presence.items.filter((d: any) => d.control)
+		expect(controls.map((d: any) => ({ name: d.name, type: d.control.type, key: d.control.key }))).toEqual([
+			{ name: 'Enable presence', type: 'toggle', key: 'enablePresence' },
+			{ name: 'Relay URL', type: 'text', key: 'relayUrl' },
+			{ name: 'Display name', type: 'text', key: 'presenceName' },
+			{ name: 'Let peers see my status', type: 'toggle', key: 'broadcastMyPresence' },
+			{ name: 'Show peers in my panel', type: 'toggle', key: 'watchPeers' },
+			{ name: 'Receive focus-together invites', type: 'toggle', key: 'receiveInvites' },
+			{ name: 'Poll interval', type: 'dropdown', key: 'pollIntervalSec' },
+		])
+		const token = presence.items.find((d: any) => d.name === 'Room token')
+		expect(typeof token.render).toBe('function')
+		expect(token.control).toBeUndefined()
+	})
+
+	test('row counts: 37 fixed rows with empty roster, 38 with two members; pairing ends members group, Restore ends tab', () => {
+		const empty = makeTab()
+		expect(fullRows(empty.tab)).toHaveLength(37)
+		expect(controlDefs(empty.tab)).toHaveLength(32)
+
+		const two = makeTab([{ personId: 'p-abcd', name: 'Alice' }, { personId: 'p-wxyz', name: '' }])
+		expect(fullRows(two.tab)).toHaveLength(38)
+
+		const defs = two.tab.getSettingDefinitions() as any[]
+		const membersGroup = defs.find((d: any) => d.heading === 'Room members') as any
+		const lastMemberItem = membersGroup.items[membersGroup.items.length - 1]
+		expect(lastMemberItem.name).toBe('')
+		expect(lastMemberItem.aliases).toContain('pairing')
+		expect(defs[defs.length - 1].name).toBe('Restore default settings')
+	})
+
+	test('member rows carry name and personId-suffix desc; unnamed members fall back; empty state desc verbatim', () => {
+		const { tab } = makeTab([{ personId: 'p-abcd', name: 'Alice' }, { personId: 'p-wxyz', name: '' }])
+		const rows = fullRows(tab)
+		const alice = rows.find((d: any) => d.name === 'Alice')
+		expect(alice.desc).toBe('personId …abcd')
+		const unnamed = rows.find((d: any) => d.name === 'member wxyz')
+		expect(unnamed.desc).toBe('personId …wxyz')
+
+		const empty = makeTab()
+		const emptyState = fullRows(empty.tab).find((d: any) => d.name === '' && d.desc)
+		expect(emptyState.desc).toBe('Peers appear here after they connect, or paste a pairing string to add one')
+	})
+
+	test('pairing row has empty name with search aliases; Restore row keeps its name', () => {
+		const { tab } = makeTab()
+		const pairing = fullRows(tab).find((d: any) => d.aliases)
+		expect(pairing.name).toBe('')
+		expect(pairing.aliases).toEqual(['pairing', 'copy pairing string', 'paste pairing string', 'test connection'])
+		expect(fullRows(tab).some((d: any) => d.name === 'Restore default settings')).toBe(true)
+	})
+
+	test('member render builds three opt-in toggles whose onChange writes/deletes the Record entries and saves', async () => {
+		const { tab, host, saveSpy } = makeTab([{ personId: 'p-abcd', name: 'Alice' }])
+		const def = fullRows(tab).find((d: any) => d.name === 'Alice')
+		const setting = new Setting({} as any)
+		def.render(setting, {} as any)
+		const toggles = setting.components.filter((c: any) => c instanceof ToggleComponent) as unknown as Array<{ changeCb: (v: boolean) => Promise<void> }>
+		expect(toggles).toHaveLength(3)
+
+		await toggles[0].changeCb(true)
+		expect(host.settings.shareTitleWith['p-abcd']).toBe(true)
+		await toggles[0].changeCb(false)
+		expect('p-abcd' in host.settings.shareTitleWith).toBe(false)
+
+		await toggles[1].changeCb(true)
+		expect(host.settings.shareRecordsWith['p-abcd']).toBe(true)
+		await toggles[2].changeCb(true)
+		expect(host.settings.copyPeerLogFrom['p-abcd']).toBe(true)
+		expect(saveSpy).toHaveBeenCalledTimes(4)
+	})
+
+	test('reset button only appears for members with state', () => {
+		const { tab, host } = makeTab([{ personId: 'p-abcd', name: 'Alice' }, { personId: 'p-wxyz', name: '' }])
+		host.settings.knownContacts['p-abcd'] = 'Alice'
+		const rows = fullRows(tab)
+		const withState = new Setting({} as any)
+		rows.find((d: any) => d.name === 'Alice').render(withState, {} as any)
+		expect(withState.components.some((c: any) => c instanceof ButtonComponent)).toBe(true)
+		const stateless = new Setting({} as any)
+		rows.find((d: any) => d.name === 'member wxyz').render(stateless, {} as any)
+		expect(stateless.components.some((c: any) => c instanceof ButtonComponent)).toBe(false)
+	})
+
+	test('Restore render marks the button destructive unconditionally', () => {
+		const { tab } = makeTab()
+		const def = fullRows(tab).find((d: any) => d.name === 'Restore default settings')
+		const setting = new Setting({} as any)
+		def.render(setting, {} as any)
+		const button = setting.components.find((c: any) => c instanceof ButtonComponent) as unknown as { destructive: boolean }
+		expect(button.destructive).toBe(true)
+	})
+
+	test('enablePresence and watchPeers writes trigger update()', async () => {
+		const { tab } = makeTab()
+		await tab.setControlValue('enablePresence', true)
+		expect(updateCalls(tab)).toBe(1)
+		await tab.setControlValue('watchPeers', false)
+		expect(updateCalls(tab)).toBe(2)
+	})
+
+	test('display() is gone from the tab class', () => {
+		expect(Object.prototype.hasOwnProperty.call(AppleTimerSettingTab.prototype, 'display')).toBe(false)
+	})
+
+	test('wording freeze: every fixed row name/desc matches the pre-migration literals', () => {
+		const { tab } = makeTab()
+		// extracted from git show HEAD:src/settings.ts before display() removal (2026-12-19)
+		const expected: Array<[string, string | undefined]> = [
+			['Seconds mode (testing)', 'Duration sliders use seconds instead of minutes for fast end-to-end testing. Numbers keep their value and change unit when toggled — reset your durations after switching back'],
+			['Focus duration', 'Length of a focus session, in minutes'],
+			['Short break duration', 'Length of a short break, in minutes'],
+			['Long break duration', 'Length of a long break, in minutes'],
+			['Long break interval', 'Take a long break every N focus sessions'],
+			['Auto-start breaks', 'Start the break countdown automatically when a focus session completes'],
+			['Auto-start next focus session', 'Start the next focus session automatically when a break ends (reuses the previous title and anchor)'],
+			['Enable logging', 'Write completed and abandoned sessions to a Markdown log file'],
+			['Log folder', 'Vault folder for log files'],
+			['Log file rotation', 'How often a new log file is started'],
+			['Ask what moved forward', 'After a focus session completes, offer an optional one-line progress note in the panel'],
+			['Write child line under task', 'After a completed focus session anchored to a task, append a summary child line under it'],
+			['Auto-append block reference', 'Add a ^apple-xxxxxx block reference to the task line when anchoring, if it has none'],
+			['Enable sound', 'Play a sound when a session ends'],
+			['Alert sound', 'Built-in synthesized sounds, or any audio file in your vault'],
+			['Volume', 'Playback volume for the alert sound'],
+			['Repeat', 'Play the alert sound this many times, with a short gap between plays'],
+			['Repeat gap', 'Silence between repeat plays, in seconds'],
+			['Also alert on break end', 'Play a sound when a break ends, too'],
+			['System notification', 'Show a desktop notification when a session ends (desktop only; disabled gracefully on mobile)'],
+			['Show status bar timer', 'Display a compact countdown in the status bar'],
+			['Show attention badges', 'Cumulative focus time beside note titles and apple counts at task line ends'],
+			['Show apple counts on task lines', 'Cumulative completed-session apples at the end of anchored task lines'],
+			['Task apple style', 'How the task apple count is drawn'],
+			['Cycle display', "How the current cycle's progress is drawn"],
+			['Author name', 'Optional. Written as the author field in log records (for shared-vault setups)'],
+			['Enable presence', 'Show live focus status between people who connect to the same self-hosted relay. OFF = zero network requests — no packets, no timers'],
+			['Relay URL', 'Your self-hosted relay, e.g. https://relay.example.ts.net or http://100.x.y.z:8787 — run relay/apple-presence-relay.mjs on any always-on machine (see relay/README.md)'],
+			['Room token', 'Shared room token — anyone holding it can read and write the room'],
+			['Display name', 'Shown to peers. Falls back to Author name, then "Anonymous". Importing a pairing string never changes this'],
+			['Let peers see my status', 'Turn off to watch without being seen — this device stops broadcasting entirely'],
+			['Show peers in my panel', 'Turn off to be seen without watching — hides the Peers section'],
+			['Receive focus-together invites', 'Show invitations to start a focus session together with the room. Requires broadcasting and watching peers to be on. Turning this off only affects new invitations — a countdown you already joined runs on; use Leave to exit'],
+			['Poll interval', 'How often presence is exchanged with the relay'],
+			['', 'Peers appear here after they connect, or paste a pairing string to add one'],
+			['', undefined],
+			['Restore default settings', 'Reset timers, automation, logging, task linking, sound, appearance and presence switches to their defaults. Author name, display name, relay URL, room token, contacts and sharing choices are kept'],
+		]
+		const actual = fullRows(tab).map((d: any) => [d.name, d.desc])
+		expect(actual).toEqual(expected)
 	})
 })

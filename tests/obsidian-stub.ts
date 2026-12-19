@@ -62,9 +62,10 @@ export class TextComponent extends BaseComponent {
 
 export class ToggleComponent extends BaseComponent {
 	toggleEl: any = makeStubEl('div')
+	changeCb: ((value: boolean) => any) | null = null
 	setValue(_v: boolean): this { return this }
 	setTooltip(_t: string): this { return this }
-	onChange(_cb: (value: boolean) => any): this { return this }
+	onChange(_cb: (value: boolean) => any): this { this.changeCb = _cb; return this }
 }
 
 export class SliderComponent extends BaseComponent {
@@ -86,6 +87,7 @@ export class ButtonComponent extends BaseComponent {
 	destructive = false
 	setButtonText(_t: string): this { return this }
 	setIcon(_i: string): this { return this }
+	setTooltip(_t: string): this { return this }
 	setCta(): this { return this }
 	setDestructive(): this { this.destructive = true; return this }
 	onClick(_cb: (evt: MouseEvent) => any): this { return this }

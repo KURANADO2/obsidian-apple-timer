@@ -1,8 +1,8 @@
 {
 	"id": "apple-timer",
 	"name": "Apple Timer",
-	"version": "1.15.1",
-	"minAppVersion": "1.7.2",
+	"version": "1.16.0",
+	"minAppVersion": "1.13.0",
 	"description": "A beautiful Pomodoro Technique timer with sound alerts, optional session titles, markdown logs, and task anchors.",
 	"author": "Xinling Jing",
 	"authorUrl": "https://github.com/KURANADO2",

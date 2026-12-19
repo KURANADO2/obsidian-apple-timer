@@ -1,5 +1,5 @@
-import { App, Notice, Plugin, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
-import type { SettingDefinitionControl, SettingDefinitionItem } from 'obsidian'
+import { App, Notice, Plugin, PluginSettingTab } from 'obsidian'
+import type { Setting, SettingDefinitionControl, SettingDefinitionItem, SettingDefinitionRender } from 'obsidian'
 import type { TaskAppleStyle } from './records/badges'
 import { forgetContact } from './presence/protocol'
 import { ConfirmModal } from './ui/confirmModal'
@@ -9,7 +9,7 @@ import {
 	listAudioFiles,
 	requestSystemNotificationPermission,
 } from './sound/sound'
-import { GAP_MAX_SEC, GAP_MIN_SEC, REPEAT_MAX, REPEAT_MIN, clampGap, clampRepeat } from './sound/schedule'
+import { GAP_MAX_SEC, GAP_MIN_SEC, REPEAT_MAX, REPEAT_MIN } from './sound/schedule'
 import { durationSliderSpec, type DurationSliderSpec } from './timer/duration'
 
 export { AUDIO_EXTENSIONS, listAudioFiles }
@@ -18,10 +18,10 @@ export { AUDIO_EXTENSIONS, listAudioFiles }
 // so existing import paths (settingsTab, tests) keep working
 export { durationSliderSpec, type DurationSliderSpec }
 
-// unit conversions moved to the pure control-value module (design 2026-12-19);
-// imported for display()'s own use and re-exported for existing import paths
-import { minutesToSlider, readControlValue, sliderToMinutes, writeControlValue, type ControlKey } from './settings/controlValues'
-export { minutesToSlider, sliderToMinutes }
+// unit conversions moved to the pure control-value module (design 2026-12-19) —
+// re-exported so existing import paths (tests) keep working
+import { readControlValue, writeControlValue, type ControlKey } from './settings/controlValues'
+export { minutesToSlider, sliderToMinutes } from './settings/controlValues'
 
 export type Rotation = 'none' | 'daily' | 'monthly' | 'yearly'
 
@@ -326,602 +326,217 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 					this.textDef('Author name', 'Optional. Written as the author field in log records (for shared-vault setups)', 'author', 'Your name'),
 				],
 			},
+			{
+				type: 'group',
+				heading: 'Presence',
+				items: [
+					this.toggleDef('Enable presence',
+						'Show live focus status between people who connect to the same self-hosted relay. '
+						+ 'OFF = zero network requests — no packets, no timers',
+						'enablePresence'),
+					this.textDef('Relay URL',
+						'Your self-hosted relay, e.g. https://relay.example.ts.net or http://100.x.y.z:8787 — '
+						+ 'run relay/apple-presence-relay.mjs on any always-on machine (see relay/README.md)',
+						'relayUrl', 'https://relay.example.ts.net'),
+					{
+						name: 'Room token',
+						desc: 'Shared room token — anyone holding it can read and write the room',
+						render: (setting: Setting) => {
+							setting.setName('Room token').setDesc('Shared room token — anyone holding it can read and write the room')
+							setting.addText((text) => {
+								text.setPlaceholder('Paste token').setValue(this.s.roomToken).onChange(async (value) => {
+									this.s.roomToken = value.trim()
+									await this.save()
+								})
+								// masked like a password (design §10)
+								text.inputEl.type = 'password'
+							})
+						},
+					},
+					this.textDef('Display name', 'Shown to peers. Falls back to Author name, then "Anonymous". Importing a pairing string never changes this', 'presenceName', 'Anonymous'),
+					this.toggleDef('Let peers see my status', 'Turn off to watch without being seen — this device stops broadcasting entirely', 'broadcastMyPresence'),
+					this.toggleDef('Show peers in my panel', 'Turn off to be seen without watching — hides the Peers section', 'watchPeers'),
+					this.toggleDef('Receive focus-together invites', 'Show invitations to start a focus session together with the room. Requires broadcasting and watching peers to be on. Turning this off only affects new invitations — a countdown you already joined runs on; use Leave to exit', 'receiveInvites'),
+					this.dropdownDef('Poll interval', 'How often presence is exchanged with the relay', 'pollIntervalSec', { '2': '2 seconds', '3': '3 seconds', '5': '5 seconds', '10': '10 seconds' }),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Room members',
+				items: [...this.memberItems(), this.pairingDef()],
+			},
+			this.restoreDef(),
 		]
 	}
 
-	display(): void {
-		const { containerEl } = this
-		containerEl.empty()
-
-		// ---- Group 1: Timers ----
-		new Setting(containerEl).setName('Timers').setHeading()
-
-		new Setting(containerEl)
-			.setName('Seconds mode (testing)')
-			.setDesc(
-				'Duration sliders use seconds instead of minutes for fast end-to-end testing. '
-				+ 'Numbers keep their value and change unit when toggled — reset your durations after switching back'
-			)
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.secondsMode).onChange(async (value) => {
-					this.s.secondsMode = value
-					await this.save()
-					this.display()
-				})
-			)
-
-		const focusSpec = durationSliderSpec(this.s.secondsMode, 'focus')
-		new Setting(containerEl)
-			.setName('Focus duration')
-			.setDesc('Length of a focus session, in minutes')
-			.addSlider((slider) =>
-				slider
-					.setLimits(focusSpec.min, focusSpec.max, focusSpec.step)
-					.setValue(minutesToSlider(this.s.secondsMode, this.s.focusMinutes))
-					.onChange(async (value) => {
-						this.s.focusMinutes = sliderToMinutes(this.s.secondsMode, value)
-						await this.save()
-					})
-			)
-
-		const breakSpec = durationSliderSpec(this.s.secondsMode, 'break')
-		new Setting(containerEl)
-			.setName('Short break duration')
-			.setDesc('Length of a short break, in minutes')
-			.addSlider((slider) =>
-				slider
-					.setLimits(breakSpec.min, breakSpec.max, breakSpec.step)
-					.setValue(minutesToSlider(this.s.secondsMode, this.s.shortBreakMinutes))
-					.onChange(async (value) => {
-						this.s.shortBreakMinutes = sliderToMinutes(this.s.secondsMode, value)
-						await this.save()
-					})
-			)
-
-		new Setting(containerEl)
-			.setName('Long break duration')
-			.setDesc('Length of a long break, in minutes')
-			.addSlider((slider) =>
-				slider
-					.setLimits(breakSpec.min, breakSpec.max, breakSpec.step)
-					.setValue(minutesToSlider(this.s.secondsMode, this.s.longBreakMinutes))
-					.onChange(async (value) => {
-						this.s.longBreakMinutes = sliderToMinutes(this.s.secondsMode, value)
-						await this.save()
-					})
-			)
-
-		new Setting(containerEl)
-			.setName('Long break interval')
-			.setDesc('Take a long break every N focus sessions')
-			.addSlider((slider) =>
-				slider
-					.setLimits(2, 8, 1)
-					.setValue(this.s.longBreakInterval)
-					.onChange(async (value) => {
-						this.s.longBreakInterval = value
-						await this.save()
-					})
-			)
-
-		// ---- Group 2: Automation ----
-		new Setting(containerEl).setName('Automation').setHeading()
-
-		new Setting(containerEl)
-			.setName('Auto-start breaks')
-			.setDesc('Start the break countdown automatically when a focus session completes')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.autoStartBreak).onChange(async (value) => {
-					this.s.autoStartBreak = value
-					await this.save()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('Auto-start next focus session')
-			.setDesc('Start the next focus session automatically when a break ends (reuses the previous title and anchor)')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.autoStartFocus).onChange(async (value) => {
-					this.s.autoStartFocus = value
-					await this.save()
-				})
-			)
-
-		// ---- Group 3: Logging ----
-		new Setting(containerEl).setName('Logging').setHeading()
-
-		new Setting(containerEl)
-			.setName('Enable logging')
-			.setDesc('Write completed and abandoned sessions to a Markdown log file')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.enableLogging).onChange(async (value) => {
-					this.s.enableLogging = value
-					await this.save()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('Log folder')
-			.setDesc('Vault folder for log files')
-			.addText((text) =>
-				text
-					.setPlaceholder('Apple')
-					.setValue(this.s.recordFolder)
-					.onChange(async (value) => {
-						this.s.recordFolder = value
-						await this.save()
-					})
-			)
-
-		new Setting(containerEl)
-			.setName('Log file rotation')
-			.setDesc('How often a new log file is started')
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOptions({
-						none: 'No rotation',
-						daily: 'Daily',
-						monthly: 'Monthly',
-						yearly: 'Yearly',
-					})
-					.setValue(this.s.rotation)
-					.onChange(async (value) => {
-						this.s.rotation = value as Rotation
-						await this.save()
-					})
-			)
-
-		new Setting(containerEl)
-			.setName('Ask what moved forward')
-			.setDesc('After a focus session completes, offer an optional one-line progress note in the panel')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.askWrapUpNote).onChange(async (value) => {
-					this.s.askWrapUpNote = value
-					await this.save()
-				})
-			)
-
-		// ---- Group 4: Task linking ----
-		new Setting(containerEl).setName('Task linking').setHeading()
-
-		new Setting(containerEl)
-			.setName('Write child line under task')
-			.setDesc('After a completed focus session anchored to a task, append a summary child line under it')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.writeTaskChildLine).onChange(async (value) => {
-					this.s.writeTaskChildLine = value
-					await this.save()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('Auto-append block reference')
-			.setDesc('Add a ^apple-xxxxxx block reference to the task line when anchoring, if it has none')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.autoBlockId).onChange(async (value) => {
-					this.s.autoBlockId = value
-					await this.save()
-				})
-			)
-
-		// ---- Group 5: Sound ----
-		new Setting(containerEl).setName('Sound').setHeading()
-
-		new Setting(containerEl)
-			.setName('Enable sound')
-			.setDesc('Play a sound when a session ends')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.enableSound).onChange(async (value) => {
-					this.s.enableSound = value
-					await this.save()
-				})
-			)
-
-		const soundSetting = new Setting(containerEl)
-			.setName('Alert sound')
-			.setDesc('Built-in synthesized sounds, or any audio file in your vault')
-		soundSetting.addDropdown((dropdown) => {
-			for (const choice of BUILTIN_SOUNDS) {
-				dropdown.addOption(choice.id, choice.label)
-			}
-			const files = listAudioFiles(this.app.vault)
-			const known = new Set([...BUILTIN_SOUNDS.map((c) => c.id), ...files.map((f) => f.path)])
-			for (const file of files) {
-				dropdown.addOption(file.path, file.basename)
-			}
-			// keep a dangling selection visible instead of silently resetting
-			if (!known.has(this.s.sound)) {
-				dropdown.addOption(this.s.sound, this.s.sound)
-			}
-			dropdown.setValue(this.s.sound).onChange(async (value) => {
-				this.s.sound = value
-				await this.save()
-			})
-		})
-		soundSetting.addButton((button) =>
-			button.setButtonText('Preview').onClick(() => {
-				// Wired to SoundPlayer.preview in Task 8.
-				void this.host.previewSound?.()
-			})
-		)
-
-		new Setting(containerEl)
-			.setName('Volume')
-			.setDesc('Playback volume for the alert sound')
-			.addSlider((slider) =>
-				slider
-					.setLimits(0, 100, 1)
-					.setValue(this.s.volume)
-					.onChange(async (value) => {
-						this.s.volume = value
-						await this.save()
-					})
-			)
-
-		new Setting(containerEl)
-			.setName('Repeat')
-			.setDesc('Play the alert sound this many times, with a short gap between plays')
-			.addSlider((slider) =>
-				slider
-					.setLimits(REPEAT_MIN, REPEAT_MAX, 1)
-					.setValue(clampRepeat(this.s.soundRepeat))
-					.onChange(async (value) => {
-						this.s.soundRepeat = value
-						await this.save()
-					})
-			)
-
-		new Setting(containerEl)
-			.setName('Repeat gap')
-			.setDesc('Silence between repeat plays, in seconds')
-			.addSlider((slider) =>
-				slider
-					.setLimits(GAP_MIN_SEC, GAP_MAX_SEC, 0.1)
-					.setValue(clampGap(this.s.soundGapSec))
-					.onChange(async (value) => {
-						this.s.soundGapSec = value
-						await this.save()
-					})
-			)
-
-		new Setting(containerEl)
-			.setName('Also alert on break end')
-			.setDesc('Play a sound when a break ends, too')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.notifyBreakEnd).onChange(async (value) => {
-					this.s.notifyBreakEnd = value
-					await this.save()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('System notification')
-			.setDesc('Show a desktop notification when a session ends (desktop only; disabled gracefully on mobile)')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.systemNotification).onChange(async (value) => {
-					this.s.systemNotification = value
-					if (value) requestSystemNotificationPermission()
-					await this.save()
-				})
-			)
-
-		// ---- Group 6: Appearance & author ----
-		new Setting(containerEl).setName('Appearance & author').setHeading()
-
-		new Setting(containerEl)
-			.setName('Show status bar timer')
-			.setDesc('Display a compact countdown in the status bar')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.showStatusBar).onChange(async (value) => {
-					this.s.showStatusBar = value
-					await this.save()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('Show attention badges')
-			.setDesc('Cumulative focus time beside note titles and apple counts at task line ends')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.showAttentionBadges).onChange(async (value) => {
-					this.s.showAttentionBadges = value
-					await this.save()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('Show apple counts on task lines')
-			.setDesc('Cumulative completed-session apples at the end of anchored task lines')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.showTaskApples).onChange(async (value) => {
-					this.s.showTaskApples = value
-					await this.save()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('Task apple style')
-			.setDesc('How the task apple count is drawn')
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption('multiplier', 'Multiplier (🍎×3)')
-					.addOption('repeat', 'Repeated apples (🍎🍎)')
-					.setValue(this.s.taskAppleStyle)
-					.onChange(async (value) => {
-						this.s.taskAppleStyle = value as TaskAppleStyle
-						await this.save()
-					})
-			)
-
-		new Setting(containerEl)
-			.setName('Cycle display')
-			.setDesc("How the current cycle's progress is drawn")
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption('dots', 'Dots (default)')
-					.addOption('twig', 'Storybook twig')
-					.setValue(this.s.panelCycleStyle)
-					.onChange(async (value) => {
-						this.s.panelCycleStyle = value as PanelCycleStyle
-						await this.save()
-					})
-			)
-
-		new Setting(containerEl)
-			.setName('Author name')
-			.setDesc('Optional. Written as the author field in log records (for shared-vault setups)')
-			.addText((text) =>
-				text.setPlaceholder('Your name').setValue(this.s.author).onChange(async (value) => {
-					this.s.author = value
-					await this.save()
-				})
-			)
-
-		// ---- Group 7: Presence ----
-		new Setting(containerEl).setName('Presence').setHeading()
-
-		new Setting(containerEl)
-			.setName('Enable presence')
-			.setDesc(
-				'Show live focus status between people who connect to the same self-hosted relay. '
-				+ 'OFF = zero network requests — no packets, no timers'
-			)
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.enablePresence).onChange(async (value) => {
-					this.s.enablePresence = value
-					await this.save()
-					this.display()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('Relay URL')
-			.setDesc(
-				'Your self-hosted relay, e.g. https://relay.example.ts.net or http://100.x.y.z:8787 — '
-				+ 'run relay/apple-presence-relay.mjs on any always-on machine (see relay/README.md)'
-			)
-			.addText((text) =>
-				text.setPlaceholder('https://relay.example.ts.net').setValue(this.s.relayUrl).onChange(async (value) => {
-					this.s.relayUrl = value.trim()
-					await this.save()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('Room token')
-			.setDesc('Shared room token — anyone holding it can read and write the room')
-			.addText((text) => {
-				text.setPlaceholder('Paste token').setValue(this.s.roomToken).onChange(async (value) => {
-					this.s.roomToken = value.trim()
-					await this.save()
-				})
-				// masked like a password (design §10)
-				text.inputEl.type = 'password'
-			})
-
-		new Setting(containerEl)
-			.setName('Display name')
-			.setDesc('Shown to peers. Falls back to Author name, then "Anonymous". Importing a pairing string never changes this')
-			.addText((text) =>
-				text.setPlaceholder('Anonymous').setValue(this.s.presenceName).onChange(async (value) => {
-					this.s.presenceName = value
-					await this.save()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('Let peers see my status')
-			.setDesc('Turn off to watch without being seen — this device stops broadcasting entirely')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.broadcastMyPresence).onChange(async (value) => {
-					this.s.broadcastMyPresence = value
-					await this.save()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('Show peers in my panel')
-			.setDesc('Turn off to be seen without watching — hides the Peers section')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.watchPeers).onChange(async (value) => {
-					this.s.watchPeers = value
-					await this.save()
-					this.display()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('Receive focus-together invites')
-			.setDesc('Show invitations to start a focus session together with the room. Requires broadcasting and watching peers to be on. Turning this off only affects new invitations — a countdown you already joined runs on; use Leave to exit')
-			.addToggle((toggle) =>
-				toggle.setValue(this.s.receiveInvites).onChange(async (value) => {
-					this.s.receiveInvites = value
-					await this.save()
-				})
-			)
-
-		new Setting(containerEl)
-			.setName('Poll interval')
-			.setDesc('How often presence is exchanged with the relay')
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOptions({ '2': '2 seconds', '3': '3 seconds', '5': '5 seconds', '10': '10 seconds' })
-					.setValue(String(this.s.pollIntervalSec))
-					.onChange(async (value) => {
-						this.s.pollIntervalSec = Number(value)
-						await this.save()
-					})
-			)
-
-		// Room members — person-level rows (design §9.6): known contacts ∪ discovered peers
-		new Setting(containerEl).setName('Room members').setHeading()
+	/** person-level member rows (design §9.6): known contacts ∪ discovered peers */
+	private memberItems(): SettingDefinitionRender[] {
 		const members = this.host.getPresenceMembers?.() ?? []
 		if (members.length === 0) {
-			new Setting(containerEl).setDesc(
-				'Peers appear here after they connect, or paste a pairing string to add one'
-			)
+			return [{
+				name: '',
+				desc: 'Peers appear here after they connect, or paste a pairing string to add one',
+				render: (setting: Setting) => {
+					setting.setDesc('Peers appear here after they connect, or paste a pairing string to add one')
+				},
+			}]
 		}
-		for (const member of members) {
+		return members.map((member) => {
 			const label = member.name !== '' ? member.name : `member ${member.personId.slice(-4)}`
-			const row = new Setting(containerEl)
-				.setName(label)
-				.setDesc(`personId …${member.personId.slice(-4)}`)
-			// visible labels between the toggles: three bare switches in a row
-			// proved indistinguishable (user feedback 2026-12-09); tooltips stay
-			// as the long-form explanation. Each label+toggle lives in an
-			// inline-flex pair so the control can wrap whole pairs on narrow
-			// settings panels: Obsidian's @container (max-width:400px) stacking
-			// excludes .mod-toggle rows, so the control itself must wrap or the
-			// three pairs + reset button overflow the row.
-			row.controlEl.addClass('at-member-control')
-			const addOptInPair = (text: string, tooltip: string, isOn: boolean, apply: (value: boolean) => void) => {
-				const pair = row.controlEl.createSpan({ cls: 'at-toggle-pair' })
-				pair.createSpan({ text, cls: 'at-toggle-label' })
-				row.addToggle((toggle) => {
-					toggle
-						.setTooltip(tooltip)
-						.setValue(isOn)
-						.onChange(async (value) => {
-							apply(value)
-							await this.save()
+			const desc = `personId …${member.personId.slice(-4)}`
+			return {
+				name: label,
+				desc,
+				render: (setting: Setting) => {
+					setting.setName(label).setDesc(desc)
+					// visible labels between the toggles: three bare switches in a row
+					// proved indistinguishable (user feedback 2026-12-09); tooltips stay
+					// as the long-form explanation. Each label+toggle lives in an
+					// inline-flex pair so the control can wrap whole pairs on narrow
+					// settings panels: Obsidian's @container (max-width:400px) stacking
+					// excludes .mod-toggle rows, so the control itself must wrap or the
+					// three pairs + reset button overflow the row.
+					setting.controlEl.addClass('at-member-control')
+					const addOptInPair = (text: string, tooltip: string, isOn: boolean, apply: (value: boolean) => void) => {
+						const pair = setting.controlEl.createSpan({ cls: 'at-toggle-pair' })
+						pair.createSpan({ text, cls: 'at-toggle-label' })
+						setting.addToggle((toggle) => {
+							toggle
+								.setTooltip(tooltip)
+								.setValue(isOn)
+								.onChange(async (value) => {
+									apply(value)
+									await this.save()
+								})
+							pair.appendChild(toggle.toggleEl)
 						})
-					pair.appendChild(toggle.toggleEl)
-				})
+					}
+					addOptInPair(
+						'share my title',
+						'Share my title with them',
+						this.s.shareTitleWith[member.personId] === true,
+						(value) => {
+							if (value) this.s.shareTitleWith[member.personId] = true
+							else delete this.s.shareTitleWith[member.personId]
+						},
+					)
+					addOptInPair(
+						'share my records',
+						'Share my settled focus/break records with them',
+						this.s.shareRecordsWith[member.personId] === true,
+						(value) => {
+							if (value) this.s.shareRecordsWith[member.personId] = true
+							else delete this.s.shareRecordsWith[member.personId]
+						},
+					)
+					addOptInPair(
+						'copy their records',
+						'Copy their settled records into my log file',
+						this.s.copyPeerLogFrom[member.personId] === true,
+						(value) => {
+							if (value) this.s.copyPeerLogFrom[member.personId] = true
+							else delete this.s.copyPeerLogFrom[member.personId]
+						},
+					)
+					// reset button: visible only when there is something to reset (a
+					// contact registration or any opt-in). Discovered peers with no state
+					// stay button-free — there is nothing to clear. Resetting a peer who
+					// is live in the room leaves their row, fully unchecked (2026-12-10)
+					const hasState =
+						this.s.knownContacts[member.personId] !== undefined
+						|| this.s.shareTitleWith[member.personId] === true
+						|| this.s.shareRecordsWith[member.personId] === true
+						|| this.s.copyPeerLogFrom[member.personId] === true
+					if (hasState) {
+						setting.addButton((button) =>
+							button
+								.setIcon('x')
+								.setTooltip('Reset this person: drop the contact registration and turn every sharing choice off')
+								.onClick(() => {
+									new ConfirmModal(
+										this.app,
+										`Reset ${label}? The contact registration and every sharing choice with them are cleared. If they are currently in the room, their row stays with all choices off.`,
+										{ yes: 'Reset', no: 'Cancel' },
+										() => {
+											forgetContact(this.s, member.personId)
+											void this.save().then(() => this.update())
+										}
+									).open()
+								})
+						)
+					}
+				},
 			}
-			addOptInPair(
-				'share my title',
-				'Share my title with them',
-				this.s.shareTitleWith[member.personId] === true,
-				(value) => {
-					if (value) this.s.shareTitleWith[member.personId] = true
-					else delete this.s.shareTitleWith[member.personId]
-				},
-			)
-			addOptInPair(
-				'share my records',
-				'Share my settled focus/break records with them',
-				this.s.shareRecordsWith[member.personId] === true,
-				(value) => {
-					if (value) this.s.shareRecordsWith[member.personId] = true
-					else delete this.s.shareRecordsWith[member.personId]
-				},
-			)
-			addOptInPair(
-				'copy their records',
-				'Copy their settled records into my log file',
-				this.s.copyPeerLogFrom[member.personId] === true,
-				(value) => {
-					if (value) this.s.copyPeerLogFrom[member.personId] = true
-					else delete this.s.copyPeerLogFrom[member.personId]
-				},
-			)
-			// reset button: visible only when there is something to reset (a
-			// contact registration or any opt-in). Discovered peers with no state
-			// stay button-free — there is nothing to clear. Resetting a peer who
-			// is live in the room leaves their row, fully unchecked (2026-12-10)
-			const hasState =
-				this.s.knownContacts[member.personId] !== undefined
-				|| this.s.shareTitleWith[member.personId] === true
-				|| this.s.shareRecordsWith[member.personId] === true
-				|| this.s.copyPeerLogFrom[member.personId] === true
-			if (hasState) {
-				row.addButton((button) =>
+		})
+	}
+
+	private pairingDef(): SettingDefinitionRender {
+		return {
+			name: '',
+			aliases: ['pairing', 'copy pairing string', 'paste pairing string', 'test connection'],
+			render: (setting: Setting) => {
+				setting.addButton((button) =>
+					button.setButtonText('Copy pairing string').onClick(() => {
+						void (async () => {
+							const copied = await this.host.copyPairingString?.()
+							if (copied === null) new Notice('Presence: set relay URL and room token first')
+							else if (copied !== undefined) new Notice('Pairing string copied — send it to your peer privately')
+						})()
+					})
+				)
+				setting.addButton((button) =>
+					button.setButtonText('Paste pairing string').onClick(() => {
+						void (async () => {
+							await this.host.pastePairingString?.()
+							this.update()
+						})()
+					})
+				)
+				setting.addButton((button) =>
+					button.setButtonText('Test connection').onClick(() => {
+						void (async () => {
+							const result = await this.host.testPresenceConnection?.()
+							if (result === 'ok') new Notice('Presence: relay reachable')
+							else if (result === 'unreachable') new Notice('Presence: relay unreachable — check URL and token')
+							else new Notice('Presence: set relay URL and room token first')
+						})()
+					})
+				)
+			},
+		}
+	}
+
+	private restoreDef(): SettingDefinitionRender {
+		const desc = 'Reset timers, automation, logging, task linking, sound, appearance and presence switches to their defaults. '
+			+ 'Author name, display name, relay URL, room token, contacts and sharing choices are kept'
+		return {
+			name: 'Restore default settings',
+			desc,
+			render: (setting: Setting) => {
+				setting.setName('Restore default settings').setDesc(desc)
+				setting.addButton((button) => {
 					button
-						.setIcon('x')
-						.setTooltip('Reset this person: drop the contact registration and turn every sharing choice off')
+						.setButtonText('Restore defaults')
 						.onClick(() => {
 							new ConfirmModal(
 								this.app,
-								`Reset ${label}? The contact registration and every sharing choice with them are cleared. If they are currently in the room, their row stays with all choices off.`,
-								{ yes: 'Reset', no: 'Cancel' },
+								'Restore all behavior settings to their defaults? Identity and pairing data (names, relay URL, room token, contacts, sharing choices) are not affected. Presence is turned off but its configuration is kept.',
+								{ yes: 'Restore defaults', no: 'Cancel' },
 								() => {
-									forgetContact(this.s, member.personId)
-									void this.save().then(() => this.display())
+									// in-place assign keeps the plugin.settings object identity
+									Object.assign(this.s, resetToDefaults(this.s))
+									void this.save().then(() => {
+										this.update()
+										new Notice('Settings restored to defaults — identity and pairing kept')
+									})
 								}
 							).open()
 						})
-				)
-			}
+					// minAppVersion 1.13.0 guarantees setDestructive (task 5 bumps it)
+					button.setDestructive()
+				})
+			},
 		}
-
-		const pairingRow = new Setting(containerEl)
-		pairingRow.addButton((button) =>
-			button.setButtonText('Copy pairing string').onClick(() => {
-				void (async () => {
-					const copied = await this.host.copyPairingString?.()
-					if (copied === null) new Notice('Presence: set relay URL and room token first')
-					else if (copied !== undefined) new Notice('Pairing string copied — send it to your peer privately')
-				})()
-			})
-		)
-		pairingRow.addButton((button) =>
-			button.setButtonText('Paste pairing string').onClick(() => {
-				void (async () => {
-					await this.host.pastePairingString?.()
-					this.display()
-				})()
-			})
-		)
-		pairingRow.addButton((button) =>
-			button.setButtonText('Test connection').onClick(() => {
-				void (async () => {
-					const result = await this.host.testPresenceConnection?.()
-					if (result === 'ok') new Notice('Presence: relay reachable')
-					else if (result === 'unreachable') new Notice('Presence: relay unreachable — check URL and token')
-					else new Notice('Presence: set relay URL and room token first')
-				})()
-			})
-		)
-
-		// ---- Reset ----
-		new Setting(containerEl)
-			.setName('Restore default settings')
-			.setDesc(
-				'Reset timers, automation, logging, task linking, sound, appearance and presence switches to their defaults. '
-				+ 'Author name, display name, relay URL, room token, contacts and sharing choices are kept'
-			)
-			.addButton((button) => {
-				button
-					.setButtonText('Restore defaults')
-					.onClick(() => {
-						new ConfirmModal(
-							this.app,
-							'Restore all behavior settings to their defaults? Identity and pairing data (names, relay URL, room token, contacts, sharing choices) are not affected. Presence is turned off but its configuration is kept.',
-							{ yes: 'Restore defaults', no: 'Cancel' },
-							() => {
-								// in-place assign keeps the plugin.settings object identity
-								Object.assign(this.s, resetToDefaults(this.s))
-								void this.save().then(() => {
-									this.display()
-									new Notice('Settings restored to defaults — identity and pairing kept')
-								})
-							}
-						).open()
-					})
-				// setDestructive needs Obsidian 1.13.0 (minAppVersion is 1.7.2, and
-				// raising it belongs to the declarative-settings task). Guard it so
-				// older builds keep an unstyled button — the ConfirmModal still guards
-				// the reset — instead of the deprecated setWarning.
-				if (requireApiVersion('1.13.0')) button.setDestructive()
-			})
 	}
+
 }
