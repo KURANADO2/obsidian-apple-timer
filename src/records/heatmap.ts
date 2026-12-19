@@ -57,6 +57,10 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 				view = 'heatmap'
 			}
 		} else if (key === 'range') {
+			// apple-stats①: an empty value is an unconfigured key — fall back
+			// silently, exactly like an empty `view:` (no "Invalid range" noise,
+			// and it does not count as present for the orchard/week ignore-warning)
+			if (value === '') continue
 			rangePresent = true
 			const r = RANGE_RE.exec(value)
 			const n = r ? Number(r[1]) : 0
@@ -73,6 +77,8 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 				rangeDays = days
 			}
 		} else if (key === 'year') {
+			// apple-stats①: empty value = unconfigured, silent default (matches view/range)
+			if (value === '') continue
 			yearPresent = true
 			const y = Number(value)
 			if (YEAR_RE.test(value) && y >= MIN_YEAR && y <= MAX_YEAR) {

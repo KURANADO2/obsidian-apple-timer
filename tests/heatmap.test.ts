@@ -43,6 +43,18 @@ describe('parseStatsBlockParams', () => {
 		expect(p.warnings[0]).toContain('Invalid range')
 	})
 
+	test('apple-stats①: a bare empty value is silent for view, range and year alike', () => {
+		// empty value = unconfigured key, falls back silently (no "Invalid …" noise)
+		expect(parseStatsBlockParams('view:')).toEqual({ view: 'heatmap', rangeDays: 90, year: CURRENT_YEAR, warnings: [] })
+		expect(parseStatsBlockParams('range:')).toEqual({ view: 'heatmap', rangeDays: 90, year: CURRENT_YEAR, warnings: [] })
+		expect(parseStatsBlockParams('view: orchard\nyear:')).toEqual({ view: 'orchard', rangeDays: 90, year: CURRENT_YEAR, warnings: [] })
+	})
+
+	test('apple-stats①: an empty range does not count as present for the orchard ignore-warning', () => {
+		expect(parseStatsBlockParams('view: orchard\nrange:').warnings).toEqual([])
+		expect(parseStatsBlockParams('view: week\nrange:\nyear:').warnings).toEqual([])
+	})
+
 	test('unknown view warns, falls back to heatmap', () => {
 		const p = parseStatsBlockParams('view: banana')
 		expect(p.view).toBe('heatmap')
@@ -274,7 +286,7 @@ describe('buildHeatmapModel', () => {
 		expect(cellOf(m, '2026-12-11').level).toBe(4)
 	})
 
-	test.each([0, NaN])('corrupt focusMinutes %s never yields NaN levels', (fm) => {
+	test.each([0, NaN, -1, -25, -0.5])('corrupt focusMinutes %s never yields NaN levels', (fm) => {
 		const m = model(7, [irec({ startMs: at(11), durationMinutes: 25 })], { focusMinutes: fm })
 		const level = cellOf(m, '2026-12-11').level
 		expect(Number.isFinite(level)).toBe(true)
