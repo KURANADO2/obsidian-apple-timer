@@ -1,6 +1,7 @@
 import type { AppleSpec, FallenSpec, OrchardModel } from '../records/orchard'
 import { diffNewKeys, orchardCanopy } from '../records/orchard'
 import { appleGroup, mk } from './orchardShared'
+import { capWarnings } from './viewHelpers'
 
 export interface OrchardPrev {
 	appleKeys: Set<string>
@@ -38,7 +39,7 @@ export function renderOrchardDom(
 	el.empty()
 	const root = el.createDiv({ cls: 'at-orchard' })
 	root.createDiv({ cls: 'at-orchard-head', text: model.summaryText })
-	for (const w of model.warnings) root.createDiv({ cls: 'at-orchard-warn', text: w })
+	for (const w of capWarnings(model.warnings)) root.createDiv({ cls: 'at-orchard-warn', text: w })
 	if (model.empty) root.createDiv({ cls: 'at-orchard-empty', text: `No focus sessions in ${model.year}` })
 
 	const { scale, blobs } = orchardCanopy(model.stage)

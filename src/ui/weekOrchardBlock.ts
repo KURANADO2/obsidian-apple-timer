@@ -4,6 +4,7 @@ import type { AppleSpec, FallenSpec } from '../records/orchard'
 import { WEEK_CX, WEEK_CY, WEEK_GROUND_Y, WEEK_SLOT_W, weekCanopy } from '../records/weekOrchard'
 import type { WeekDayModel, WeekOrchardModel } from '../records/weekOrchard'
 import { appleGroup, mk } from './orchardShared'
+import { capWarnings } from './viewHelpers'
 
 /** namespaced per spec §7.3 so themes/plugins cannot collide with a generic name */
 export const AT_WEEK_POP_CLASS = 'at-week-pop'
@@ -69,7 +70,7 @@ export function renderWeekOrchardDom(
 	el.empty()
 	const root = el.createDiv({ cls: 'at-week' })
 	root.createDiv({ cls: 'at-week-head', text: model.summaryText })
-	for (const w of model.warnings) root.createDiv({ cls: 'at-week-warn', text: w })
+	for (const w of capWarnings(model.warnings)) root.createDiv({ cls: 'at-week-warn', text: w })
 	if (model.empty) root.createDiv({ cls: 'at-week-empty', text: 'No focus sessions this week' })
 
 	const { scale: s, blobs } = weekCanopy(model.stage)

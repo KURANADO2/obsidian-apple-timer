@@ -1,4 +1,5 @@
 import type { CalibrationModel } from '../records/calibration'
+import { capWarnings } from './viewHelpers'
 
 /**
  * Calibration view DOM (est-vs-actual design §7): static text, no click
@@ -8,7 +9,7 @@ import type { CalibrationModel } from '../records/calibration'
 export function renderCalibrationDom(el: HTMLElement, model: CalibrationModel, warnings: string[]): void {
 	el.empty()
 	const root = el.createDiv({ cls: 'at-stats at-cal' })
-	for (const warning of warnings) {
+	for (const warning of capWarnings(warnings)) {
 		root.createDiv({ cls: 'at-stats-warn', text: warning })
 	}
 	root.createDiv({ cls: 'at-stats-head', text: model.headline })

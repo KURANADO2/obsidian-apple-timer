@@ -20,6 +20,7 @@ import { renderWeekOrchardDom } from './weekOrchardBlock'
 import type { WeekPrev } from './weekOrchardBlock'
 import { renderCalibrationDom } from './calibrationBlock'
 import { renderInterruptionsDom } from './interruptionsBlock'
+import { capWarnings } from './viewHelpers'
 
 export interface StatsBlockDeps {
 	app: App
@@ -110,7 +111,7 @@ export class StatsBlockRegistry {
 				const model = buildOrchardModel(params, records, this.deps.getSettings())
 				const prev = (block.prev as OrchardPrev | undefined) ?? this.animCache.get(block.source) ?? null
 				const next = renderOrchardDom(block.el, model, prev, (dayKey, sourcePath) => {
-					void openDayLogAt(this.deps, dayKey, sourcePath)
+					void openDayLogAt(this.deps, dayKey, sourcePath).catch(warnOpenFailure)
 				})
 				block.prev = next
 				lruSet(this.animCache, block.source, next, ANIM_CACHE_MAX)
@@ -121,7 +122,7 @@ export class StatsBlockRegistry {
 				model.warnings = [...params.warnings, ...model.warnings]
 				const prev = (block.prev as WeekPrev | undefined) ?? this.weekAnimCache.get(block.source) ?? null
 				const next = renderWeekOrchardDom(block.el, model, prev, (dayKey, sourcePath) => {
-					void openDayLogAt(this.deps, dayKey, sourcePath)
+					void openDayLogAt(this.deps, dayKey, sourcePath).catch(warnOpenFailure)
 				})
 				block.prev = next
 				lruSet(this.weekAnimCache, block.source, next, ANIM_CACHE_MAX)
@@ -143,7 +144,7 @@ export class StatsBlockRegistry {
 			const model = buildHeatmapModel(params, records, this.deps.getSettings(), Date.now())
 			block.el.empty()
 			renderStatsDom(block.el, model, (cell) => {
-				void openDayLog(this.deps, cell)
+				void openDayLog(this.deps, cell).catch(warnOpenFailure)
 			})
 		} catch (e) {
 			// a broken block shows a quiet line — it must never throw into the
@@ -186,7 +187,7 @@ function renderStatsDom(
 ): void {
 	const root = el.createDiv({ cls: 'at-stats' })
 	root.createDiv({ cls: 'at-stats-head', text: model.summaryText })
-	for (const warning of model.warnings) {
+	for (const warning of capWarnings(model.warnings)) {
 		root.createDiv({ cls: 'at-stats-warn', text: warning })
 	}
 	if (model.empty) {
@@ -258,4 +259,11 @@ async function openDayLogAt(deps: StatsBlockDeps, dayKey: string, sourcePath: st
 	if (file instanceof TFile) {
 		await deps.app.workspace.getLeaf(false).openFile(file)
 	}
+}
+
+/** apple-stats③: a fire-and-forget day-log open must not leave an unhandled
+ * rejection when the file vanished between render and click (external delete,
+ * sync race). Degrade to a quiet warning, consistent with the render catch. */
+function warnOpenFailure(e: unknown): void {
+	console.warn('Apple Timer: could not open the day log', e)
 }

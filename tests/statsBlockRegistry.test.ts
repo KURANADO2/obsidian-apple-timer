@@ -12,7 +12,8 @@ import { StatsBlockRegistry } from '../src/ui/statsBlock'
 import { ORCHARD_POP_CLASS } from '../src/ui/orchardBlock'
 import { AT_WEEK_POP_CLASS } from '../src/ui/weekOrchardBlock'
 import { DEFAULT_SETTINGS } from '../src/settings'
-import { makePanelEl } from './panelDomStub'
+import { makePanelEl, findAll } from './panelDomStub'
+import { TFile } from './obsidian-stub'
 import type { IndexedRecord } from '../src/records/index'
 import type { SessionRecord } from '../src/types'
 
@@ -192,6 +193,49 @@ describe('animation memory must not regress (single mount + remount)', () => {
 		await flushDirty(registry)
 		expect(popCount(el1, ORCHARD_POP_CLASS)).toBe(1)
 		expect(popCount(el2, ORCHARD_POP_CLASS)).toBe(1)
+		registry.dispose()
+	})
+})
+
+describe('apple-stats③: a rejected day-log open degrades quietly (click vs external-delete race)', () => {
+	test('heatmap cell click whose openFile rejects warns instead of leaving an unhandled rejection', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		const file = new TFile()
+		file.path = 'Apple/2026-12.md'
+		const registry = new StatsBlockRegistry({
+			app: {
+				vault: { getAbstractFileByPath: () => file },
+				workspace: { getLeaf: () => ({ openFile: () => Promise.reject(new Error('file gone')) }) },
+			} as any,
+			index: { getAllRecords: async () => [rec()] } as any,
+			taskFacts: { getFacts: async () => new Map() } as any,
+			getSettings: () => ({ ...DEFAULT_SETTINGS }),
+		})
+		const el = makeEl()
+		const child = registry.mount('', el) // empty source → default heatmap
+		child.onload()
+		await vi.advanceTimersByTimeAsync(0)
+		const cells = findAll(el, 'at-stats-clickable')
+		expect(cells.length).toBeGreaterThan(0)
+		cells[0].listeners.click[0]() // fire the click handler
+		await vi.advanceTimersByTimeAsync(0) // let the rejected promise settle
+		expect(warn).toHaveBeenCalledWith('Apple Timer: could not open the day log', expect.anything())
+		warn.mockRestore()
+		registry.dispose()
+	})
+})
+
+describe('apple-stats⑥: rendered warnings are capped at 3 + "and N more"', () => {
+	test('a heatmap block with five warnings renders three plus a tail line', async () => {
+		const registry = makeRegistry([])
+		const el = makeEl()
+		// five unknown options → five parse warnings
+		const child = registry.mount('color: red\nfoo: 1\nbar: 2\nbaz: 3\nqux: 4', el)
+		child.onload()
+		await vi.advanceTimersByTimeAsync(0)
+		const warnDivs = findAll(el, 'at-stats-warn')
+		expect(warnDivs.length).toBe(4)
+		expect(warnDivs[3].text).toBe('and 2 more')
 		registry.dispose()
 	})
 })

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { appleRow, appleRenderUnchanged, durationEditWhich, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerStructureChanged, resolveRemaining, RING_CIRCUMFERENCE, ringDashOffset, shouldOfferWrapUp, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
+import { appleRow, appleRenderUnchanged, capWarnings, durationEditWhich, interruptButtonLabel, msToNextSecondBoundary, noteKeyAction, peerStructureChanged, resolveRemaining, RING_CIRCUMFERENCE, ringDashOffset, shouldOfferWrapUp, TWIG_FALLEN_CAP, twigAnimDiff, twigLayout, twigRenderUnchanged, twigRow } from '../src/ui/viewHelpers'
 import type { AppleRenderState, TwigRenderState } from '../src/ui/viewHelpers'
 import type { PersonView } from '../src/presence/peerStore'
 import type { TimerSnapshot } from '../src/types'
@@ -521,5 +521,28 @@ describe('shouldOfferWrapUp (design 2026-12-17 §3.2: only done, never abandoned
 	})
 	test('logging off → no offer', () => {
 		expect(shouldOfferWrapUp('focus-completed', { ...on, enableLogging: false })).toBe(false)
+	})
+})
+
+describe('capWarnings (apple-stats⑥)', () => {
+	test('three or fewer warnings pass through unchanged', () => {
+		expect(capWarnings([])).toEqual([])
+		expect(capWarnings(['a'])).toEqual(['a'])
+		expect(capWarnings(['a', 'b', 'c'])).toEqual(['a', 'b', 'c'])
+	})
+
+	test('more than three collapse the tail to "and N more"', () => {
+		expect(capWarnings(['a', 'b', 'c', 'd'])).toEqual(['a', 'b', 'c', 'and 1 more'])
+		expect(capWarnings(['a', 'b', 'c', 'd', 'e'])).toEqual(['a', 'b', 'c', 'and 2 more'])
+	})
+
+	test('does not mutate the input array', () => {
+		const input = ['a', 'b', 'c', 'd', 'e']
+		capWarnings(input)
+		expect(input).toEqual(['a', 'b', 'c', 'd', 'e'])
+	})
+
+	test('a custom cap is honored', () => {
+		expect(capWarnings(['a', 'b', 'c'], 2)).toEqual(['a', 'b', 'and 1 more'])
 	})
 })

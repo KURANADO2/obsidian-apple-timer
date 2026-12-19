@@ -1,4 +1,5 @@
 import type { InterruptionsModel } from '../records/interruptions'
+import { capWarnings } from './viewHelpers'
 
 /**
  * Interruption stats view DOM (design 2026-12-17 §5). Static text + CSS-variable
@@ -10,7 +11,7 @@ import type { InterruptionsModel } from '../records/interruptions'
 export function renderInterruptionsDom(el: HTMLElement, model: InterruptionsModel, warnings: string[]): void {
 	el.empty()
 	const root = el.createDiv({ cls: 'at-stats at-int' })
-	for (const w of warnings) root.createDiv({ cls: 'at-stats-warn', text: w })
+	for (const w of capWarnings(warnings)) root.createDiv({ cls: 'at-stats-warn', text: w })
 	root.createDiv({ cls: 'at-stats-head', text: model.summaryText })
 	root.createDiv({ cls: 'at-int-headline', text: model.headline })
 

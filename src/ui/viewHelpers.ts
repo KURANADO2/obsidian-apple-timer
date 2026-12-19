@@ -353,3 +353,14 @@ export function peerCardModel(p: PersonView): PeerCardModel {
 		task: p.task ?? null,
 	}
 }
+
+/**
+ * apple-stats⑥: cap the warnings a stats block renders so a malformed block
+ * (many unknown options / garbage lines) cannot flood the note. The tail
+ * collapses to a single "and N more" line. Pure display helper — returns a
+ * new array, never mutates the model's warnings.
+ */
+export function capWarnings(warnings: readonly string[], max = 3): string[] {
+	if (warnings.length <= max) return [...warnings]
+	return [...warnings.slice(0, max), `and ${warnings.length - max} more`]
+}
