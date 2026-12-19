@@ -381,7 +381,7 @@ See when the people you focus with are focusing — live phase, countdown and to
 - Log line format is fixed (no Templater/template engine in v1); dataview queries cover customization needs
 - `start`/`end` store absolute instants with a UTC offset; dataview renders them in each viewer's local timezone (configure Dataview → General → Date + Time Format once for clean chips); raw file text shows the writer's wall clock, so cross-timezone copies of the same session read differently in source view while meaning the same instant
 - A break paused at exactly 0:00 is indistinguishable from a not-yet-started break in the snapshot — cosmetic only (button label)
-- After a restart mid-session, an abandoned session's active-minutes calculation uses the configured focus length (the original length is not persisted)
+- After a restart mid-session, session lengths come from the persisted snapshot (an expired focus is backfilled from its actual start–end span); only legacy snapshots that never persisted a length fall back to the configured focus length
 - Today's panel counter is seeded from the log file at startup and day-change; records added by other machines mid-day appear after reload
 - Presence on mobile: being seen works only while Obsidian is in the foreground — iOS/Android suspend background JS, so peers see you go stale ~15 s after you leave the app
 - Presence rooms have no per-person credentials: anyone holding the room token can read titles shared with any member — use rooms only with people you trust

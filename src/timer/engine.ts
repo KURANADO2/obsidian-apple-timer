@@ -261,12 +261,16 @@ export class TimerEngine {
 			// rule as itself, not the config default (spec goal 4). Legacy snapshots
 			// without the field fall back to config. Counters stay fresh-engine (0).
 			const totalMs = snap.sessionTotalMs ?? config.focusMinutes * MINUTE_MS
+			const startMs = snap.startedAtMs ?? endMs - totalMs
 			const record: SessionRecord = {
 				kind: 'focus',
 				title: snap.title,
-				startMs: snap.startedAtMs ?? endMs - totalMs,
+				startMs,
 				endMs,
-				durationMinutes: Math.floor(totalMs / MINUTE_MS),
+				// M6: the backfilled length is the ACTUAL span, never the current
+				// config — a legacy snapshot ruled after focusMinutes changed must
+				// reflect the minutes that really elapsed
+				durationMinutes: Math.floor((endMs - startMs) / MINUTE_MS),
 				status: 'done', // provisional — the user rules done/abandoned in the modal
 				interruptions: snap.interruptions,
 				...(snap.interruptionNotes && snap.interruptionNotes.length > 0

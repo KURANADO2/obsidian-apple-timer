@@ -612,6 +612,29 @@ describe('behavior 7: restore', () => {
 		expect(engine.getSnapshot().cycleIndex).toBe(0)
 	})
 
+	test('expired legacy focus rules with the ACTUAL span, not the current config (M6)', () => {
+		// legacy snapshot: startedAtMs present, sessionTotalMs absent; the user
+		// changed focusMinutes (25→50) before quitting — the backfilled record
+		// must reflect the 25 minutes actually scheduled, not today's config
+		const snap: TimerSnapshot = {
+			phase: 'focus',
+			running: true,
+			endsAtMs: t - MIN,
+			remainingMs: null,
+			startedAtMs: t - 26 * MIN,
+			cycleIndex: 1,
+			cycleFallen: 0,
+			title: 'Legacy overnight',
+			anchor: null,
+			interruptions: 0,
+		}
+		const { resolution } = TimerEngine.restore(snap, config({ focusMinutes: 50 }), t)
+		expect(resolution).toMatchObject({
+			action: 'prompt-expired-focus',
+			record: { durationMinutes: 25, startMs: t - 26 * MIN, endMs: t - MIN },
+		})
+	})
+
 	test('expired running break resolves silent-idle', () => {
 		const snap: TimerSnapshot = {
 			phase: 'longBreak',
