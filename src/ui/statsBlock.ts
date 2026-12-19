@@ -37,6 +37,12 @@ const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 interface LiveBlock {
 	source: string
 	el: HTMLElement
+	/** what THIS mount last rendered (D1 fix): reading + live-preview copies of
+	 * the same source each diff against their own previous frame, so the first
+	 * render cannot consume the other copy's pop animation. Undefined on a
+	 * fresh mount → inherits the shared per-source cache (design §9.4 remount
+	 * memory). The view is fixed by source, so the union never mixes in practice */
+	prev?: OrchardPrev | WeekPrev
 }
 
 /**
@@ -102,20 +108,22 @@ export class StatsBlockRegistry {
 			const params = parseStatsBlockParams(block.source)
 			if (params.view === 'orchard') {
 				const model = buildOrchardModel(params, records, this.deps.getSettings())
-				const prev = this.animCache.get(block.source) ?? null
+				const prev = (block.prev as OrchardPrev | undefined) ?? this.animCache.get(block.source) ?? null
 				const next = renderOrchardDom(block.el, model, prev, (dayKey, sourcePath) => {
 					void openDayLogAt(this.deps, dayKey, sourcePath)
 				})
+				block.prev = next
 				lruSet(this.animCache, block.source, next, ANIM_CACHE_MAX)
 				return
 			}
 			if (params.view === 'week') {
 				const model = buildWeekOrchardModel(records, this.deps.getSettings(), Date.now())
 				model.warnings = [...params.warnings, ...model.warnings]
-				const prev = this.weekAnimCache.get(block.source) ?? null
+				const prev = (block.prev as WeekPrev | undefined) ?? this.weekAnimCache.get(block.source) ?? null
 				const next = renderWeekOrchardDom(block.el, model, prev, (dayKey, sourcePath) => {
 					void openDayLogAt(this.deps, dayKey, sourcePath)
 				})
+				block.prev = next
 				lruSet(this.weekAnimCache, block.source, next, ANIM_CACHE_MAX)
 				return
 			}
