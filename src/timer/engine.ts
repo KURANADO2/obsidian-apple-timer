@@ -267,10 +267,12 @@ export class TimerEngine {
 				title: snap.title,
 				startMs,
 				endMs,
-				// M6: the backfilled length is the ACTUAL span, never the current
-				// config — a legacy snapshot ruled after focusMinutes changed must
-				// reflect the minutes that really elapsed
-				durationMinutes: Math.floor((endMs - startMs) / MINUTE_MS),
+				// M6: the backfilled length is the ACTIVE duration, never the current
+				// config. Prefer the persisted sessionTotalMs (what completeFocus
+				// writes) — the wall span endMs-startMs includes any pause gap and
+				// would inflate the log. The span is only the legacy-snapshot fallback
+				// (no sessionTotalMs), where it still beats the possibly-changed config.
+				durationMinutes: Math.floor((snap.sessionTotalMs ?? (endMs - startMs)) / MINUTE_MS),
 				status: 'done', // provisional — the user rules done/abandoned in the modal
 				interruptions: snap.interruptions,
 				...(snap.interruptionNotes && snap.interruptionNotes.length > 0

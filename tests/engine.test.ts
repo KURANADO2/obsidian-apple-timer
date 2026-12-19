@@ -635,6 +635,23 @@ describe('behavior 7: restore', () => {
 		})
 	})
 
+	test('expired PAUSED focus rules with active minutes, not the pause-inflated span (M6 follow-up)', () => {
+		// 25-min focus started 55 min ago, paused ~30 min mid-way, resumed so
+		// endsAtMs shifted to t-1min. The wall span (54 min) includes the pause;
+		// the backfill must carry the 25 ACTIVE minutes, matching completeFocus
+		// (which uses sessionTotalMs), not inflate the log with pause time.
+		const snap: TimerSnapshot = {
+			phase: 'focus', running: true, endsAtMs: t - MIN, remainingMs: null,
+			startedAtMs: t - 55 * MIN, cycleIndex: 1, cycleFallen: 0, title: 'Paused overnight',
+			anchor: null, interruptions: 0, sessionTotalMs: 25 * MIN,
+		}
+		const { resolution } = TimerEngine.restore(snap, config({ focusMinutes: 50 }), t)
+		expect(resolution).toMatchObject({
+			action: 'prompt-expired-focus',
+			record: { durationMinutes: 25, startMs: t - 55 * MIN, endMs: t - MIN },
+		})
+	})
+
 	test('expired running break resolves silent-idle', () => {
 		const snap: TimerSnapshot = {
 			phase: 'longBreak',

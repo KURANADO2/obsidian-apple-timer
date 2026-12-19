@@ -130,8 +130,11 @@ export function ensureBlockId(
  * variant `(est::2)` is normalized too (otherwise re-estimating leaves the
  * old field beside the new one). Exported so badgeReading reuses one source. */
 export const EST_FIELD_RE = /\s*\(est::[^)]*\)/g
-/** well-formed integer estimate; value validation (≥1) happens in the loop */
-const EST_VALID_RE = /\(est:: (\d+)\)/g
+/** well-formed integer estimate; value validation (≥1) happens in the loop.
+ * est③: whitespace after `est::` is optional so the compact `(est::2)` parses
+ * too — otherwise reading view strips it (EST_FIELD_RE) but shows no 🎯 badge,
+ * leaving the estimate invisible. Kept in step with EST_FIELD_RE's tolerance. */
+const EST_VALID_RE = /\(est::\s*(\d+)\)/g
 
 /** first valid `(est:: N)` (integer ≥ 1) in the task text, else null */
 export function parseTaskEstimate(text: string): number | null {

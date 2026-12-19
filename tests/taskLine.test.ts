@@ -320,4 +320,14 @@ describe('est③: compact (est::N) variant is normalized, not left to coexist', 
 		expect(setTaskEstimate('- [ ] t (est::2) (est:: 3)', null))
 			.toEqual({ line: '- [ ] t', changed: true })
 	})
+
+	test('parseTaskEstimate recognizes the compact variant so the reading badge replaces the stripped text', () => {
+		// est③ follow-up: stripEstimateText removes (est::2) unconditionally in
+		// reading view; if parseTaskEstimate still required a space the estimate
+		// would vanish (stripped, no 🎯 badge). Parse must accept the compact form.
+		expect(parseTaskEstimate('写周报 (est::2)')).toBe(2)
+		expect(parseTaskEstimate('写周报 (est::  2)')).toBe(2)
+		expect(parseTaskEstimate('写周报 (est:: abc)')).toBeNull()
+		expect(parseTaskEstimate('写周报 (est::2.5)')).toBeNull()
+	})
 })
