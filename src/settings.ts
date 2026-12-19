@@ -17,15 +17,10 @@ export { AUDIO_EXTENSIONS, listAudioFiles }
 // so existing import paths (settingsTab, tests) keep working
 export { durationSliderSpec, type DurationSliderSpec }
 
-/** slider value (in the active unit) → stored minutes (fractional in seconds mode) */
-export function sliderToMinutes(secondsMode: boolean, value: number): number {
-	return secondsMode ? value / 60 : value
-}
-
-/** stored minutes → slider value in the active unit */
-export function minutesToSlider(secondsMode: boolean, minutes: number): number {
-	return secondsMode ? Math.round(minutes * 60) : Math.round(minutes)
-}
+// unit conversions moved to the pure control-value module (design 2026-12-19);
+// imported for display()'s own use and re-exported for existing import paths
+import { minutesToSlider, sliderToMinutes } from './settings/controlValues'
+export { minutesToSlider, sliderToMinutes }
 
 export type Rotation = 'none' | 'daily' | 'monthly' | 'yearly'
 
