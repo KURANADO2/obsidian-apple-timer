@@ -770,6 +770,13 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 	private syncInviteAction(action: 'join' | 'leave' | 'ignore' | 'cancel'): void {
 		if (action === 'join') {
+			// join guard (§13.2.3): a live host invite owns the single start timer;
+			// in the clock-drift window the host row is gone but the timer is not —
+			// joining then would swap my own gathering for someone else's
+			if (this.inviteHost?.liveInvite(Date.now(), this.syncOffset) != null) {
+				this.refreshUI()
+				return
+			}
 			if (this.inviteGuest.join(Date.now(), this.syncOffset)) {
 				const local = this.inviteGuest.localStartMs(this.syncOffset)
 				const inv = this.inviteGuest.state.invite

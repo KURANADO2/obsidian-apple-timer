@@ -99,6 +99,20 @@ describe('InviteHost.cancel (Review Focus 3)', () => {
 	})
 })
 
+describe('InviteHost.liveInvite', () => {
+	test('live before T, null at/after T, null when cancelled', () => {
+		const host = new InviteHost('me')
+		const inv = host.create({ leadMs: 300_000, focusMs: 1_500_000, nowLocalMs: T, offset: 0 })
+		expect(host.liveInvite(T + 1000, 0)?.id).toBe(inv.id)
+		expect(host.liveInvite(inv.startAtMs, 0)).toBeNull()
+		host.cancel(T + 2000, 0)
+		expect(host.liveInvite(T + 3000, 0)).toBeNull()
+	})
+	test('no invite yet → null', () => {
+		expect(new InviteHost('me').liveInvite(T, 0)).toBeNull()
+	})
+})
+
 describe('InviteHost.joinedCount', () => {
 	function hostWithInvite(): { host: InviteHost; id: string } {
 		const host = new InviteHost('me1')

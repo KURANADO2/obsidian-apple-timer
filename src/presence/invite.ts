@@ -115,6 +115,15 @@ export class InviteHost {
 		return this.active !== null && this.active.cancelled !== true ? this.active : null
 	}
 
+	/** the invite still awaiting its gathering instant (§13.2.3): non-cancelled
+	 * AND relayNow < startAtMs. activeInvite() alone is NOT this predicate — it
+	 * keeps expired invites forever, so gating on it would lock hosting shut. */
+	liveInvite(nowLocalMs: number, offset: number | null): InviteWire | null {
+		const inv = this.activeInvite()
+		if (inv === null) return null
+		return toRelayNow(nowLocalMs, offset) < inv.startAtMs ? inv : null
+	}
+
 	/** distinct non-stale persons joined to the active invite, excluding myself (§6.6) */
 	joinedCount(slots: readonly SlotEntry[], nowLocalMs: number, pollIntervalMs: number): number {
 		const active = this.activeInvite()
