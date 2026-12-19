@@ -168,6 +168,17 @@ describe('buildInviteRowModel joined / synced kinds', () => {
 		expect(m?.participantCount).toBe(3) // p1 + p2 + me
 		expect(m?.remainingMs).toBe(0)
 	})
+	test('synced focusMs comes from the synced invite, not a bystander offer', () => {
+		const opts = { pollIntervalMs: 3000, offset: 0, receiveInvites: true }
+		const g = new InviteGuest()
+		g.onRoom([slot({ slotId: 'p2.d1', personId: 'p2', name: 'Bob', invite: invite({ id: 'p2-1', focusMs: 999 }) })], 'me', T, opts)
+		expect(g.state.phase).toBe('offered')
+		const host = new InviteHost('p1')
+		host.create({ leadMs: 300_000, focusMs: 1_500_000, nowLocalMs: 1, offset: 0 })
+		const m = buildInviteRowModel(input({ host, guest: g, syncedInviteId: 'p1-1', nowLocalMs: T }))
+		expect(m?.kind).toBe('synced')
+		expect(m?.focusMs).toBe(1_500_000)
+	})
 	test('another device of mine joined → joined row, no local join/start (Review Focus 4)', () => {
 		const slots = [
 			slot({ invite: invite() }),

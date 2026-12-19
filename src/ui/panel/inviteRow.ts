@@ -24,13 +24,15 @@ export function createInviteRowComponent(): PanelComponent {
 	let ctx: PanelCtx | null = null
 	let row: HTMLElement | null = null
 	let clockEl: HTMLElement | null = null
+	let joinBtn: HTMLButtonElement | null = null
 	let lastSig: string | null = null
 	let lastClockText = ''
 
-	function addButton(parent: HTMLElement, label: string, action: 'join' | 'leave' | 'ignore' | 'cancel', disabled = false): void {
+	function addButton(parent: HTMLElement, label: string, action: 'join' | 'leave' | 'ignore' | 'cancel', disabled = false): HTMLButtonElement {
 		const btn = parent.createEl('button', { cls: 'at-btn at-invite-btn', text: label })
 		btn.disabled = disabled
 		btn.addEventListener('click', () => ctx?.syncInviteAction?.(action))
+		return btn
 	}
 
 	function addClock(m: InviteRowModel): void {
@@ -44,6 +46,7 @@ export function createInviteRowComponent(): PanelComponent {
 			ctx = c
 			row = null
 			clockEl = null
+			joinBtn = null
 			lastSig = null
 			lastClockText = ''
 		},
@@ -52,6 +55,7 @@ export function createInviteRowComponent(): PanelComponent {
 			row?.remove()
 			row = null
 			clockEl = null
+			joinBtn = null
 			host = null
 			ctx = null
 			lastSig = null
@@ -63,6 +67,7 @@ export function createInviteRowComponent(): PanelComponent {
 				row?.remove()
 				row = null
 				clockEl = null
+				joinBtn = null
 				lastSig = null
 				return
 			}
@@ -76,6 +81,7 @@ export function createInviteRowComponent(): PanelComponent {
 			row?.remove()
 			row = host!.createDiv({ cls: 'at-invite-row' })
 			clockEl = null
+			joinBtn = null
 			const text = row.createSpan({ cls: 'at-invite-text' })
 
 			switch (m.kind) {
@@ -92,7 +98,7 @@ export function createInviteRowComponent(): PanelComponent {
 						row.createSpan({ cls: 'at-invite-warn', text: warn })
 					}
 					const actions = row.createSpan({ cls: 'at-invite-row-actions' })
-					addButton(actions, 'Join', 'join', !m.canJoin)
+					joinBtn = addButton(actions, 'Join', 'join', !m.canJoin)
 					addButton(actions, 'Ignore', 'ignore')
 					break
 				}
@@ -152,6 +158,9 @@ export function createInviteRowComponent(): PanelComponent {
 				clockEl.setText(t)
 				lastClockText = t
 			}
+			// relay down + engine idle produces no structure events: the Join
+			// gate must still track canJoin each second (§13.2.5)
+			if (m.kind === 'offer' && joinBtn !== null) joinBtn.disabled = !m.canJoin
 		},
 	}
 }

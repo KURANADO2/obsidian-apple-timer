@@ -179,6 +179,14 @@ describe('invite row kinds', () => {
 		btns[1].listeners.click[0]()
 		expect(actions).toEqual(['join', 'ignore'])
 	})
+
+	test('onSecond disables Join once canJoin flips (relay down at 00:00)', () => {
+		const { comp, host } = mountRow()
+		structure(comp, model())
+		expect(findAll(host, 'at-invite-btn')[0].disabled).toBe(false)
+		second(comp, model({ canJoin: false, remainingMs: 0 }))
+		expect(findAll(host, 'at-invite-btn')[0].disabled).toBe(true)
+	})
 })
 
 describe('invite row cadences', () => {

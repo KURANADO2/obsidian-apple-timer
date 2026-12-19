@@ -393,7 +393,12 @@ export function buildInviteRowModel(input: {
 			persons.add(s.personId)
 			if (s.personId !== myPersonId && !nameByPerson.has(s.personId)) nameByPerson.set(s.personId, s.name)
 		}
-		const focusMs = gs.invite?.focusMs ?? host?.activeInvite()?.focusMs ?? 0
+		// focusMs must come from the invite this device is synced WITH — a
+		// bystander offer lingering in the guest state must not leak its length
+		const ownInv = gs.phase === 'synced' && gs.invite?.id === syncedId
+			? gs.invite
+			: host?.activeInvite()?.id === syncedId ? host.activeInvite() : null
+		const focusMs = ownInv?.focusMs ?? 0
 		return { ...base, kind: 'synced', inviteId: syncedId, inviterName: gs.phase === 'synced' ? gs.inviterName : '', remainingMs: 0, focusMs, participantCount: persons.size, participantNames: [...nameByPerson.values()].sort() }
 	}
 
