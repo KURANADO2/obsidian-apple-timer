@@ -299,3 +299,25 @@ describe('stripTaskEstimate', () => {
 		expect(stripTaskEstimate('写周报')).toBe('写周报')
 	})
 })
+
+describe('est③: compact (est::N) variant is normalized, not left to coexist', () => {
+	test('stripTaskEstimate removes the no-space compact variant', () => {
+		expect(stripTaskEstimate('写周报 (est::2)')).toBe('写周报')
+		expect(stripTaskEstimate('写周报 (est::2) (due:: 周五)')).toBe('写周报 (due:: 周五)')
+	})
+
+	test('setTaskEstimate replaces a compact old estimate instead of appending a second', () => {
+		expect(setTaskEstimate('- [ ] t (est::2) ^apple-x', 5))
+			.toEqual({ line: '- [ ] t (est:: 5) ^apple-x', changed: true })
+	})
+
+	test('multiple mixed est fields all collapse to the single new estimate', () => {
+		expect(setTaskEstimate('- [ ] t (est:: 1) (est::2) (est:: 3)', 4))
+			.toEqual({ line: '- [ ] t (est:: 4)', changed: true })
+	})
+
+	test('clearing removes every mixed est field', () => {
+		expect(setTaskEstimate('- [ ] t (est::2) (est:: 3)', null))
+			.toEqual({ line: '- [ ] t', changed: true })
+	})
+})

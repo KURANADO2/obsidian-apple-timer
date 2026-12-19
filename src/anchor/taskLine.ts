@@ -125,8 +125,11 @@ export function ensureBlockId(
 
 // ---- estimate field (est-vs-actual design §4–§5) ----
 
-/** any `(est:: …)` occurrence, valid or not, with its leading whitespace */
-const EST_FIELD_RE = /\s*\(est:: [^)]*\)/g
+/** any `(est:: …)` occurrence, valid or not, with its leading whitespace.
+ * est③: the space after `est::` is optional so the hand-written compact
+ * variant `(est::2)` is normalized too (otherwise re-estimating leaves the
+ * old field beside the new one). Exported so badgeReading reuses one source. */
+export const EST_FIELD_RE = /\s*\(est::[^)]*\)/g
 /** well-formed integer estimate; value validation (≥1) happens in the loop */
 const EST_VALID_RE = /\(est:: (\d+)\)/g
 

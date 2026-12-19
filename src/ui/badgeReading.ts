@@ -1,5 +1,5 @@
 import { App, MarkdownView } from 'obsidian'
-import { parseTaskEstimate, parseTaskLine } from '../anchor/taskLine'
+import { EST_FIELD_RE, parseTaskEstimate, parseTaskLine } from '../anchor/taskLine'
 import { isAppleChildLine } from '../records/format'
 import { taskBadgeText, taskBadgeTooltip } from '../records/badges'
 import type { BadgeModel, TaskAppleStyle, TaskBadge } from '../records/badges'
@@ -88,14 +88,12 @@ export function badgeLeafViews(app: App): MarkdownView[] {
 /** sections that render as a top-level block wrapper in reading view */
 const HIDDEN_SECTION_TYPES = new Set(['yaml', 'comment'])
 
-/** raw `(est:: …)` text, for reading views without dataview (badge-icon design §2) */
-const EST_TEXT_RE = /\s*\(est:: [^)]*\)/g
-
 /**
  * Strip the raw estimate field from a reading-view task item's text nodes.
  * With dataview installed the field is already a chip (hidden by CSS), so
  * this is a no-op; without it the literal `(est:: 3)` would show next to the
  * 🎯 badge. code/pre subtrees and our own badge span are left untouched.
+ * Reuses taskLine's EST_FIELD_RE (one source; est③ compact-variant tolerant).
  */
 function stripEstimateText(li: HTMLElement): void {
 	const walker = li.ownerDocument.createTreeWalker(li, NodeFilter.SHOW_TEXT, {
@@ -109,7 +107,7 @@ function stripEstimateText(li: HTMLElement): void {
 	while (walker.nextNode()) nodes.push(walker.currentNode as Text)
 	for (const node of nodes) {
 		const value = node.nodeValue ?? ''
-		const next = value.replace(EST_TEXT_RE, '')
+		const next = value.replace(EST_FIELD_RE, '')
 		if (next !== value) node.nodeValue = next
 	}
 }
