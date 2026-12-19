@@ -196,4 +196,23 @@ describe('RecordIndex', () => {
 		expect(io.readCalls.length).toBe(1) // mtime cache semantics unchanged
 		listSpy.mockRestore()
 	})
+
+	test('M7/⑤: empty recordFolder is unconfigured — no whole-vault walk, empty index', async () => {
+		// the real obsidianVaultIO.list('') recurses the ENTIRE vault root; the
+		// guard must short-circuit before listing, not merely filter the result
+		io.files.set('Anywhere/note.md', { content: `${line()}\n`, mtimeMs: 1 })
+		const idx = indexWith({ recordFolder: '' })
+		const listSpy = vi.spyOn(io, 'list')
+		expect(await idx.getAllRecords()).toEqual([])
+		expect(listSpy).not.toHaveBeenCalled()
+		listSpy.mockRestore()
+	})
+
+	test('M7/⑤: whitespace-only recordFolder is treated as unconfigured too', async () => {
+		const idx = indexWith({ recordFolder: '   ' })
+		const listSpy = vi.spyOn(io, 'list')
+		expect(await idx.getAllRecords()).toEqual([])
+		expect(listSpy).not.toHaveBeenCalled()
+		listSpy.mockRestore()
+	})
 })

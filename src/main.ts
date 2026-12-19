@@ -441,7 +441,11 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		// manual edits, deletions) dirty the mounted blocks; the plugin's own
 		// writes dirty them explicitly at the write site
 		const inRecordFolder = (path: string): boolean => {
-			const folder = this.settings.recordFolder.replace(/\/+$/, '')
+			const folder = this.settings.recordFolder.replace(/\/+$/, '').trim()
+			// M7/⑤: an unconfigured (empty/whitespace) folder matches no log path —
+			// external edits never dirty the stats blocks (consistent with the index
+			// short-circuit in RecordIndex.load)
+			if (folder === '') return false
 			return path.startsWith(`${folder}/`) && path.endsWith('.md')
 		}
 		this.registerEvent(

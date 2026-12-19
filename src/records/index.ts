@@ -43,7 +43,12 @@ export class RecordIndex {
 	}
 
 	private async load(): Promise<IndexedRecord[]> {
-		const folder = this.getSettings().recordFolder
+		const folder = this.getSettings().recordFolder.replace(/\/+$/, '').trim()
+		// M7/⑤: an empty (or whitespace-only) log folder is unconfigured. The real
+		// vault adapter's list('') recurses the ENTIRE vault root, indexing every
+		// note — expensive and wrong. Short-circuit to an empty index instead;
+		// stats stay blank until a folder is set (writes still land at vault root).
+		if (folder === '') return []
 		const paths = await this.io.list(folder) // sorted → dedupe "keep first" is deterministic
 		const out: IndexedRecord[] = []
 		const seen = new Set<string>()
