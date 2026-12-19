@@ -51,6 +51,13 @@ export class EstimateModal extends Modal {
 			new Notice('Enter a whole number of apples (1 or more)')
 			return
 		}
+		// est①: beyond MAX_SAFE_INTEGER the decimal string turns exponential
+		// (String(1e21) === "1e+21"), which the est field parser cannot read back —
+		// a dead field. Reject it here so only round-trippable counts are written.
+		if (n > Number.MAX_SAFE_INTEGER) {
+			new Notice('That estimate is too large — enter a smaller whole number')
+			return
+		}
 		this.close()
 		this.onResult(n)
 	}
