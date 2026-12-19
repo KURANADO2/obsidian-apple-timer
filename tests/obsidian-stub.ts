@@ -31,10 +31,19 @@ export class PluginSettingTab {
 		empty: () => undefined,
 		createEl: () => ({ createEl: () => ({}), setText: () => ({}) }),
 	}
+	/** declarative surface (design 2026-12-19): subclasses override these */
+	settingItems: any[] = []
+	updateCalls = 0
+	refreshCalls = 0
 	constructor(app: any, plugin: any) {
 		this.app = app
 		this.plugin = plugin
 	}
+	getSettingDefinitions(): any[] { return [] }
+	getControlValue(_key: string): unknown { return undefined }
+	setControlValue(_key: string, _value: unknown): void { /* noop */ }
+	update(): void { this.updateCalls++ }
+	refreshDomState(): void { this.refreshCalls++ }
 	display(): void { /* noop */ }
 	hide(): void { /* noop */ }
 }
@@ -52,6 +61,7 @@ export class TextComponent extends BaseComponent {
 }
 
 export class ToggleComponent extends BaseComponent {
+	toggleEl: any = makeStubEl('div')
 	setValue(_v: boolean): this { return this }
 	setTooltip(_t: string): this { return this }
 	onChange(_cb: (value: boolean) => any): this { return this }
@@ -65,16 +75,19 @@ export class SliderComponent extends BaseComponent {
 }
 
 export class DropdownComponent extends BaseComponent {
-	addOption(_value: string, _display: string): this { return this }
-	addOptions(_options: Record<string, string>): this { return this }
+	options: Record<string, string> = {}
+	addOption(_value: string, _display: string): this { this.options[_value] = _display; return this }
+	addOptions(_options: Record<string, string>): this { Object.assign(this.options, _options); return this }
 	setValue(_v: string): this { return this }
 	onChange(_cb: (value: string) => any): this { return this }
 }
 
 export class ButtonComponent extends BaseComponent {
+	destructive = false
 	setButtonText(_t: string): this { return this }
+	setIcon(_i: string): this { return this }
 	setCta(): this { return this }
-	setDestructive(): this { return this }
+	setDestructive(): this { this.destructive = true; return this }
 	onClick(_cb: (evt: MouseEvent) => any): this { return this }
 }
 
@@ -85,18 +98,20 @@ export class Setting {
 	settingEl: any = {}
 	nameEl: any = {}
 	descEl: any = {}
-	controlEl: any = {}
+	controlEl: any = makeStubEl()
 	components: any[] = []
+	name = ''
+	desc = ''
 	constructor(_containerEl: any) { /* noop */ }
-	setName(_name: string): this { return this }
-	setDesc(_desc: string): this { return this }
+	setName(_name: string): this { this.name = _name; return this }
+	setDesc(_desc: string): this { this.desc = _desc; return this }
 	setClass(_cls: string): this { return this }
 	setTooltip(_t: string): this { return this }
-	addText(cb: (text: TextComponent) => any): this { cb(new TextComponent()); return this }
-	addToggle(cb: (toggle: ToggleComponent) => any): this { cb(new ToggleComponent()); return this }
-	addSlider(cb: (slider: SliderComponent) => any): this { cb(new SliderComponent()); return this }
-	addDropdown(cb: (dropdown: DropdownComponent) => any): this { cb(new DropdownComponent()); return this }
-	addButton(cb: (button: ButtonComponent) => any): this { cb(new ButtonComponent()); return this }
+	addText(cb: (text: TextComponent) => any): this { const c = new TextComponent(); this.components.push(c); cb(c); return this }
+	addToggle(cb: (toggle: ToggleComponent) => any): this { const c = new ToggleComponent(); this.components.push(c); cb(c); return this }
+	addSlider(cb: (slider: SliderComponent) => any): this { const c = new SliderComponent(); this.components.push(c); cb(c); return this }
+	addDropdown(cb: (dropdown: DropdownComponent) => any): this { const c = new DropdownComponent(); this.components.push(c); cb(c); return this }
+	addButton(cb: (button: ButtonComponent) => any): this { const c = new ButtonComponent(); this.components.push(c); cb(c); return this }
 }
 
 export class TAbstractFile {
@@ -174,6 +189,7 @@ export function makeStubEl(tag = 'div', opts: { cls?: string; text?: string } = 
 		},
 		createDiv: (o?: { cls?: string; text?: string }) => el.createEl('div', o),
 		createSpan: (o?: { cls?: string; text?: string }) => el.createEl('span', o),
+		appendChild: (child: any) => { el.children.push(child); return child },
 	}
 	return el
 }
