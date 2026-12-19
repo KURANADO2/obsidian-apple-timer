@@ -314,9 +314,10 @@ export interface InviteRowModel {
 }
 
 /**
- * Priority: released > host > synced > joined > other-device-joined > offer.
+ * Priority: synced > host > released > joined > other-device-joined > offer.
  * (Hosting and joining simultaneously is a rare edge; the user's own initiative
- * wins the row — designer call, spec silent.)
+ * wins the row — designer call, spec silent. A released banner must never mask
+ * my own fresh host row: the 10s banner would hide my Cancel button — §13.2.2.)
  */
 export function buildInviteRowModel(input: {
 	host: InviteHost | null
@@ -351,10 +352,6 @@ export function buildInviteRowModel(input: {
 		joinedOnOtherDevice: false,
 	}
 
-	if (gs.releaseReason !== null) {
-		return { ...base, kind: 'released', inviteId: '', inviterName: '', remainingMs: 0, focusMs: 0, releaseReason: gs.releaseReason }
-	}
-
 	// synced session in progress — host AND joiner see the same "focusing
 	// together" row (the host's invite is dead at T, its countdown must not linger)
 	const syncedId = input.syncedInviteId ?? (gs.phase === 'synced' ? gs.invite?.id ?? null : null)
@@ -381,6 +378,10 @@ export function buildInviteRowModel(input: {
 			focusMs: hostInv.focusMs,
 			joinerCount: host.joinedCount(slots, nowLocalMs, pollIntervalMs),
 		}
+	}
+
+	if (gs.releaseReason !== null) {
+		return { ...base, kind: 'released', inviteId: '', inviterName: '', remainingMs: 0, focusMs: 0, releaseReason: gs.releaseReason }
 	}
 
 	if (gs.phase === 'joined' && gs.invite !== null) {

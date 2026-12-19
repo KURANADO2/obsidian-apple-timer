@@ -91,6 +91,18 @@ describe('buildInviteRowModel host kind', () => {
 		expect(m?.participantCount).toBe(3)
 		expect(m?.remainingMs).toBe(0)
 	})
+	test('released banner does not mask my own fresh host row', () => {
+		const opts = { pollIntervalMs: 3000, offset: 0, receiveInvites: true }
+		const g = new InviteGuest()
+		g.onRoom([slot({ invite: invite() })], 'me', T, opts)
+		g.join(T, 0)
+		g.onRoom([slot({ invite: invite({ cancelled: true }) })], 'me', T + 1000, opts)
+		expect(g.state.releaseReason).toBe('cancelled')
+		const host = new InviteHost('me')
+		host.create({ leadMs: 300_000, focusMs: 1_500_000, nowLocalMs: T + 2000, offset: 0 })
+		const m = buildInviteRowModel(input({ host, guest: g, nowLocalMs: T + 2000 }))
+		expect(m?.kind).toBe('host')
+	})
 })
 
 describe('buildInviteRowModel offer kind', () => {
