@@ -98,6 +98,17 @@ export function shouldNotifySystem(type: TimerEventType, s: Settings): boolean {
 export interface RestartDeps {
 	write(record: SessionRecord): Promise<void>
 	showModal(record: SessionRecord): Promise<'done' | 'abandoned'>
+	/** true when the record's (startMs, endMs) span is already in the log —
+	 * the C1-residual dedup: a crash between the backfill write and the
+	 * snapshot clear re-prompts on the next start; the second ruling must
+	 * not append a duplicate record */
+	alreadyRecorded?(record: SessionRecord): Promise<boolean>
+}
+
+/** pure dedup predicate: same start AND end instant = same session, whatever
+ * status the earlier ruling wrote (done vs abandoned must not double-log) */
+export function alreadyHasRecord(rows: SessionRecord[], record: SessionRecord): boolean {
+	return rows.some((r) => r.startMs === record.startMs && r.endMs === record.endMs)
 }
 
 /**
@@ -107,6 +118,7 @@ export interface RestartDeps {
 export async function handleRestart(resolution: RestartResolution, deps: RestartDeps): Promise<void> {
 	if (resolution.action !== 'prompt-expired-focus') return
 	const status = await deps.showModal(resolution.record)
+	if (deps.alreadyRecorded && await deps.alreadyRecorded(resolution.record)) return
 	await deps.write({ ...resolution.record, status })
 }
 
@@ -997,6 +1009,18 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 					this.badges.markDirty()
 				} catch (e) {
 					new Notice(`Apple Timer: failed to save record — ${errMsg(e)}`)
+				}
+			},
+			alreadyRecorded: async (record) => {
+				try {
+					// the record's OWN day file (startMs), not necessarily today —
+					// an overnight focus belongs to yesterday's rotation file
+					const content = await this.store.readToday(record.startMs)
+					return alreadyHasRecord(parseRecordLines(content), record)
+				} catch {
+					// unreadable log → fall through to the write; its own catch
+					// surfaces the IO error to the user
+					return false
 				}
 			},
 			showModal: (record) =>

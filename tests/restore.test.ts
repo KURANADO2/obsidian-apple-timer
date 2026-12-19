@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { handleRestart, shouldNotifySystem } from '../src/main'
+import { alreadyHasRecord, handleRestart, shouldNotifySystem } from '../src/main'
 import { DEFAULT_SETTINGS, Settings } from '../src/settings'
 import { TimerEngine } from '../src/timer/engine'
 import type { RestartResolution, SessionRecord, TimerConfig, TimerEvent, TimerSnapshot } from '../src/types'
@@ -78,6 +78,36 @@ describe('handleRestart', () => {
 		const b = fakeDeps('done')
 		await handleRestart({ action: 'restored' }, b.deps)
 		expect(b.written).toEqual([])
+	})
+})
+
+describe('restart backfill dedup (C1 residual: crash between write and snapshot clear)', () => {
+	test('record already in the log → ruling still shown, write skipped', async () => {
+		const { written, shown, deps } = fakeDeps('done')
+		const resolution: RestartResolution = { action: 'prompt-expired-focus', record: expiredRecord }
+		await handleRestart(resolution, {
+			...deps,
+			alreadyRecorded: async () => true,
+		})
+		expect(shown).toEqual([expiredRecord])
+		expect(written).toEqual([])
+	})
+
+	test('record not in the log → written as usual', async () => {
+		const { written, deps } = fakeDeps('done')
+		await handleRestart({ action: 'prompt-expired-focus', record: expiredRecord }, {
+			...deps,
+			alreadyRecorded: async () => false,
+		})
+		expect(written).toEqual([{ ...expiredRecord, status: 'done' }])
+	})
+
+	test('alreadyHasRecord matches on (startMs, endMs) regardless of status', () => {
+		const rows = [{ ...expiredRecord, status: 'abandoned' as const }]
+		expect(alreadyHasRecord(rows, expiredRecord)).toBe(true)
+		expect(alreadyHasRecord(rows, { ...expiredRecord, endMs: expiredRecord.endMs + 1 })).toBe(false)
+		expect(alreadyHasRecord(rows, { ...expiredRecord, startMs: expiredRecord.startMs + 1 })).toBe(false)
+		expect(alreadyHasRecord([], expiredRecord)).toBe(false)
 	})
 })
 
