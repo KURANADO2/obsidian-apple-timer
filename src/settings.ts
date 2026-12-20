@@ -211,10 +211,12 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 	}
 
 	private sliderDef(name: string, desc: string, key: ControlKey, min: number, max: number, step: number): SettingDefinitionControl {
-		// displayFormat '' keeps today's look: imperative sliders never showed an
-		// inline value (no setDynamicTooltip). 1.13.1+ API; on exactly 1.13.0 the
-		// framework ignores it — accepted cosmetic difference (spec §5.1)
-		return { name, desc, control: { type: 'slider', key, min, max, step, displayFormat: () => '' } }
+		// show the inline value so the user can read the current setting (e.g. volume).
+		// P2 set this to () => '' to match the old imperative look (which never showed
+		// a value) — that perpetuated a usability gap; restored 2026-12-20 (user report).
+		// displayFormat is 1.13.1+; on exactly 1.13.0 the framework ignores it and shows
+		// its own default value readout anyway. Units live in each setting's desc.
+		return { name, desc, control: { type: 'slider', key, min, max, step, displayFormat: (v: number) => String(v) } }
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {

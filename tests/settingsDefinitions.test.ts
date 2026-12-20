@@ -84,11 +84,11 @@ describe('declarative definitions — six sections (task 3)', () => {
 		expect(actual).toEqual(expected)
 	})
 
-	test('all 7 sliders hide the inline value (displayFormat empty)', () => {
+	test('all 7 sliders show the inline value (displayFormat renders the number)', () => {
 		const { tab } = makeTab()
 		const sliders = controlDefs(tab).filter((d: any) => d.control.type === 'slider')
 		expect(sliders).toHaveLength(7)
-		for (const slider of sliders) expect(slider.control.displayFormat(42)).toBe('')
+		for (const slider of sliders) expect(slider.control.displayFormat(42)).toBe('42')
 	})
 
 	test('duration slider limits follow secondsMode at definition-build time', () => {
