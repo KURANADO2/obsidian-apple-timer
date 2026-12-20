@@ -166,10 +166,12 @@ export class BadgeRegistry implements BadgeViewRegistry {
 			const effective = this.tasksEnabled() ? model : null
 			// A1: dirty propagation covers ANY .md edit — most flushes carry an
 			// unchanged model. Skip the CM dispatch (decoration rebuild) then;
-			// readingPass/titlePass still run (estimate edits, style and switch
-			// changes alter rendering without altering BadgeModel). A switch
-			// flip changes the effective signature, so it always dispatches.
-			const sig = badgeModelSignature(effective)
+			// readingPass/titlePass still run (estimate edits change rendering
+			// without altering BadgeModel). A switch flip changes the effective
+			// signature; taskAppleStyle is part of the key because the CM build()
+			// reads it too (final review Important 1: style-only change must
+			// still rebuild live-preview decorations).
+			const sig = `${badgeModelSignature(effective)}|${this.deps.getSettings().taskAppleStyle}`
 			if (sig !== this.lastDispatchedSig) {
 				this.lastDispatchedSig = sig
 				for (const view of [...this.views]) {

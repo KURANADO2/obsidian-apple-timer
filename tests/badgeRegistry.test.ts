@@ -81,6 +81,16 @@ describe('BadgeRegistry.flush dispatch short-circuit (A1)', () => {
 		expect(view.dispatch.mock.calls[0][0].effects.value).toBeNull()
 	})
 
+	test('style flip with unchanged model still dispatches (CM build reads taskAppleStyle)', async () => {
+		const { view, p, settings } = makeShell([rec()])
+		await tick()
+		await p.flush()
+		view.dispatch.mockClear()
+		settings.taskAppleStyle = 'repeat'
+		await p.flush()
+		expect(view.dispatch).toHaveBeenCalledTimes(1)
+	})
+
 	test('readingPass is NOT short-circuited', async () => {
 		const { p } = makeShell([rec()])
 		await tick()
