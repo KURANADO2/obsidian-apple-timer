@@ -59,7 +59,7 @@ function makeApp(lis: any[], lines: string[]): any {
 		closest: () => null, // '.hover-popover'
 		querySelectorAll: (sel: string) => (sel === '.markdown-preview-sizer' ? [sizer] : []),
 	}
-	const view = new MarkdownView({} as never)
+	const view = new MarkdownView({})
 	;(view as any).containerEl = containerEl
 	;(view as any).getMode = () => 'preview'
 	view.file = { path: 'A.md' }
