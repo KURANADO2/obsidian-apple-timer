@@ -21,7 +21,8 @@ export function mk<K extends keyof SVGElementTagNameMap>(
 /**
  * One cartoon apple: body + stem + leaf (+double-leaf variant) + highlight, outlined.
  * popClass non-null → set as the inner g's class (pop-in animation); null → no pop.
- * onPick non-null → click listener on the outer g; null → not clickable.
+ * onPick non-null → click + keyboard (Enter/Space) listeners on the outer g,
+ * with tabindex/role/aria-label; null → not interactive.
  */
 export function appleGroup(
 	parent: Element,
@@ -49,6 +50,20 @@ export function appleGroup(
 		mk('path', { d: 'M-1 -9 C -4 -12 -8 -12 -9.5 -9.5 C -7 -7.5 -3 -7.5 -1 -9 Z', fill: 'var(--at-orchard-leaf)', opacity: 0.9 }, g)
 	}
 	mk('ellipse', { cx: -3, cy: -2.6, rx: 2.1, ry: 1.5, fill: 'var(--at-orchard-hl)', opacity: 0.85 }, g)
-	if (onPick !== null) outer.addEventListener('click', onPick)
+	if (onPick !== null) {
+		outer.addEventListener('click', onPick)
+		// C④: keyboard parity with the heatmap cells' aria-label — focusable,
+		// button semantics, Enter/Space activate (Space must not scroll the note)
+		outer.setAttribute('tabindex', '0')
+		outer.setAttribute('role', 'button')
+		outer.setAttribute('aria-label', tooltip)
+		outer.setAttribute('class', 'at-orchard-fruit')
+		outer.addEventListener('keydown', (e: KeyboardEvent) => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault()
+				onPick()
+			}
+		})
+	}
 	return outer
 }

@@ -1128,3 +1128,9 @@ body.theme-dark .at-twig {
 	font-size: 0.8em;
 	opacity: 0.6;
 }
+
+/* C④: keyboard-focusable orchard fruit (SVG g has no default focus ring) */
+.at-orchard-fruit:focus-visible {
+	outline: 2px solid var(--text-accent);
+	outline-offset: 2px;
+}
