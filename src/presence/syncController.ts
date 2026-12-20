@@ -18,7 +18,7 @@ import { buildSlotId, type InviteWire, type OutboundSync } from './protocol'
 import type { SlotEntry } from './peerStore'
 import type { PresenceClock } from './client'
 import type { Settings } from '../settings'
-import type { Anchor, TimerSnapshot } from '../types'
+import type { Anchor, TimerEvent, TimerSnapshot } from '../types'
 
 /** the narrow engine surface the controller may touch (TimerEngine satisfies it structurally) */
 export interface SyncEnginePort {
@@ -225,6 +225,40 @@ export class SyncFocusController {
 				this.inviteGuest.clearRelease()
 				this.deps.refreshUI()
 			}, 10_000)
+		}
+	}
+
+	/** the synced session ending (done or abandoned) clears the marker so the row
+	 * falls back and peers stop counting me as synced (main's third engine.on) */
+	onEngineEvent(event: TimerEvent): void {
+		if ((event.type === 'focus-completed' || event.type === 'focus-abandoned') && this.syncedInviteId !== null) {
+			this.syncedInviteId = null
+			this.inviteGuest.endSynced()
+			this.deps.notifyPresence()
+		}
+	}
+
+	/** settings saved: commitments survive while the feature is enabled; a disabled
+	 * feature releases everything — no orphan timers, no ghost broadcasts (§6.13).
+	 * No self notify/refresh (main's saveSettings tail refreshes). */
+	onSettingsSaved(): void {
+		if (!syncFeatureEnabled(this.deps.getSettings())) {
+			this.clearSyncTimer()
+			this.inviteHost = null
+			this.inviteGuest.leave()
+			// leave() is a no-op on synced — without endSynced the guest would
+			// broadcast a ghost synced marker forever (final review M1 regrade)
+			this.inviteGuest.endSynced()
+			this.syncedInviteId = null
+		}
+	}
+
+	/** plugin unload: drop both timers, no notifications */
+	dispose(): void {
+		this.clearSyncTimer()
+		if (this.syncReleaseTimerId !== null) {
+			this.deps.clock.clearTimer(this.syncReleaseTimerId)
+			this.syncReleaseTimerId = null
 		}
 	}
 }

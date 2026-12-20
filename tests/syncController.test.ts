@@ -379,3 +379,55 @@ describe('hostRefusal busy（A5 补全）', () => {
 		clock.advance(120_000); expect(ctrl.hostRefusal()).toBe('busy')
 	})
 })
+
+describe('引擎事件（F1）', () => {
+	test('focus-completed 清 synced 标记＋endSynced＋notify', () => {
+		const { ctrl, clock, calls } = makeController()
+		ctrl.hostInvite(60_000); clock.advance(60_000) // synced
+		const n = calls.notify
+		ctrl.onEngineEvent({ type: 'focus-completed' } as any)
+		expect(ctrl.outbound().synced).toBeUndefined(); expect(calls.notify).toBe(n + 1)
+	})
+	test('其他事件/标记已空 → 全 no-op（notify 不增）', () => {
+		const { ctrl, calls } = makeController()
+		ctrl.onEngineEvent({ type: 'focus-started' } as any)
+		ctrl.onEngineEvent({ type: 'focus-completed' } as any) // 标记本就 null
+		expect(calls.notify).toBe(0)
+	})
+})
+
+describe('设置与生命周期（G1-G3）', () => {
+	test('G1 feature 仍启用 → 承诺存活（零动作）', () => {
+		const { ctrl, clock, calls } = makeController()
+		ctrl.hostInvite(60_000)
+		ctrl.onSettingsSaved()
+		expect(clock.pending()).toBe(1); expect(ctrl.outbound().invite).toBeDefined()
+		expect(calls.notify).toBe(1); expect(calls.refresh).toBe(1) // 只有 hostInvite 那一次
+	})
+	test('G1 feature 禁用 → 全释放，不自己 notify/refresh', () => {
+		const { ctrl, clock, calls, settings } = makeController()
+		ctrl.hostInvite(60_000)
+		settings.enablePresence = false
+		const n = calls.notify, r = calls.refresh
+		ctrl.onSettingsSaved()
+		expect(clock.pending()).toBe(0); expect(ctrl.outbound()).toEqual({})
+		expect(calls.notify).toBe(n); expect(calls.refresh).toBe(r)
+	})
+	test('G2 dispose 清两定时器；dispose 后 advance 不触发回调', () => {
+		const { ctrl, clock, calls, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		ctrl.action('join'); slots.length = 0; ctrl.onRoom(T0) // 释放：集合定时器已清，横幅在途
+		ctrl.hostInvite(60_000) // guest none → 允许；host 定时器＋横幅＝2
+		expect(clock.pending()).toBe(2)
+		ctrl.dispose()
+		expect(clock.pending()).toBe(0)
+		const r = calls.refresh
+		clock.advance(200_000)
+		expect(calls.refresh).toBe(r)
+	})
+	test('G3 新实例零承诺（memory-only，重启即 leave）', () => {
+		const a = makeController(); a.ctrl.hostInvite(60_000)
+		const b = makeController()
+		expect(b.ctrl.outbound()).toEqual({}); expect(b.ctrl.rowModel()).toBeNull()
+	})
+})
