@@ -19,7 +19,7 @@ Obsidian 向けの美しいポモドーロ・テクニックタイマー——�
 - **中断インサイト**——`Interrupted +1` ごとに任意のクイックノート（最近の理由をワンタップチップで提示）、さらに `view: interruptions` ブロックで何が気を散らすかをランキング・時間帯分布・内部／外部の分割で表示。[中断統計](#中断統計)を参照
 - **注意力バッジ**——ノートタイトル横に累計集中時間、タスク行末に累計 🍎 数。両ビュー対応・読み取り専用・ライブ更新。[注意力バッジ](#注意力バッジ)を参照
 - **見積もりと実績**——右クリックメニューでタスクをリンゴ数で見積もり（`est:: N`）、タスク行末で見積もりと実績を対比、追跡セッション20回でキャリブレーション判定。[見積もりと実績](#見積もりと実績)を参照
-- **サウンド通知**——内蔵の WebAudio 合成音 5 種類（オーディオファイル同梱なし）、または Vault 内の任意のオーディオファイル（mp3/wav/ogg/m4a/webm）を選択。音量スライダー、1〜5 回の繰り返し再生で聞き逃し防止、プレビューボタン、任意のデスクトップ通知
+- **サウンド通知**——内蔵の WebAudio 合成音 7 種類（オーディオファイル同梱なし）。うち 2 つはウェストミンスター式の学校チャイム「School chime (class end)／(class start)」（パブリックドメインの旋律）。集中終了と休憩終了で別々の音を設定可能——「集中終了＝授業終了チャイム、休憩終了＝授業開始チャイム」の組み合わせで学校のチャイムの感覚を再現。または Vault 内の任意のオーディオファイル（mp3/wav/ogg/m4a/webm）を選択。音量スライダー、1〜5 回の繰り返し再生で聞き逃し防止、プレビューボタン、任意のデスクトップ通知
 - **再起動後も継続**——タイマー状態は `data.json` に永続化。Obsidian が閉じている間に集中セッションが満了した場合、完了したかどうかを尋ねるダイアログが表示されます（黙って破棄も二重記録もしません）
 - **モバイル対応**——Node 専用 API なし、`isDesktopOnly: false`。欠けている API（Notification、AudioContext）はサイレントにフォールバック
 - **Presence（オプトイン）**——自作のリレー経由で、一緒に集中する仲間とライブ集中状況を共有。デフォルトオフ、ペアごとのタイトル共有、オプションの精算記録相互コピー、テレメトリなし（[詳細は下記](#presenceオプトイン)）
@@ -324,7 +324,8 @@ view: calibration
 | Task linking | Write child line under task | オン |
 | Task linking | Auto-append block reference | オン |
 | Sound | Enable sound | オン |
-| Sound | Alert sound | Chime（内蔵 5 種類 + Vault のオーディオファイル） |
+| Sound | Focus sound | Chime（内蔵 7 種類 + Vault のオーディオファイル） |
+| Sound | Break sound | Same as focus sound（集中音に追従。任意の内蔵音／Vault ファイルも選択可） |
 | Sound | Volume | 70% |
 | Sound | Repeat | 1 (alert plays 1–5 times) |
 | Sound | Repeat gap | 0.5s (0.2–2s of silence between plays) |
@@ -399,7 +400,8 @@ src/
   records/store.ts   VaultIO シームの裏の追記専用 Vault 書き込み
   presence/          ワイヤプロトコル、人別ピアマージ、ポーリングクライアント（純粋、注入シーム）
   anchor/            タスク行解析、ブロック ID、エディタヘルパー
-  sound/sound.ts     WebAudio 合成、ファイル再生、通知ガード
+  sound/recipes.ts   内蔵音色レシピ（ウェストミンスター学校チャイム含む、純粋）
+  sound/sound.ts     WebAudio 再生、ファイル再生、通知ガード
   settings.ts        設定タブとデフォルト
   ui/                サイドバーパネル、タスクピッカー、ステータスバー、再起動モーダル
 tests/               vitest ユニットテスト（obsidian は alias でスタブ）

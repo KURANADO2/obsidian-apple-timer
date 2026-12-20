@@ -1,6 +1,6 @@
 # 人工 GUI 验证清单（真人/真机执行）
 
-整理自待办登记簿「2026-12-01 GUI 验证剩余手动项」：CDP 自动化已覆盖 40+ 项，以下 6 项只能真人感知或真机执行，**由用户亲自做**，对应台账条目保持 open。本文档只是可执行清单（P4 整理，2026-12-20），不是执行记录。
+整理自待办登记簿「2026-12-01 GUI 验证剩余手动项」：CDP 自动化已覆盖 40+ 项，以下 7 项只能真人感知或真机执行，**由用户亲自做**，对应台账条目保持 open。本文档只是可执行清单（P4 整理，2026-12-20），不是执行记录。
 
 ## 环境准备
 
@@ -8,9 +8,9 @@
 - 测试夹具保留在 dev-vault：`Tasks Test.md`（任务锚点/估算）、`DV Test.md`（dataview 渲染）、`test-sound.wav`（自定义音）
 - 如需 CDP 自动化辅助：`/tmp/at-gui/cdp.mjs`（Obsidian 加 `--remote-debugging-port=9222` 启动；**须用户同意**，用完以普通方式重启 Obsidian 关闭端口；禁调 view.setMode，切预览走 toggle-preview 命令）
 
-## 1. 五种内置音听感区分度与刺耳度
+## 1. 短内置音听感区分度与刺耳度
 
-1. 设置 → Apple Timer → Sound，逐一试听 5 种内置音（Preview 按钮）
+1. 设置 → Apple Timer → Sound，逐一试听前 5 种短内置音（Preview 按钮；校园钟声见第 7 节）
 2. 判断：两两能否区分（尤其短促音之间）；最大音量下是否刺耳；Repeat×3 连播是否烦躁
 3. 顺手用 `test-sound.wav` 验证自定义音路径
 4. 记录：哪几种音需要调整（音高/时长/包络），反馈给后续打磨单
@@ -51,6 +51,15 @@
 1. 完成一次专注进入休息
 2. 命令面板执行「Skip break」
 3. 确认：休息立即结束回到 idle（或 autoStart 开启时直接开始下一段专注）；引擎侧已有单测，此处只验命令接线活体
+
+## 7. 校园钟声与分阶段铃声（school-chime，2026-12-20）
+
+1. 设置 → Sound，分别试听「School chime (class end)」与「School chime (class start)」：音色应似管钟、时长约 8 秒、两句旋律可分辨「下课/上课」
+2. Focus sound 设下课铃、Break sound 设上课铃：专注结束响下课铃；休息结束响上课铃；休息中执行 Skip break 也响上课铃（break-skipped 走 break 音）
+3. Break sound 改回「Same as focus sound」：休息结束与 focus 同音
+4. Repeat 设 5 试听校园钟声：总时长约 42 秒（8 秒 × 5 + 间隔）属预期，不是 bug
+5. 老数据兼容：用升级前的 data.json（无 breakSound 字段）加载，休息结束照常响 focus 音
+6. 两行各自的 Preview 按钮只响本行选中的音，互不串音
 
 ## 完成后
 

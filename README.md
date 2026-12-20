@@ -21,7 +21,7 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 - **Interruption insights** — optional quick notes on each `Interrupted +1` (with one-tap recent-reason chips), then a `view: interruptions` block ranks what pulls you away, charts the hour-of-day distribution and splits internal vs external; see [Interruption stats](#interruption-stats)
 - **Attention badges** — cumulative focus time beside note titles and 🍎 counts at anchored task line ends, in both views; read-only and live-refreshing; see [Attention badges](#attention-badges)
 - **Estimate vs actual** — estimate a task in apples from the right-click menu (`est:: N`), compare estimate vs actual at the task line end, and get a calibration verdict after 20 tracked sessions; see [Estimate vs actual](#estimate-vs-actual)
-- **Sound alerts** — 5 built-in WebAudio synthesized tones (no bundled audio files), or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; repeat 1–5 times so you don't miss it; preview button; optional desktop notification
+- **Sound alerts** — 7 built-in WebAudio synthesized tones (no bundled audio files), including two Westminster school chimes — “School chime (class end)” and “School chime (class start)” (public-domain melody); separate sounds for focus end and break end — try class-end chime for focus and class-start chime for break to recreate the school bell feel; or pick any audio file in your vault (mp3/wav/ogg/m4a/webm); volume slider; repeat 1–5 times so you don't miss it; preview button; optional desktop notification
 - **Survives restarts** — timer state persists in `data.json`; if a focus session fully elapsed while Obsidian was closed, a dialog asks whether you completed it (nothing is silently dropped or double-recorded)
 - **Mobile-friendly** — no Node-only APIs, `isDesktopOnly: false`; missing APIs (Notification, AudioContext) degrade silently
 - **Presence (opt-in)** — live focus status between people on your own self-hosted relay, plus room invitations to start a focus session together; off by default, per-pair title sharing and optional settled-record copying, no telemetry ([details below](#presence-opt-in))
@@ -326,7 +326,8 @@ The verdict counts **checked tasks that carry an estimate**: actual = all your o
 | Task linking | Write child line under task | on |
 | Task linking | Auto-append block reference | on |
 | Sound | Enable sound | on |
-| Sound | Alert sound | Chime (5 built-in + vault audio files) |
+| Sound | Focus sound | Chime (7 built-in + vault audio files) |
+| Sound | Break sound | Same as focus sound (follows the focus setting; any built-in or vault file) |
 | Sound | Volume | 70% |
 | Sound | Repeat | 1 (alert plays 1–5 times) |
 | Sound | Repeat gap | 0.5s (0.2–2s of silence between plays) |
@@ -401,7 +402,8 @@ src/
   records/store.ts   append-only vault writes behind a VaultIO seam
   presence/          wire protocol, per-person peer merge, polling client (pure, injected seams)
   anchor/            task line parsing, block ids, editor helpers
-  sound/sound.ts     WebAudio synth, file playback, notification guards
+  sound/recipes.ts   builtin tone recipes incl. Westminster school chimes (pure)
+  sound/sound.ts     WebAudio playback, file playback, notification guards
   settings.ts        settings tab & defaults
   ui/                sidebar panel, task picker, status bar, restart modal
 tests/               vitest unit tests (obsidian stubbed via alias)
