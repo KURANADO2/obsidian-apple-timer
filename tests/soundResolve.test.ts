@@ -10,7 +10,7 @@ describe('resolveBreakSound', () => {
 		expect(resolveBreakSound(s({ sound: 'bell', breakSound: 'same' }))).toBe('bell')
 	})
 	test('missing or empty field falls back to focus sound (legacy data)', () => {
-		expect(resolveBreakSound(s({ sound: 'bell', breakSound: undefined as unknown as string }))).toBe('bell')
+		expect(resolveBreakSound(s({ sound: 'bell', breakSound: undefined }))).toBe('bell')
 		expect(resolveBreakSound(s({ sound: 'bell', breakSound: '' }))).toBe('bell')
 	})
 	test('builtin id and vault path pass through', () => {
