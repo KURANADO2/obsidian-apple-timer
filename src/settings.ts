@@ -202,6 +202,44 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 		if (key === 'secondsMode' || key === 'enablePresence' || key === 'watchPeers') this.update()
 	}
 
+	/** shared dropdown + Preview render for the focus/break sound rows (design 2026-12-20) */
+	private renderSoundPicker(setting: Setting, phase: SoundPhase): void {
+		const key = phase === 'focus' ? 'sound' : 'breakSound'
+		const name = phase === 'focus' ? 'Focus sound' : 'Break sound'
+		const desc = phase === 'focus'
+			? 'Built-in synthesized sounds, or any audio file in your vault'
+			: 'Sound for break end; "Same as focus sound" follows the focus setting'
+		setting.setName(name).setDesc(desc)
+		setting.addDropdown((dropdown) => {
+			if (phase === 'break') {
+				dropdown.addOption('same', 'Same as focus sound')
+			}
+			for (const choice of BUILTIN_SOUNDS) {
+				dropdown.addOption(choice.id, choice.label)
+			}
+			const files = listAudioFiles(this.app.vault)
+			const known = new Set([...BUILTIN_SOUNDS.map((c) => c.id), ...files.map((f) => f.path)])
+			if (phase === 'break') known.add('same')
+			for (const file of files) {
+				dropdown.addOption(file.path, file.basename)
+			}
+			// keep a dangling selection visible instead of silently resetting
+			const current = this.s[key]
+			if (!known.has(current)) {
+				dropdown.addOption(current, current)
+			}
+			dropdown.setValue(current).onChange(async (value) => {
+				this.s[key] = value
+				await this.save()
+			})
+		})
+		setting.addButton((button) =>
+			button.setButtonText('Preview').onClick(() => {
+				void this.host.previewSound?.(phase)
+			})
+		)
+	}
+
 	private toggleDef(name: string, desc: string, key: ControlKey): SettingDefinitionControl {
 		return { name, desc, control: { type: 'toggle', key } }
 	}
@@ -280,34 +318,14 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				items: [
 					this.toggleDef('Enable sound', 'Play a sound when a session ends', 'enableSound'),
 					{
-						name: 'Alert sound',
+						name: 'Focus sound',
 						desc: 'Built-in synthesized sounds, or any audio file in your vault',
-						render: (setting: Setting) => {
-							setting.setName('Alert sound').setDesc('Built-in synthesized sounds, or any audio file in your vault')
-							setting.addDropdown((dropdown) => {
-								for (const choice of BUILTIN_SOUNDS) {
-									dropdown.addOption(choice.id, choice.label)
-								}
-								const files = listAudioFiles(this.app.vault)
-								const known = new Set([...BUILTIN_SOUNDS.map((c) => c.id), ...files.map((f) => f.path)])
-								for (const file of files) {
-									dropdown.addOption(file.path, file.basename)
-								}
-								// keep a dangling selection visible instead of silently resetting
-								if (!known.has(this.s.sound)) {
-									dropdown.addOption(this.s.sound, this.s.sound)
-								}
-								dropdown.setValue(this.s.sound).onChange(async (value) => {
-									this.s.sound = value
-									await this.save()
-								})
-							})
-							setting.addButton((button) =>
-								button.setButtonText('Preview').onClick(() => {
-									void this.host.previewSound?.()
-								})
-							)
-						},
+						render: (setting: Setting) => this.renderSoundPicker(setting, 'focus'),
+					},
+					{
+						name: 'Break sound',
+						desc: 'Sound for break end; "Same as focus sound" follows the focus setting',
+						render: (setting: Setting) => this.renderSoundPicker(setting, 'break'),
 					},
 					this.sliderDef('Volume', 'Playback volume for the alert sound', 'volume', 0, 100, 1, (v) => `${v}%`),
 					this.sliderDef('Repeat', 'Play the alert sound this many times, with a short gap between plays', 'soundRepeat', REPEAT_MIN, REPEAT_MAX, 1, (v) => `${v}×`),

@@ -112,9 +112,9 @@ describe('declarative definitions — six sections (task 3)', () => {
 		expect(byKey('shortBreakMinutes')).toMatchObject({ min: 1, max: 300, step: 1 })
 	})
 
-	test('Alert sound is a render row (dropdown + Preview button share one row)', () => {
+	test('Focus sound is a render row (dropdown + Preview button share one row)', () => {
 		const { tab } = makeTab()
-		const def = allItems(tab).find((d: any) => d.name === 'Alert sound')
+		const def = allItems(tab).find((d: any) => d.name === 'Focus sound')
 		expect(def).toBeDefined()
 		expect(typeof def.render).toBe('function')
 		expect(def.control).toBeUndefined()
@@ -153,9 +153,9 @@ describe('declarative definitions — six sections (task 3)', () => {
 		expect(saveSpy).toHaveBeenCalledTimes(1)
 	})
 
-	test('Alert sound render builds dropdown + button; dangling selection stays visible', () => {
+	test('Focus sound render builds dropdown + button; dangling selection stays visible', () => {
 		const { tab, host } = makeTab()
-		const def = allItems(tab).find((d: any) => d.name === 'Alert sound')
+		const def = allItems(tab).find((d: any) => d.name === 'Focus sound')
 		const setting = new Setting({} as any)
 		def.render(setting, {} as any)
 		expect(setting.components.some((c: any) => c instanceof DropdownComponent)).toBe(true)
@@ -164,6 +164,25 @@ describe('declarative definitions — six sections (task 3)', () => {
 		expect(dropdown.options['chime']).toBeDefined()
 
 		host.settings.sound = 'gone.mp3'
+		const setting2 = new Setting({} as any)
+		def.render(setting2, {} as any)
+		const dropdown2 = setting2.components.find((c: any) => c instanceof DropdownComponent) as unknown as { options: Record<string, string> }
+		expect(dropdown2.options['gone.mp3']).toBe('gone.mp3')
+	})
+
+	test('Break sound is a render row with Same-as-focus option; dangling selection stays visible', () => {
+		const { tab, host } = makeTab()
+		const def = allItems(tab).find((d: any) => d.name === 'Break sound')
+		expect(def).toBeDefined()
+		expect(typeof def.render).toBe('function')
+		expect(def.control).toBeUndefined()
+		const setting = new Setting({} as any)
+		def.render(setting, {} as any)
+		const dropdown = setting.components.find((c: any) => c instanceof DropdownComponent) as unknown as { options: Record<string, string> }
+		expect(dropdown.options['same']).toBe('Same as focus sound')
+		expect(dropdown.options['schoolEnd']).toBeDefined()
+		expect(setting.components.some((c: any) => c instanceof ButtonComponent)).toBe(true)
+		host.settings.breakSound = 'gone.mp3'
 		const setting2 = new Setting({} as any)
 		def.render(setting2, {} as any)
 		const dropdown2 = setting2.components.find((c: any) => c instanceof DropdownComponent) as unknown as { options: Record<string, string> }
@@ -198,13 +217,13 @@ describe('presence, members, pairing, restore (task 4)', () => {
 		expect(token.control).toBeUndefined()
 	})
 
-	test('row counts: 37 fixed rows with empty roster, 38 with two members; pairing ends members group, Restore ends tab', () => {
+	test('row counts: 38 fixed rows with empty roster, 39 with two members; pairing ends members group, Restore ends tab', () => {
 		const empty = makeTab()
-		expect(fullRows(empty.tab)).toHaveLength(37)
+		expect(fullRows(empty.tab)).toHaveLength(38)
 		expect(controlDefs(empty.tab)).toHaveLength(32)
 
 		const two = makeTab([{ personId: 'p-abcd', name: 'Alice' }, { personId: 'p-wxyz', name: '' }])
-		expect(fullRows(two.tab)).toHaveLength(38)
+		expect(fullRows(two.tab)).toHaveLength(39)
 
 		const defs = two.tab.getSettingDefinitions() as any[]
 		const membersGroup = defs.find((d: any) => d.heading === 'Room members')
@@ -306,7 +325,8 @@ describe('presence, members, pairing, restore (task 4)', () => {
 			['Write child line under task', 'After a completed focus session anchored to a task, append a summary child line under it'],
 			['Auto-append block reference', 'Add a ^apple-xxxxxx block reference to the task line when anchoring, if it has none'],
 			['Enable sound', 'Play a sound when a session ends'],
-			['Alert sound', 'Built-in synthesized sounds, or any audio file in your vault'],
+			['Focus sound', 'Built-in synthesized sounds, or any audio file in your vault'],
+			['Break sound', 'Sound for break end; "Same as focus sound" follows the focus setting'],
 			['Volume', 'Playback volume for the alert sound'],
 			['Repeat', 'Play the alert sound this many times, with a short gap between plays'],
 			['Repeat gap', 'Silence between repeat plays, in seconds'],
