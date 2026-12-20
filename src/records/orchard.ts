@@ -242,7 +242,9 @@ function canopyPool(blobs: readonly Blob[], seed: number): { pts: [number, numbe
 		let x = ORCHARD_CX + Math.cos(a) * r * (ORCHARD_RX - 12)
 		let y = ORCHARD_CY + Math.sin(a) * r * (ORCHARD_RY - 12)
 		let guard = 0
-		while (!insideCanopy(blobs, x, y, 6) && guard < 24) {
+		// C③: margin 9 >= this tier's max apple radius (kFactor 0.5 × leaf tip
+		// ~12.5 × depth factor) — same leaf-clearance intent as CANOPY_MARGIN
+		while (!insideCanopy(blobs, x, y, 9) && guard < 24) {
 			x = ORCHARD_CX + (x - ORCHARD_CX) * 0.9
 			y = ORCHARD_CY + (y - ORCHARD_CY) * 0.9
 			guard++
@@ -294,8 +296,10 @@ export function buildOrchardModel(
 		const key = bucketKey(bucket)
 		const back = hash(key) % 5 < 2
 		const x = ORCHARD_CX + (frnd() - 0.5) * 200
-		const y = back ? ORCHARD_GROUND_Y - 8 + frnd() * 6 : ORCHARD_GROUND_Y + 3 + frnd() * 9
-		const k = back ? 0.62 + frnd() * 0.10 : 0.92 + frnd() * 0.12
+		// C②: front row clamped to y<=GY+8, k<=1.0 — at stage3 scale 1.1 the
+		// worst-case rotated leaf tip (~12.5 local units) stays inside viewBox 360
+		const y = back ? ORCHARD_GROUND_Y - 8 + frnd() * 6 : ORCHARD_GROUND_Y + 3 + frnd() * 5
+		const k = back ? 0.62 + frnd() * 0.10 : 0.92 + frnd() * 0.08
 		return {
 			key, x, y, k,
 			rot: 70 + frnd() * 50,

@@ -46,13 +46,17 @@ describe('growthStage (all-time done thresholds 20/80/200)', () => {
 })
 
 describe('buildOrchardAggregate year bucketing (local calendar year of startMs)', () => {
+	// C①: boundary instants are built from LOCAL wall-clock components, so the
+	// year boundary stays meaningful in every runtime TZ (fixed +08:00 literals
+	// collapse both rows into one year under e.g. America/New_York)
+	const y = 2025
 	const boundary = [
-		rec({ startMs: at('2025-12-31T23:59:00+08:00'), endMs: at('2026-01-01T00:24:00+08:00') }),
-		rec({ startMs: at('2026-01-01T00:00:00+08:00'), endMs: at('2026-01-01T00:25:00+08:00') }),
+		rec({ startMs: new Date(y, 11, 31, 23, 59).getTime(), endMs: new Date(y + 1, 0, 1, 0, 24).getTime() }),
+		rec({ startMs: new Date(y + 1, 0, 1, 0, 0).getTime(), endMs: new Date(y + 1, 0, 1, 0, 25).getTime() }),
 	]
-	test('a session starting 2025-12-31 belongs to 2025 even if it ends in 2026', () => {
-		expect(buildOrchardAggregate(boundary, { author: '' }, 2025).doneCount).toBe(1)
-		expect(buildOrchardAggregate(boundary, { author: '' }, 2026).doneCount).toBe(1)
+	test('a session starting Dec 31 belongs to the old year even if it ends in the new one', () => {
+		expect(buildOrchardAggregate(boundary, { author: '' }, y).doneCount).toBe(1)
+		expect(buildOrchardAggregate(boundary, { author: '' }, y + 1).doneCount).toBe(1)
 	})
 })
 
@@ -321,5 +325,41 @@ describe('lruSet (animation cache eviction, spec §9.4 LRU)', () => {
 		lruSet(m, 'c', 4, 2) // evicts b, not a
 		expect([...m.keys()]).toEqual(['a', 'c'])
 		expect(m.get('a')).toBe(3)
+	})
+})
+describe('fallen front geometry stays inside the viewBox (C②, stage3 worst case)', () => {
+	// 250 all-time done (stage3) + 200 abandoned in the shown year; sweep years
+	// so the deterministic frnd stream produces many front-row samples
+	const growth: IndexedRecord[] = Array.from({ length: 250 }, (_, i) =>
+		rec({ startMs: new Date(2024, 0, 1, 0, i).getTime(), endMs: new Date(2024, 0, 1, 0, i + 25).getTime() }))
+	const abandonedFor = (year: number): IndexedRecord[] => Array.from({ length: 200 }, (_, i) =>
+		rec({ status: 'abandoned', startMs: new Date(year, 5, 1, 0, i).getTime(), endMs: new Date(year, 5, 1, 0, i + 25).getTime() }))
+	test('front fallen satisfy y<=GY+8, k<=1.0 and leaf tip inside viewBox at scale 1.1', () => {
+		let frontSamples = 0
+		for (let year = 2020; year <= 2030; year++) {
+			const records = [...growth, ...abandonedFor(year)]
+			const model = buildOrchardModel({ view: 'orchard', rangeDays: 90, year, warnings: [] }, records, { author: '' })
+			expect(model.stage).toBe(3)
+			for (const f of model.fallen) {
+				if (f.row !== 'front') continue
+				frontSamples++
+				expect(f.y).toBeLessThanOrEqual(ORCHARD_GROUND_Y + 8)
+				expect(f.k).toBeLessThanOrEqual(1.0)
+				// worst-case leaf extent ~12.5 local units, scaled about the ground point
+				const tip = 334 + ((f.y - 334) + 12.5 * f.k) * 1.1
+				expect(tip).toBeLessThanOrEqual(360)
+			}
+		}
+		expect(frontSamples).toBeGreaterThan(100)
+	})
+})
+
+describe('phyllotaxis fallback keeps leaf clearance (C③)', () => {
+	test('tiny canopy forces the fallback; every point clears margin 9', () => {
+		const blobs: [number, number, number, number][] = [[180, 148, 20, 20]]
+		const { pts, kFactor } = placeApples(blobs, ORCHARD_CAP, 42)
+		expect(kFactor).toBe(0.5) // ladder failed → fallback path taken
+		expect(pts).toHaveLength(ORCHARD_CAP)
+		for (const [x, y] of pts) expect(insideCanopy(blobs, x, y, 9)).toBe(true)
 	})
 })
