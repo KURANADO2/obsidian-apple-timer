@@ -1,6 +1,6 @@
 import { App, MarkdownView } from 'obsidian'
 import type { EditorView } from '@codemirror/view'
-import { buildBadgeModel, noteBadgeText, noteBadgeTooltip } from '../records/badges'
+import { badgeModelSignature, buildBadgeModel, noteBadgeText, noteBadgeTooltip } from '../records/badges'
 import type { BadgeModel } from '../records/badges'
 import type { RecordIndex } from '../records/index'
 import type { Settings } from '../settings'
@@ -30,6 +30,9 @@ const TITLE_VAR = '--at-badge-content'
  */
 export class BadgeRegistry implements BadgeViewRegistry {
 	private lastModel: BadgeModel | null = null
+	/** A1: signature of the last EFFECTIVE payload dispatched to editors;
+	 * null = never dispatched. Unchanged → skip the decoration rebuild */
+	private lastDispatchedSig: string | null = null
 	private views = new Set<EditorView>()
 	private dirtyTimerId: number | null = null
 	private titleTimerId: number | null = null
@@ -141,6 +144,7 @@ export class BadgeRegistry implements BadgeViewRegistry {
 		}
 		this.views.clear()
 		this.lastModel = null
+		this.lastDispatchedSig = null
 	}
 
 	private enabled(): boolean {
@@ -160,8 +164,17 @@ export class BadgeRegistry implements BadgeViewRegistry {
 			this.lastModel = model
 			this.syncBodyClass()
 			const effective = this.tasksEnabled() ? model : null
-			for (const view of [...this.views]) {
-				view.dispatch({ effects: badgeRefreshEffect.of(effective) })
+			// A1: dirty propagation covers ANY .md edit — most flushes carry an
+			// unchanged model. Skip the CM dispatch (decoration rebuild) then;
+			// readingPass/titlePass still run (estimate edits, style and switch
+			// changes alter rendering without altering BadgeModel). A switch
+			// flip changes the effective signature, so it always dispatches.
+			const sig = badgeModelSignature(effective)
+			if (sig !== this.lastDispatchedSig) {
+				this.lastDispatchedSig = sig
+				for (const view of [...this.views]) {
+					view.dispatch({ effects: badgeRefreshEffect.of(effective) })
+				}
 			}
 			await readingPass(this.deps.app, model, this.tasksEnabled(), this.deps.getSettings().taskAppleStyle)
 			this.titlePass()

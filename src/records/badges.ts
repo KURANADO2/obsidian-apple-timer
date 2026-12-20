@@ -45,6 +45,30 @@ export function buildBadgeModel(records: SessionRecord[], ownAuthor: string): Ba
 	return model
 }
 
+/**
+ * Deterministic content signature of a badge model (A1, P4 polish): the
+ * flush short-circuit key. Insertion order never matters (paths and task ids
+ * are sorted); any count/minutes change at note or task level changes it.
+ * null (badges off / no model yet) has its own signature.
+ */
+export function badgeModelSignature(model: BadgeModel | null): string {
+	if (model === null) return 'null'
+	const parts: string[] = []
+	for (const path of [...model.keys()].sort()) {
+		const note = model.get(path)
+		if (note === undefined) continue
+		const tasks = [...note.tasks.keys()].sort()
+			.map((id) => {
+				const t = note.tasks.get(id)
+				return t === undefined ? '' : `${id}=${t.count}/${t.minutes}`
+			})
+			.join(',')
+		parts.push(`${path}|${note.count}|${note.minutes}|${tasks}`)
+	}
+	// newline cannot occur in vault paths or block ids — unambiguous separator
+	return parts.join('\n')
+}
+
 /** `🍎 3h 20m` / `🍎 45m` / `🍎 0m` (design §5.5) */
 export function noteBadgeText(b: NoteBadge): string {
 	return `🍎 ${formatHeatmapTotal(b.minutes)}`

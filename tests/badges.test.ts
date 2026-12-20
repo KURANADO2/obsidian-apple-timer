@@ -1,5 +1,6 @@
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
+	badgeModelSignature,
 	buildBadgeModel,
 	collectBadgeTasks,
 	noteBadgeText,
@@ -135,4 +136,31 @@ it('skips fenced fake task lines carrying an estimate', () => {
 	const m = buildBadgeModel([row({ taskPath: 'A.md', taskBlockId: 'apple-x' })], 'me')
 	const lines = ['```', '- [ ] fake (est:: 2) ^apple-x', '```']
 	expect(collectBadgeTasks(lines, m, 'A.md')).toEqual([])
+})
+describe('badgeModelSignature (A1: flush short-circuit key)', () => {
+	const rowsA = [
+		row({ taskPath: 'A.md', taskBlockId: 'apple-x', durationMinutes: 25 }),
+		row({ taskPath: 'B.md', durationMinutes: 10 }),
+	]
+	const rowsB = [
+		row({ taskPath: 'B.md', durationMinutes: 10 }),
+		row({ taskPath: 'A.md', taskBlockId: 'apple-x', durationMinutes: 25 }),
+	]
+	it('insertion order does not change the signature', () => {
+		expect(badgeModelSignature(buildBadgeModel(rowsA, 'me')))
+			.toBe(badgeModelSignature(buildBadgeModel(rowsB, 'me')))
+	})
+	it('null has its own signature', () => {
+		expect(badgeModelSignature(null)).toBe('null')
+	})
+	it('task-level count change changes the signature', () => {
+		const more = [...rowsA, row({ taskPath: 'A.md', taskBlockId: 'apple-x', durationMinutes: 25 })]
+		expect(badgeModelSignature(buildBadgeModel(more, 'me')))
+			.not.toBe(badgeModelSignature(buildBadgeModel(rowsA, 'me')))
+	})
+	it('note minutes change changes the signature', () => {
+		const longer = [row({ taskPath: 'B.md', durationMinutes: 11 }), rowsA[0]]
+		expect(badgeModelSignature(buildBadgeModel(longer, 'me')))
+			.not.toBe(badgeModelSignature(buildBadgeModel(rowsA, 'me')))
+	})
 })
