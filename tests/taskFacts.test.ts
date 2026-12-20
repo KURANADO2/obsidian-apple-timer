@@ -8,6 +8,7 @@ import type { SessionRecord } from '../src/types'
 class FakeFactsIO implements VaultIO {
 	files = new Map<string, { content: string; mtimeMs: number }>()
 	readCalls: string[] = []
+	statCalls: string[] = []
 	readErrors = new Set<string>()
 	statErrors = new Set<string>()
 
@@ -24,6 +25,7 @@ class FakeFactsIO implements VaultIO {
 	}
 
 	async stat(path: string): Promise<{ mtimeMs: number } | null> {
+		this.statCalls.push(path)
 		if (this.statErrors.has(path)) throw new Error(`EIO-stat: ${path}`)
 		const f = this.files.get(path)
 		return f ? { mtimeMs: f.mtimeMs } : null
@@ -168,5 +170,32 @@ describe('TaskFactIndex', () => {
 		idx.invalidateAll()
 		await idx.getFacts(['A.md'])
 		expect(io.readCalls).toEqual(['A.md', 'A.md'])
+	})
+})
+describe('TaskFactIndex inflight coalescing (A2, P4 polish)', () => {
+	test('concurrent getFacts with the same paths share one IO pass', async () => {
+		const io = new FakeFactsIO()
+		io.files.set('A.md', { content: '- [ ] t (est:: 2) ^apple-a\n', mtimeMs: 1 })
+		io.files.set('B.md', { content: '- [x] u (est:: 3) ^apple-b\n', mtimeMs: 1 })
+		const idx = new TaskFactIndex(io)
+		const [r1, r2] = await Promise.all([
+			idx.getFacts(['A.md', 'B.md']),
+			idx.getFacts(['A.md', 'B.md']),
+		])
+		expect(r1).toEqual(r2)
+		expect(io.statCalls.filter((p) => p === 'A.md')).toHaveLength(1)
+		expect(io.statCalls.filter((p) => p === 'B.md')).toHaveLength(1)
+		expect(io.readCalls).toEqual(['A.md', 'B.md'])
+	})
+
+	test('sequential getFacts still re-stats after the inflight clears', async () => {
+		const io = new FakeFactsIO()
+		io.files.set('A.md', { content: '- [ ] t (est:: 2) ^apple-a\n', mtimeMs: 1 })
+		const idx = new TaskFactIndex(io)
+		await idx.getFacts(['A.md'])
+		io.files.set('A.md', { content: '- [ ] t (est:: 5) ^apple-a\n', mtimeMs: 2 })
+		const facts = await idx.getFacts(['A.md'])
+		expect(facts[0].est).toBe(5)
+		expect(io.statCalls.filter((p) => p === 'A.md')).toHaveLength(2)
 	})
 })

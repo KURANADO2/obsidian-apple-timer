@@ -23,15 +23,31 @@ export function anchorPaths(records: SessionRecord[]): string[] {
  * Task-line facts (estimate + checkbox state) for the files that records
  * anchor to — NOT a whole-vault scan (design §3). Same mtime-cache pattern
  * as RecordIndex: stat-only on cache hits, one unreadable file never breaks
- * the rest, vanished files drop out. Deliberately no inflight coalescing:
- * the stats block render is the single caller.
+ * the rest, vanished files drop out. A2 (P4 polish): concurrent getFacts
+ * with the SAME path set share one in-flight load (multiple calibration
+ * blocks render in one dirty pass; anchorPaths is sorted, so the same batch
+ * of records yields the identical key). Different keys do not share — the
+ * per-path cache stays idempotent and pruning only affects cache hits, never
+ * values already returned (RecordIndex inflight precedent).
  */
 export class TaskFactIndex {
 	private cache = new Map<string, { mtimeMs: number; facts: TaskFact[] }>()
+	private inflight: { key: string; promise: Promise<TaskFact[]> } | null = null
 
 	constructor(private io: VaultIO) {}
 
 	async getFacts(paths: string[]): Promise<TaskFact[]> {
+		const key = paths.join('|')
+		if (this.inflight !== null && this.inflight.key === key) return this.inflight.promise
+		const promise = this.load(paths).finally(() => {
+			// clear only OUR entry — a different-key load may have replaced it
+			if (this.inflight?.promise === promise) this.inflight = null
+		})
+		this.inflight = { key, promise }
+		return promise
+	}
+
+	private async load(paths: string[]): Promise<TaskFact[]> {
 		const out: TaskFact[] = []
 		for (const path of paths) {
 			let st: { mtimeMs: number } | null
