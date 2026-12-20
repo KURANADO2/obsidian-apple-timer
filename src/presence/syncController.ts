@@ -12,8 +12,9 @@
  * out-of-scope defects are pinned as-is (B1 join-guard predicate, E5 released
  * banner priority) — see the registry pointers in those tests.
  */
-import { InviteGuest, InviteHost, buildInviteRowModel, hostAllowed, syncFeatureEnabled, type InviteRowModel } from './invite'
-import { buildSlotId, type OutboundSync } from './protocol'
+import { InviteGuest, InviteHost, buildInviteRowModel, hostAllowed, nextFocusMs, syncFeatureEnabled, syncStartTooLate, yieldAction, type InviteRowModel } from './invite'
+import { toLocalStart } from './clockOffset'
+import { buildSlotId, type InviteWire, type OutboundSync } from './protocol'
 import type { SlotEntry } from './peerStore'
 import type { PresenceClock } from './client'
 import type { Settings } from '../settings'
@@ -93,5 +94,68 @@ export class SyncFocusController {
 			mySlotId: buildSlotId(personId, deviceSuffix),
 			syncedInviteId: this.syncedInviteId,
 		})
+	}
+
+	/** create a host invite and arm my own gathering timer (the initiator is a
+	 * participant too — same yield-at-T path). focusMs is the NEXT focus length. */
+	hostInvite(leadMs: number): void {
+		const { personId } = this.deps.getIdentity()
+		if (this.inviteHost === null) this.inviteHost = new InviteHost(personId)
+		const invite = this.inviteHost.create({
+			leadMs,
+			// the NEXT focus length, never the current phase's (final review I1)
+			focusMs: nextFocusMs(this.deps.engine.getSnapshot(), this.deps.getSettings().focusMinutes),
+			nowLocalMs: this.deps.clock.now(),
+			offset: this.syncOffset,
+		})
+		this.scheduleSyncStart(toLocalStart(invite.startAtMs, this.syncOffset), invite)
+		this.deps.notifyPresence()
+		this.deps.refreshUI()
+	}
+
+	/** the single gathering start timer — clear any prior owner first (ownership rule) */
+	private scheduleSyncStart(localStartMs: number, invite: InviteWire): void {
+		this.clearSyncTimer()
+		this.syncTimerInviteId = invite.id
+		const delay = Math.max(0, localStartMs - this.deps.clock.now())
+		this.syncStartTimerId = this.deps.clock.setTimer(() => {
+			this.syncStartTimerId = null
+			this.syncTimerInviteId = null
+			this.handleSyncStart(invite)
+		}, delay)
+	}
+
+	private clearSyncTimer(): void {
+		if (this.syncStartTimerId !== null) {
+			this.deps.clock.clearTimer(this.syncStartTimerId)
+			this.syncStartTimerId = null
+		}
+		this.syncTimerInviteId = null
+	}
+
+	/** gathering instant: yield the current session, then start the synced focus.
+	 * Never checks relay reachability — the commitment is local (anti-goal 5). */
+	private handleSyncStart(invite: InviteWire): void {
+		// machine sleep can overshoot the gathering instant by hours — a stale
+		// commitment lapses silently, never yields a session late (M4 regrade)
+		if (syncStartTooLate(invite, this.deps.clock.now(), this.syncOffset)) {
+			this.inviteGuest.leave()
+			this.inviteGuest.endSynced()
+			this.syncedInviteId = null
+			this.deps.refreshUI()
+			return
+		}
+		this.deps.unlockSound()
+		const action = yieldAction(this.deps.engine.getSnapshot().phase)
+		if (action === 'abandon') this.deps.engine.abandon()
+		else if (action === 'skip-break') this.deps.engine.skipBreak(false)
+		this.deps.engine.editPendingDuration(invite.focusMs)
+		this.deps.engine.startFocus({ title: '', anchor: null })
+		if (this.inviteGuest.state.phase === 'joined' && this.inviteGuest.state.invite?.id === invite.id) {
+			this.inviteGuest.markSynced()
+		}
+		this.syncedInviteId = invite.id
+		this.deps.notifyPresence()
+		this.deps.refreshUI()
 	}
 }
