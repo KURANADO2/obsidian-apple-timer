@@ -39,11 +39,12 @@ describe('bellNote timbre (tubular-bell approximation)', () => {
 })
 
 describe('recipe durations', () => {
-	test('school chimes: 8 notes × 4 partials, notes spaced 0.8s', () => {
+	test('school chimes: 8 notes × 4 partials, 0.8s beat, two empty beats between phrases', () => {
 		for (const id of ['schoolEnd', 'schoolStart'] as const) {
 			expect(RECIPES[id]).toHaveLength(32)
 			const starts = RECIPES[id].filter((_, i) => i % 4 === 0).map((s) => s.start)
-			expect(starts).toEqual([0, 0.8, 1.6, 2.4, 3.2, 4.0, 4.8, 5.6])
+			// 噔～噔～噔～噔～ 空两拍 噔～噔～噔～噔～ (user listening feedback 2026-12-20)
+			expect(starts).toEqual([0, 0.8, 1.6, 2.4, 4.8, 5.6, 6.4, 7.2])
 		}
 	})
 	test('school chimes last 8–10s; every recipe ≤12s; original five stay ≤2s', () => {

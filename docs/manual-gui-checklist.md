@@ -54,10 +54,10 @@
 
 ## 7. 校园钟声与分阶段铃声（school-chime，2026-12-20）
 
-1. 设置 → Sound，分别试听「School chime (class end)」与「School chime (class start)」：音色应似管钟、时长约 8 秒、两句旋律可分辨「下课/上课」
+1. 设置 → Sound，分别试听「School chime (class end)」与「School chime (class start)」：音色应似管钟、时长约 9.6 秒、两句之间空两拍（1.6 秒）、可分辨「下课/上课」
 2. Focus sound 设下课铃、Break sound 设上课铃：专注结束响下课铃；休息结束响上课铃；休息中执行 Skip break 也响上课铃（break-skipped 走 break 音）
 3. Break sound 改回「Same as focus sound」：休息结束与 focus 同音
-4. Repeat 设 5 试听校园钟声：总时长约 42 秒（8 秒 × 5 + 间隔）属预期，不是 bug
+4. Repeat 设 5 试听校园钟声：总时长约 50 秒（9.6 秒 × 5 + 间隔）属预期，不是 bug
 5. 老数据兼容：用升级前的 data.json（无 breakSound 字段）加载，休息结束照常响 focus 音
 6. 两行各自的 Preview 按钮只响本行选中的音，互不串音
 

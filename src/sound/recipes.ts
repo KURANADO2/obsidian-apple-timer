@@ -1,7 +1,8 @@
 /**
  * Pure builtin sound recipes — zero obsidian imports (design 2026-12-20).
- * Short sounds stay within 0.5–2s; school chimes run ~8s (two Westminster
- * phrases), hard cap 12s. Distinct timbres, envelopes avoid clicks.
+ * Short sounds stay within 0.5–2s; school chimes run ~9.6s (two Westminster
+ * phrases with a two-beat rest between), hard cap 12s. Distinct timbres,
+ * envelopes avoid clicks.
  */
 
 export type BuiltinSoundId = 'chime' | 'bell' | 'marimba' | 'digital' | 'soft' | 'schoolEnd' | 'schoolStart'
@@ -35,10 +36,13 @@ const B3 = 246.94, E4 = 329.63, Fs4 = 369.99, Gs4 = 415.30
 export const SCHOOL_END_NOTES = [Gs4, E4, Fs4, B3, Gs4, Fs4, E4, B3]   // quarter 4 → 1
 export const SCHOOL_START_NOTES = [E4, Gs4, Fs4, B3, E4, Fs4, Gs4, E4] // quarter 2 → 3
 const NOTE_GAP_SEC = 0.8
+/** two empty beats between the phrases: 噔～噔～噔～噔～ 空两拍 噔～噔～噔～噔～ (user listening feedback 2026-12-20) */
+const PHRASE_REST_BEATS = 2
 
 /** note onset rounded to ms so 0.8s steps stay exact decimals (0.8*3 drifts in FP) */
 function noteStart(i: number): number {
-	return Math.round(i * NOTE_GAP_SEC * 1000) / 1000
+	const beat = i + (i >= 4 ? PHRASE_REST_BEATS : 0)
+	return Math.round(beat * NOTE_GAP_SEC * 1000) / 1000
 }
 
 /** one tubular-bell strike: fundamental + octave + twelfth + fast strike transient */
