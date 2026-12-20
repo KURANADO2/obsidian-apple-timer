@@ -131,8 +131,8 @@ function makeShell(views: TimerView[], engine: TimerEngine, settings: Settings) 
 	p.snapshots = { save: async () => {} }
 	p.statsBlocks = { markDirty: () => { counters.dirtyMarks++ } }
 	p.badges = { markDirty: () => {} }
-	p.recordIndex = { invalidateAll: () => {} }
-	p.store = { readToday: async () => { counters.baselineReads++; return '' } }
+	p.recordIndex = { invalidateAll: () => {}, getAllRecords: async () => { counters.baselineReads++; return [] } }
+	p.store = { readToday: async () => '' }
 	// presence hot restart is covered by its own tests; keep the shell offline
 	p.startPresence = () => {}
 	p.stopPresence = () => {}

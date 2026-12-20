@@ -48,7 +48,7 @@ function makeShell(settings: Settings) {
 	p.deviceSuffix = 'dev1'
 	p.presenceSlots = []
 	p.statusBar = { update: () => {}, setVisible: () => {} }
-	p.recordIndex = { invalidateAll: () => {} }
+	p.recordIndex = { invalidateAll: () => {}, getAllRecords: async () => [] }
 	p.statsBlocks = { markDirty: () => {} }
 	p.badges = { markDirty: () => {} }
 	p.store = { readToday: async () => '', write: async () => {} }

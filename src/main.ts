@@ -24,7 +24,7 @@ import {
 } from './presence/protocol'
 import { executePlan, planCopies, pruneCopiedKeys } from './presence/peerCopy'
 import { parseRecordLines } from './records/format'
-import { RecordIndex } from './records/index'
+import { RecordIndex, type IndexedRecord } from './records/index'
 import { buildRecentReasons } from './records/interruptions'
 import { TaskFactIndex } from './records/taskFacts'
 import { todayStats as computeTodayStats } from './records/stats'
@@ -926,15 +926,20 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			// while this read is in flight. Applying the pre-write snapshot would
 			// clobber that increment. Re-read while a completion landed during the
 			// read (bounded — the window is microscopic, one re-read normally wins).
-			let content: string
+			// B (P4 polish 2026-12-20): the baseline reads the WHOLE-FOLDER index,
+			// same source as the heatmap — mixed layouts after a rotation change
+			// and cross-file dedupe stay consistent. An unconfigured (empty)
+			// recordFolder short-circuits the index to [], zeroing the panel exactly
+			// like the heatmap. The sync getTodayStats shape is unchanged.
+			let records: IndexedRecord[]
 			let gen: number
 			let tries = 0
 			do {
 				gen = this.todayStatsGen
-				content = await this.store.readToday(now)
+				records = await this.recordIndex.getAllRecords()
 				tries++
 			} while (this.todayStatsGen !== gen && tries < 4)
-			this.todayStats = computeTodayStats(parseRecordLines(content), now, this.settings.author)
+			this.todayStats = computeTodayStats(records, now, this.settings.author)
 		} catch (e) {
 			// a broken/unreachable log must not break startup — the panel shows zeros
 			console.warn('Apple Timer: could not load today stats baseline', e)
