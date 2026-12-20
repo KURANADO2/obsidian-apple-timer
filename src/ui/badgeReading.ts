@@ -137,8 +137,11 @@ export async function readingPass(app: App, model: BadgeModel | null, enabled: b
 					const src = lines[lineStart + dl]
 					if (src === undefined) return
 					li.classList.toggle('at-child-line', isAppleChildLine(src))
-					// estimate text stripping is orthogonal to the badge switches too
-					stripEstimateText(li)
+					// estimate text stripping is orthogonal to the badge switches too.
+					// A3: the literal '(est::' prefix is invariant in EST_FIELD_RE
+					// (compact variant included) — skip the walker for the ~99% of
+					// items without it; code/pre rejection inside stays authoritative
+					if (li.textContent.includes('(est::')) stripEstimateText(li)
 				})
 			})
 		})
