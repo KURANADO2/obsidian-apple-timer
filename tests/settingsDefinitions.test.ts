@@ -84,11 +84,22 @@ describe('declarative definitions — six sections (task 3)', () => {
 		expect(actual).toEqual(expected)
 	})
 
-	test('all 7 sliders show the inline value (displayFormat renders the number)', () => {
-		const { tab } = makeTab()
+	test('all 7 sliders show the inline value with unit suffixes', () => {
+		const { tab, host } = makeTab()
 		const sliders = controlDefs(tab).filter((d: any) => d.control.type === 'slider')
 		expect(sliders).toHaveLength(7)
-		for (const slider of sliders) expect(slider.control.displayFormat(42)).toBe('42')
+		const byKey = (k: string) => controlDefs(tab).find((d: any) => d.control.key === k).control
+		// normal mode: durations read in minutes
+		expect(byKey('focusMinutes').displayFormat(25)).toBe('25min')
+		expect(byKey('shortBreakMinutes').displayFormat(5)).toBe('5min')
+		expect(byKey('longBreakMinutes').displayFormat(15)).toBe('15min')
+		expect(byKey('longBreakInterval').displayFormat(4)).toBe('4') // dimensionless count, desc gives context
+		expect(byKey('volume').displayFormat(70)).toBe('70%')
+		expect(byKey('soundRepeat').displayFormat(3)).toBe('3×')
+		expect(byKey('soundGapSec').displayFormat(0.5)).toBe('0.5s')
+		// secondsMode flips the duration unit to seconds (read live)
+		host.settings.secondsMode = true
+		expect(byKey('focusMinutes').displayFormat(1500)).toBe('1500s')
 	})
 
 	test('duration slider limits follow secondsMode at definition-build time', () => {

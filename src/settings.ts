@@ -210,18 +210,20 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 		return { name, desc, control: { type: 'dropdown', key, options } }
 	}
 
-	private sliderDef(name: string, desc: string, key: ControlKey, min: number, max: number, step: number): SettingDefinitionControl {
-		// show the inline value so the user can read the current setting (e.g. volume).
-		// P2 set this to () => '' to match the old imperative look (which never showed
-		// a value) — that perpetuated a usability gap; restored 2026-12-20 (user report).
-		// displayFormat is 1.13.1+; on exactly 1.13.0 the framework ignores it and shows
-		// its own default value readout anyway. Units live in each setting's desc.
-		return { name, desc, control: { type: 'slider', key, min, max, step, displayFormat: (v: number) => String(v) } }
+	private sliderDef(name: string, desc: string, key: ControlKey, min: number, max: number, step: number, format: (v: number) => string = (v) => String(v)): SettingDefinitionControl {
+		// show the inline value with a unit suffix so the user can read the current
+		// setting (e.g. volume 70%). P2 hid it (() => '') to match the old imperative
+		// look — a usability gap, restored 2026-12-20; unit suffixes added same day.
+		// displayFormat is 1.13.1+; on exactly 1.13.0 the framework ignores it and
+		// shows its own default value readout anyway.
+		return { name, desc, control: { type: 'slider', key, min, max, step, displayFormat: format } }
 	}
 
 	getSettingDefinitions(): SettingDefinitionItem[] {
 		const focusSpec = durationSliderSpec(this.s.secondsMode, 'focus')
 		const breakSpec = durationSliderSpec(this.s.secondsMode, 'break')
+		// duration unit follows secondsMode live (definitions rebuild on toggle anyway)
+		const durationFormat = (v: number): string => `${v}${this.s.secondsMode ? 's' : 'min'}`
 		return [
 			{
 				type: 'group',
@@ -231,9 +233,9 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						'Duration sliders use seconds instead of minutes for fast end-to-end testing. '
 						+ 'Numbers keep their value and change unit when toggled — reset your durations after switching back',
 						'secondsMode'),
-					this.sliderDef('Focus duration', 'Length of a focus session, in minutes', 'focusMinutes', focusSpec.min, focusSpec.max, focusSpec.step),
-					this.sliderDef('Short break duration', 'Length of a short break, in minutes', 'shortBreakMinutes', breakSpec.min, breakSpec.max, breakSpec.step),
-					this.sliderDef('Long break duration', 'Length of a long break, in minutes', 'longBreakMinutes', breakSpec.min, breakSpec.max, breakSpec.step),
+					this.sliderDef('Focus duration', 'Length of a focus session, in minutes', 'focusMinutes', focusSpec.min, focusSpec.max, focusSpec.step, durationFormat),
+					this.sliderDef('Short break duration', 'Length of a short break, in minutes', 'shortBreakMinutes', breakSpec.min, breakSpec.max, breakSpec.step, durationFormat),
+					this.sliderDef('Long break duration', 'Length of a long break, in minutes', 'longBreakMinutes', breakSpec.min, breakSpec.max, breakSpec.step, durationFormat),
 					this.sliderDef('Long break interval', 'Take a long break every N focus sessions', 'longBreakInterval', 2, 8, 1),
 				],
 			},
@@ -303,9 +305,9 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 							)
 						},
 					},
-					this.sliderDef('Volume', 'Playback volume for the alert sound', 'volume', 0, 100, 1),
-					this.sliderDef('Repeat', 'Play the alert sound this many times, with a short gap between plays', 'soundRepeat', REPEAT_MIN, REPEAT_MAX, 1),
-					this.sliderDef('Repeat gap', 'Silence between repeat plays, in seconds', 'soundGapSec', GAP_MIN_SEC, GAP_MAX_SEC, 0.1),
+					this.sliderDef('Volume', 'Playback volume for the alert sound', 'volume', 0, 100, 1, (v) => `${v}%`),
+					this.sliderDef('Repeat', 'Play the alert sound this many times, with a short gap between plays', 'soundRepeat', REPEAT_MIN, REPEAT_MAX, 1, (v) => `${v}×`),
+					this.sliderDef('Repeat gap', 'Silence between repeat plays, in seconds', 'soundGapSec', GAP_MIN_SEC, GAP_MAX_SEC, 0.1, (v) => `${v}s`),
 					this.toggleDef('Also alert on break end', 'Play a sound when a break ends, too', 'notifyBreakEnd'),
 					this.toggleDef('System notification', 'Show a desktop notification when a session ends (desktop only; disabled gracefully on mobile)', 'systemNotification'),
 				],

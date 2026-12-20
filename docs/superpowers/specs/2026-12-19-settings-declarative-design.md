@@ -83,7 +83,7 @@
 
 **已知版本差异（用户 2026-12-19 拍板）**：displayFormat 是 1.13.1+ API，minAppVersion 保持 1.13.0——恰好运行 1.13.0 的机器上框架忽略该属性，slider 旁会显示内联数字，纯观感差异、功能零影响；1.13.1+ 完全一致。不做 CSS 兜底（依赖 Obsidian 内部类名，随版本漂移）。
 
-**2026-12-20 修订（用户实测反馈推翻上述决策）**：「置空保持观感一致」把旧版的一个 usability 缺口（滑杆读不出当前值，例如音量）当成要保真的「现状」，判断失误——新框架免费给的数值显示不该为了对齐旧版缺陷而关掉。已改为 `displayFormat: (v) => String(v)` 恢复全部 7 个 slider 的内联数值读出；钉住测试 settingsDefinitions.test.ts 同步从「隐藏数值」改为「显示数值」（displayFormat(42)==='42'）。单位仍在各项 desc。1.13.0 行为不变（框架本就显示）。
+**2026-12-20 修订（用户实测反馈推翻上述决策）**：「置空保持观感一致」把旧版的一个 usability 缺口（滑杆读不出当前值，例如音量）当成要保真的「现状」，判断失误——新框架免费给的数值显示不该为了对齐旧版缺陷而关掉。已改为 `displayFormat: (v) => String(v)` 恢复全部 7 个 slider 的内联数值读出；钉住测试 settingsDefinitions.test.ts 同步从「隐藏数值」改为「显示数值」（displayFormat(42)==='42'）。单位仍在各项 desc。1.13.0 行为不变（框架本就显示）。同日二次修订（用户要求带单位）：sliderDef 增 format 参数，Volume→「70%」、Repeat→「3×」、gap→「0.5s」、三个时长→「25min」（secondsMode 下「1500s」随当前单位）、Long break interval 保持纯数字（无量纲计数）；测试改逐键单位断言。
 
 ### 5.2 6 个 render 兜底行（control 一行一控件装不下）
 
