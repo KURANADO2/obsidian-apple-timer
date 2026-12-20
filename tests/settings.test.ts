@@ -8,7 +8,7 @@ test('defaults match spec section 9', () => {
 		autoStartBreak: false, autoStartFocus: false,
 		enableLogging: true, recordFolder: 'Apple', rotation: 'monthly',
 		writeTaskChildLine: true, autoBlockId: true, askWrapUpNote: true,
-		enableSound: true, sound: 'chime', volume: 70, soundRepeat: 1, soundGapSec: 0.5, notifyBreakEnd: true, systemNotification: false,
+		enableSound: true, sound: 'chime', breakSound: 'same', volume: 70, soundRepeat: 1, soundGapSec: 0.5, notifyBreakEnd: true, systemNotification: false,
 		showStatusBar: true, author: '',
 		secondsMode: false,
 		showAttentionBadges: true, showTaskApples: true, taskAppleStyle: 'multiplier',
@@ -62,6 +62,11 @@ describe('resetToDefaults', () => {
 			recordFolder: 'Apple', rotation: 'monthly', showStatusBar: true, askWrapUpNote: true,
 			enablePresence: false, pollIntervalSec: 3,
 		})
+	})
+
+	test('breakSound returns to same-as-focus', () => {
+		const current: Settings = { ...DEFAULT_SETTINGS, breakSound: 'schoolEnd' }
+		expect(resetToDefaults(current).breakSound).toBe('same')
 	})
 
 	test('identity and pairing fields are kept', () => {

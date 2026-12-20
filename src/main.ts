@@ -30,7 +30,7 @@ import { TaskFactIndex } from './records/taskFacts'
 import { todayStats as computeTodayStats } from './records/stats'
 import { obsidianVaultIO, RecordStore } from './records/store'
 import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from './settings'
-import { notifySystem, SoundPlayer } from './sound/sound'
+import { notifySystem, SoundPlayer, type SoundPhase } from './sound/sound'
 import { TimerEngine } from './timer/engine'
 import { clampDurationMs } from './timer/duration'
 import { ExpiredSessionModal } from './ui/restartModal'
@@ -617,8 +617,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	}
 
 	/** settings-page Preview button */
-	async previewSound(): Promise<void> {
-		await this.sound.preview(this.settings)
+	async previewSound(phase: SoundPhase = 'focus'): Promise<void> {
+		await this.sound.preview(this.settings, phase)
 	}
 
 	// ---- presence wiring (design §9.4) ----
@@ -1030,7 +1030,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 					}
 				}
 				if (event.type === 'focus-completed') {
-					await this.sound.playSettingSound(s)
+					await this.sound.playSettingSound(s, 'focus')
 					if (shouldNotifySystem(event.type, s)) {
 						notifySystem('Apple Timer', 'Focus session completed')
 					}
@@ -1050,7 +1050,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				}
 				// playSettingSound honors the enableSound master switch itself
 				if (s.notifyBreakEnd) {
-					await this.sound.playSettingSound(s)
+					await this.sound.playSettingSound(s, 'break')
 				}
 				if (shouldNotifySystem(event.type, s)) {
 					notifySystem('Apple Timer', 'Break finished')
@@ -1059,7 +1059,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			}
 			case 'break-skipped': {
 				if (s.notifyBreakEnd) {
-					await this.sound.playSettingSound(s)
+					await this.sound.playSettingSound(s, 'break')
 				}
 				break
 			}

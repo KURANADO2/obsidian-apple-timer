@@ -7,6 +7,14 @@ import { RECIPES, isBuiltinSoundId, type BuiltinSoundId, type ToneSpec } from '.
 // so existing import paths (settings.ts, tests) keep working
 export { BUILTIN_SOUNDS, isBuiltinSoundId, type BuiltinSoundId } from './recipes'
 
+/** which session phase an alert belongs to (design 2026-12-20) */
+export type SoundPhase = 'focus' | 'break'
+
+/** break-end sound selection: 'same' (or legacy missing/empty) follows the focus sound */
+export function resolveBreakSound(s: Settings): string {
+	return s.breakSound && s.breakSound !== 'same' ? s.breakSound : s.sound
+}
+
 export const AUDIO_EXTENSIONS = ['mp3', 'wav', 'ogg', 'm4a', 'webm']
 
 export function listAudioFiles(vault: Vault): TFile[] {
@@ -88,14 +96,14 @@ export class SoundPlayer {
 		}
 	}
 
-	async playSettingSound(s: Settings): Promise<void> {
+	async playSettingSound(s: Settings, phase: SoundPhase = 'focus'): Promise<void> {
 		if (!s.enableSound) return
-		await this.playSelected(s)
+		await this.playSelected(s, phase)
 	}
 
 	/** same as playSettingSound but ignores the enableSound master switch */
-	async preview(s: Settings): Promise<void> {
-		await this.playSelected(s)
+	async preview(s: Settings, phase: SoundPhase = 'focus'): Promise<void> {
+		await this.playSelected(s, phase)
 	}
 
 	/** silence everything immediately, including pre-scheduled future rounds (plugin unload) */
@@ -103,13 +111,14 @@ export class SoundPlayer {
 		this.cancelPrevious()
 	}
 
-	private async playSelected(s: Settings): Promise<void> {
+	private async playSelected(s: Settings, phase: SoundPhase): Promise<void> {
 		const repeat = clampRepeat(s.soundRepeat)
 		const gap = clampGap(s.soundGapSec)
-		if (isBuiltinSoundId(s.sound)) {
-			await this.playBuiltin(s.sound, s.volume, repeat, gap)
+		const id = phase === 'break' ? resolveBreakSound(s) : s.sound
+		if (isBuiltinSoundId(id)) {
+			await this.playBuiltin(id, s.volume, repeat, gap)
 		} else {
-			await this.playFile(s.sound, s.volume, repeat, gap)
+			await this.playFile(id, s.volume, repeat, gap)
 		}
 	}
 

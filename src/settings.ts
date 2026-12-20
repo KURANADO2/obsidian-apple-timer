@@ -8,6 +8,7 @@ import {
 	BUILTIN_SOUNDS,
 	listAudioFiles,
 	requestSystemNotificationPermission,
+	type SoundPhase,
 } from './sound/sound'
 import { GAP_MAX_SEC, GAP_MIN_SEC, REPEAT_MAX, REPEAT_MIN } from './sound/schedule'
 import { durationSliderSpec, type DurationSliderSpec } from './timer/duration'
@@ -51,6 +52,8 @@ export interface Settings {
 	// Sound
 	enableSound: boolean
 	sound: string
+	/** break-end sound; 'same' follows the focus sound (design 2026-12-20) */
+	breakSound: string
 	volume: number
 	/** alert sound repeat count, 1–5 (spec 2026-12-09) */
 	soundRepeat: number
@@ -105,6 +108,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	askWrapUpNote: true,
 	enableSound: true,
 	sound: 'chime',
+	breakSound: 'same',
 	volume: 70,
 	soundRepeat: 1,
 	soundGapSec: 0.5,
@@ -158,7 +162,7 @@ export function resetToDefaults(current: Settings): Settings {
 export interface SettingsHost extends Plugin {
 	settings: Settings
 	saveSettings(): Promise<void>
-	previewSound?(): Promise<void>
+	previewSound?(phase?: SoundPhase): Promise<void>
 	/** person-level roster for the Presence member list: contacts ∪ discovered */
 	getPresenceMembers?(): Array<{ personId: string; name: string }>
 	/** returns the copied string, or null when relay URL/token are not configured */
