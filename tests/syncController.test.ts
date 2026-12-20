@@ -388,6 +388,13 @@ describe('引擎事件（F1）', () => {
 		ctrl.onEngineEvent({ type: 'focus-completed' } as any)
 		expect(ctrl.outbound().synced).toBeUndefined(); expect(calls.notify).toBe(n + 1)
 	})
+	test('focus-abandoned 同样清 synced 标记＋endSynced＋notify（F1 对称分支）', () => {
+		const { ctrl, clock, calls } = makeController()
+		ctrl.hostInvite(60_000); clock.advance(60_000) // synced
+		const n = calls.notify
+		ctrl.onEngineEvent({ type: 'focus-abandoned' } as any)
+		expect(ctrl.outbound().synced).toBeUndefined(); expect(calls.notify).toBe(n + 1)
+	})
 	test('其他事件/标记已空 → 全 no-op（notify 不增）', () => {
 		const { ctrl, calls } = makeController()
 		ctrl.onEngineEvent({ type: 'focus-started' } as any)
