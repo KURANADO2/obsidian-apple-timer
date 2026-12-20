@@ -1,0 +1,57 @@
+# 人工 GUI 验证清单（真人/真机执行）
+
+整理自待办登记簿「2026-12-01 GUI 验证剩余手动项」：CDP 自动化已覆盖 40+ 项，以下 6 项只能真人感知或真机执行，**由用户亲自做**，对应台账条目保持 open。本文档只是可执行清单（P4 整理，2026-12-20），不是执行记录。
+
+## 环境准备
+
+- dev-vault 在主仓库根目录：`dev-vault/.obsidian/plugins/apple-timer` 是指向主仓根的符号链接，Obsidian 直接打开 dev-vault 即可加载当前构建（改代码后先 `npm run build`，再在 Obsidian 里 disable/enable apple-timer 重载）
+- 测试夹具保留在 dev-vault：`Tasks Test.md`（任务锚点/估算）、`DV Test.md`（dataview 渲染）、`test-sound.wav`（自定义音）
+- 如需 CDP 自动化辅助：`/tmp/at-gui/cdp.mjs`（Obsidian 加 `--remote-debugging-port=9222` 启动；**须用户同意**，用完以普通方式重启 Obsidian 关闭端口；禁调 view.setMode，切预览走 toggle-preview 命令）
+
+## 1. 五种内置音听感区分度与刺耳度
+
+1. 设置 → Apple Timer → Sound，逐一试听 5 种内置音（Preview 按钮）
+2. 判断：两两能否区分（尤其短促音之间）；最大音量下是否刺耳；Repeat×3 连播是否烦躁
+3. 顺手用 `test-sound.wav` 验证自定义音路径
+4. 记录：哪几种音需要调整（音高/时长/包络），反馈给后续打磨单
+
+## 2. 桌面系统通知肉眼可见
+
+1. 设置开启 System notification，完成一次专注（可把时长调到 1 分钟级）
+2. 到点后肉眼确认 macOS 通知中心弹出「Apple Timer / Focus session completed」
+3. 休息结束同理（Also alert on break end 开启时）
+4. 勿扰模式下的行为顺带观察（系统级降级，非插件缺陷）
+
+## 3. Minimal 主题下外观
+
+1. 切换 Minimal 主题（明/暗各一遍）
+2. 检查：标题徽章、任务行尾 🍎/🎯 徽章、面板圆环/小树枝、apple-stats 热力图/果园/周果园、设置页滑杆数值
+3. 已知不修项（勿当 bug 重查）：记录行 🍎 是 Dataview 芯片，被 Minimal 缩小 2px；徽章苹果 1em 不受影响（用户 2026-12 拍板不修）
+4. 截图留档，发现新问题登记 followups
+
+## 4. 移动端抽查（iOS / Android）
+
+真机安装当前构建（BRAT 或手动三文件），重点：
+
+- **声音解锁**：首次触摸 Start 后到点是否有声（iOS 无用户手势则静音，属 documented degradation）
+- **后台计时**：锁屏/切后台到点，回前台后状态是否正确（过期弹框/补记路径）
+- **窄屏面板**：300px 级宽度下圆环/按钮/今日小结不溢出不截断
+- **触摸目标**：按钮/果园果/热力图格子可点中（果园果现已带 role=button，读屏可达）
+- Presence/同步专注在移动端的轮询与通知（如启用 relay）
+
+## 5. 跨日后今日小结归零
+
+1. 完成若干专注，记下今日小结数字
+2. 改系统日期到次日（或隔夜自然跨日），回 Obsidian
+3. 确认：今日小结立即归零，随后异步基线刷新（P4 后基线走 RecordIndex 全量索引，与热力图同源）；昨日热力图格子数字不变
+4. 顺带核对：面板今日数与 apple-stats 热力图「今天」格一致（含当天中途改 rotation 的场景）
+
+## 6. skip-break 命令活体点击
+
+1. 完成一次专注进入休息
+2. 命令面板执行「Skip break」
+3. 确认：休息立即结束回到 idle（或 autoStart 开启时直接开始下一段专注）；引擎侧已有单测，此处只验命令接线活体
+
+## 完成后
+
+把结果（通过/问题清单）反馈给会话，由会话更新登记簿「GUI 验证剩余手动项」条目；发现的新问题按登记规则另立 [open] 条目。

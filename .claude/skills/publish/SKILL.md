@@ -54,7 +54,7 @@ EnterWorktree（名字如 `release-<version>`）→ 同步改三处：
 ```bash
 npm ci                    # 新工作树没有 node_modules，必须先装依赖
 npm test && npm run build
-TZ=UTC npm test   # 项目约定：涉时区断言在 UTC 下复跑（CI runner 是 UTC）
+TZ=UTC npm test   # 复跑确认确定性（env.TZ 已钉死，外部变量不生效；多 TZ 实证需临时 config 覆盖 env.TZ）
 ```
 
 全绿后提交 `chore(release): <version>`（只挑这三个文件）。本地测试通过 ≠ CI 通过；ci.yml 虽在每次 push main 时把关，但它在推送之后才跑，所以这一步不能省。
