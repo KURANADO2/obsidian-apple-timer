@@ -1,25 +1,16 @@
 import type { App, TFile, Vault } from 'obsidian'
 import type { Settings } from '../settings'
 import { DEFAULT_GAP_SEC, clampGap, clampRepeat, maxToneEnd, repeatOffsets } from './schedule'
+import { RECIPES, isBuiltinSoundId, type BuiltinSoundId, type ToneSpec } from './recipes'
 
-export type BuiltinSoundId = 'chime' | 'bell' | 'marimba' | 'digital' | 'soft'
-
-export const BUILTIN_SOUNDS: { id: BuiltinSoundId; label: string }[] = [
-	{ id: 'chime', label: 'Chime' },
-	{ id: 'bell', label: 'Bell' },
-	{ id: 'marimba', label: 'Marimba' },
-	{ id: 'digital', label: 'Digital' },
-	{ id: 'soft', label: 'Soft' },
-]
+// recipe data lives in the pure recipes module (design 2026-12-20); re-exported
+// so existing import paths (settings.ts, tests) keep working
+export { BUILTIN_SOUNDS, isBuiltinSoundId, type BuiltinSoundId } from './recipes'
 
 export const AUDIO_EXTENSIONS = ['mp3', 'wav', 'ogg', 'm4a', 'webm']
 
 export function listAudioFiles(vault: Vault): TFile[] {
 	return vault.getFiles().filter((f) => AUDIO_EXTENSIONS.includes(f.extension.toLowerCase()))
-}
-
-export function isBuiltinSoundId(id: string): id is BuiltinSoundId {
-	return BUILTIN_SOUNDS.some((b) => b.id === id)
 }
 
 function getAudioContextCtor(): (typeof AudioContext) | null {
@@ -33,42 +24,6 @@ function getAudioContextCtor(): (typeof AudioContext) | null {
 
 function clampVolume(volumePct: number): number {
 	return Math.min(1, Math.max(0, volumePct / 100))
-}
-
-interface ToneSpec {
-	type: OscillatorType
-	freq: number
-	start: number
-	attack: number
-	decay: number
-	peak: number
-	lowpassHz?: number
-}
-
-// Each recipe stays within 0.5–2s, distinct in timbre, envelopes avoid clicks (spec §13.1).
-const RECIPES: Record<BuiltinSoundId, ToneSpec[]> = {
-	chime: [
-		{ type: 'sine', freq: 880.0, start: 0, attack: 0.01, decay: 1.2, peak: 0.5 },
-		{ type: 'sine', freq: 1318.5, start: 0.02, attack: 0.01, decay: 0.9, peak: 0.22 },
-	],
-	bell: [
-		{ type: 'sine', freq: 659.25, start: 0, attack: 0.005, decay: 1.8, peak: 0.45 },
-		{ type: 'sine', freq: 1648.1, start: 0, attack: 0.005, decay: 0.8, peak: 0.12 },
-		{ type: 'sine', freq: 2637.0, start: 0, attack: 0.005, decay: 0.4, peak: 0.06 },
-	],
-	marimba: [
-		{ type: 'triangle', freq: 392.0, start: 0, attack: 0.005, decay: 0.35, peak: 0.6 },
-		{ type: 'sine', freq: 784.0, start: 0, attack: 0.005, decay: 0.25, peak: 0.15 },
-	],
-	digital: [
-		{ type: 'square', freq: 987.77, start: 0.0, attack: 0.005, decay: 0.1, peak: 0.14, lowpassHz: 3000 },
-		{ type: 'square', freq: 987.77, start: 0.18, attack: 0.005, decay: 0.1, peak: 0.14, lowpassHz: 3000 },
-		{ type: 'square', freq: 1318.5, start: 0.36, attack: 0.005, decay: 0.16, peak: 0.14, lowpassHz: 3000 },
-	],
-	soft: [
-		{ type: 'sine', freq: 523.25, start: 0, attack: 0.12, decay: 1.0, peak: 0.35 },
-		{ type: 'sine', freq: 659.25, start: 0.04, attack: 0.12, decay: 1.0, peak: 0.2 },
-	],
 }
 
 export class SoundPlayer {
