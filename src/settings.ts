@@ -318,7 +318,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				items: [
 					this.toggleDef('Show status bar timer', 'Display a compact countdown in the status bar', 'showStatusBar'),
 					this.toggleDef('Show attention badges', 'Cumulative focus time beside note titles and apple counts at task line ends', 'showAttentionBadges'),
-					this.toggleDef('Show apple counts on task lines', 'Cumulative completed-session apples at the end of anchored task lines', 'showTaskApples'),
+					this.toggleDef('Show apple counts on task lines', 'Cumulative completed-session apples at the end of anchored task lines; turning this off also hides the 🎯 estimate badge', 'showTaskApples'),
 					this.dropdownDef('Task apple style', 'How the task apple count is drawn', 'taskAppleStyle', {
 						multiplier: 'Multiplier (🍎×3)',
 						repeat: 'Repeated apples (🍎🍎)',

@@ -314,7 +314,7 @@ describe('presence, members, pairing, restore (task 4)', () => {
 			['System notification', 'Show a desktop notification when a session ends (desktop only; disabled gracefully on mobile)'],
 			['Show status bar timer', 'Display a compact countdown in the status bar'],
 			['Show attention badges', 'Cumulative focus time beside note titles and apple counts at task line ends'],
-			['Show apple counts on task lines', 'Cumulative completed-session apples at the end of anchored task lines'],
+			['Show apple counts on task lines', 'Cumulative completed-session apples at the end of anchored task lines; turning this off also hides the 🎯 estimate badge'],
 			['Task apple style', 'How the task apple count is drawn'],
 			['Cycle display', "How the current cycle's progress is drawn"],
 			['Author name', 'Optional. Written as the author field in log records (for shared-vault setups)'],
