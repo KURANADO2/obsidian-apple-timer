@@ -13,7 +13,7 @@
  * banner priority) — see the registry pointers in those tests.
  */
 import { InviteGuest, InviteHost, buildInviteRowModel, hostAllowed, nextFocusMs, syncFeatureEnabled, syncStartTooLate, yieldAction, type InviteRowModel } from './invite'
-import { toLocalStart } from './clockOffset'
+import { estimateOffset, toLocalStart } from './clockOffset'
 import { buildSlotId, type InviteWire, type OutboundSync } from './protocol'
 import type { SlotEntry } from './peerStore'
 import type { PresenceClock } from './client'
@@ -157,5 +157,74 @@ export class SyncFocusController {
 		this.syncedInviteId = invite.id
 		this.deps.notifyPresence()
 		this.deps.refreshUI()
+	}
+
+	/** the four row actions (join/leave/ignore/cancel) — verbatim from the former
+	 * syncInviteAction, including the single-timer ownership rules */
+	action(a: 'join' | 'leave' | 'ignore' | 'cancel'): void {
+		const now = this.deps.clock.now()
+		if (a === 'join') {
+			// join guard (§13.2.3): a live host invite owns the single start timer;
+			// in the clock-drift window the host row is gone but the timer is not —
+			// joining then would swap my own gathering for someone else's
+			if (this.inviteHost?.liveInvite(now, this.syncOffset) != null) {
+				this.deps.refreshUI()
+				return
+			}
+			if (this.inviteGuest.join(now, this.syncOffset)) {
+				const local = this.inviteGuest.localStartMs(this.syncOffset)
+				const inv = this.inviteGuest.state.invite
+				if (local !== null && inv !== null) this.scheduleSyncStart(local, inv)
+				this.deps.notifyPresence()
+			}
+		} else if (a === 'leave') {
+			const invId = this.inviteGuest.state.invite?.id ?? null
+			this.inviteGuest.leave()
+			// mid-session Leave (synced row, host or joiner): exit the group but
+			// keep the running focus — drop the synced marker so peers stop counting me
+			this.inviteGuest.endSynced()
+			this.syncedInviteId = null
+			if (this.syncTimerInviteId === invId) this.clearSyncTimer()
+			this.deps.notifyPresence()
+		} else if (a === 'ignore') {
+			this.inviteGuest.ignore()
+		} else {
+			// cancel clears only the HOST's own timer — a guest commitment's
+			// timer must survive (final review I3, ownership rule)
+			const hostInvId = this.inviteHost?.activeInvite()?.id ?? null
+			this.inviteHost?.cancel(now, this.syncOffset)
+			if (this.syncTimerInviteId === hostInvId) this.clearSyncTimer()
+			this.deps.notifyPresence()
+		}
+		this.deps.refreshUI()
+	}
+
+	/** called by main AFTER upsertSlots on every fresh room: clock-offset sample,
+	 * guest state advance, release detection (own-timer ownership), banner timer.
+	 * Own network down = no onRoom = commitment kept (§6.11). */
+	onRoom(relayNow: number): void {
+		const now = this.deps.clock.now()
+		// sync-focus: clock-offset sample on every FRESH room
+		this.syncOffset = estimateOffset(now, relayNow) ?? this.syncOffset
+		const guestBefore = this.inviteGuest.state.phase
+		const guestInviteId = this.inviteGuest.state.invite?.id ?? null
+		const s = this.deps.getSettings()
+		this.inviteGuest.onRoom(this.deps.getSlots(), this.deps.getIdentity().personId, now, {
+			pollIntervalMs: s.pollIntervalSec * 1000,
+			offset: this.syncOffset,
+			receiveInvites: s.receiveInvites,
+		})
+		if ((guestBefore === 'joined' || guestBefore === 'synced') && this.inviteGuest.state.phase === 'none') {
+			// released by positive evidence — drop only the guest's own timer
+			if (this.syncTimerInviteId === guestInviteId) this.clearSyncTimer()
+			if (guestBefore === 'synced' && this.syncedInviteId === guestInviteId) this.syncedInviteId = null
+		}
+		if (this.inviteGuest.state.releaseReason !== null && this.syncReleaseTimerId === null) {
+			this.syncReleaseTimerId = this.deps.clock.setTimer(() => {
+				this.syncReleaseTimerId = null
+				this.inviteGuest.clearRelease()
+				this.deps.refreshUI()
+			}, 10_000)
+		}
 	}
 }

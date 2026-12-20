@@ -191,3 +191,191 @@ describe('到点集合（D1-D6）', () => {
 		expect(engine.getSnapshot().phase).toBe('focus')
 	})
 })
+
+describe('join（B1-B4）', () => {
+	test('B1【钉住①】host liveInvite 存活 → join 拒绝：refresh+1/notify+0/guest 与定时器不动', () => {
+		// 登记簿 2026-12-19 join 守卫条目：钟差漂移子情形不在本单范围，钉现谓词
+		const { ctrl, clock, calls, slots } = makeController()
+		ctrl.hostInvite(60_000)
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite({ id: 'peer-200' }) }))
+		ctrl.onRoom(T0)
+		const n = calls.notify, r = calls.refresh, p = clock.pending()
+		ctrl.action('join')
+		expect(calls.notify).toBe(n); expect(calls.refresh).toBe(r + 1); expect(clock.pending()).toBe(p)
+		expect(ctrl.outbound().joined).toBeUndefined()
+	})
+	test('B2 offer→join：joined＋排定时器＋notify/refresh＋outbound.joined', () => {
+		const { ctrl, clock, calls, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		ctrl.action('join')
+		expect(ctrl.outbound().joined).toBe('peer-100')
+		expect(clock.armed.at(-1)).toBe(120_000)
+		expect(calls.notify).toBe(1); expect(calls.refresh).toBe(1)
+	})
+	test('B3 过期 offer join 失败：不排定时器/notify 0/refresh 仍 1', () => {
+		const { ctrl, clock, calls, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite({ startAtMs: T0 - 1 }) })); ctrl.onRoom(T0)
+		ctrl.action('join')
+		expect(clock.pending()).toBe(0); expect(calls.notify).toBe(0); expect(calls.refresh).toBe(1)
+	})
+	test('B4 leave 后同 id 不重弹：onRoom 同 offer → rowModel 非 offer', () => {
+		const { ctrl, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		ctrl.action('join'); ctrl.action('leave'); ctrl.onRoom(T0)
+		expect(ctrl.rowModel()?.kind).not.toBe('offer')
+	})
+})
+
+describe('leave/ignore（C1-C3）', () => {
+	test('C1 synced 中途 leave：focus 继续跑＋synced 标记清＋notify/refresh', () => {
+		const { ctrl, engine, clock, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		ctrl.action('join'); clock.advance(120_000) // 到点集合 → synced
+		expect(engine.getSnapshot().phase).toBe('focus')
+		ctrl.action('leave')
+		expect(engine.getSnapshot().phase).toBe('focus') // 运行中 focus 不被打断
+		expect(engine.getSnapshot().running).toBe(true)
+		expect(ctrl.outbound().synced).toBeUndefined()
+	})
+	test('C2 ignore：offered→none，notify 0/refresh 1', () => {
+		const { ctrl, calls, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		ctrl.action('ignore')
+		expect(ctrl.rowModel()).toBeNull(); expect(calls.notify).toBe(0); expect(calls.refresh).toBe(1)
+	})
+	test('C3 所有权：host 定时器在途时 leave（guest none）不清 host 定时器', () => {
+		const { ctrl, clock } = makeController()
+		ctrl.hostInvite(60_000)
+		ctrl.action('leave') // invId=null ≠ syncTimerInviteId → 存活
+		expect(clock.pending()).toBe(1); expect(ctrl.outbound().invite).toBeDefined()
+	})
+})
+
+describe('cancel（A6）', () => {
+	test('A6 cancel 清 host 自己的定时器；二次 cancel 不动 guest 承诺定时器', () => {
+		const { ctrl, clock, slots } = makeController()
+		ctrl.hostInvite(60_000); ctrl.action('cancel')
+		expect(clock.pending()).toBe(0)
+		expect(ctrl.outbound().invite?.cancelled).toBe(true) // carry 窗内仍广播
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite({ id: 'peer-300' }) })); ctrl.onRoom(T0)
+		ctrl.action('join') // guest 承诺定时器 X
+		ctrl.action('cancel') // hostInvId=null（已 cancelled）≠ X → X 存活
+		expect(clock.pending()).toBe(1); expect(ctrl.outbound().joined).toBe('peer-300')
+	})
+})
+
+describe('onRoom（E1-E6）', () => {
+	test('E1 钟差采样：offset=+5000 生效；>24h 坏样本保留旧值', () => {
+		const { ctrl, clock, slots } = makeController()
+		ctrl.onRoom(T0 - 5000) // offset = local - relay = +5000
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite({ startAtMs: T0 + 120_000 }) }))
+		ctrl.onRoom(T0 - 5000)
+		ctrl.action('join')
+		expect(clock.armed.at(-1)).toBe(125_000) // localStart = startAtMs + offset
+		ctrl.onRoom(T0 - 5000 - 86_400_001) // 坏样本 → offset 不变
+		expect(ctrl.rowModel()?.remainingMs).toBe(125_000)
+	})
+	test('E2 receiveInvites=false → 无 offer', () => {
+		const { ctrl, slots } = makeController({ receiveInvites: false })
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		expect(ctrl.rowModel()).toBeNull()
+	})
+	test('E3 释放检测：joined→inviter 消失 → released＋清自己的定时器＋横幅排 10s', () => {
+		const { ctrl, clock, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		ctrl.action('join')
+		slots.length = 0; ctrl.onRoom(T0) // inviter-left（正证据）
+		expect(clock.pending()).toBe(1) // 集合定时器已清，剩横幅
+		expect(clock.armed.at(-1)).toBe(10_000)
+		expect(ctrl.rowModel()?.kind).toBe('released')
+	})
+	test('E4 横幅 10s 触发 clearRelease＋refresh；在途不重排', () => {
+		const { ctrl, clock, calls, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		ctrl.action('join'); slots.length = 0; ctrl.onRoom(T0)
+		const r = calls.refresh
+		ctrl.onRoom(T0) // 横幅在途 → 不重排
+		expect(clock.pending()).toBe(1)
+		clock.advance(10_000)
+		expect(ctrl.rowModel()).toBeNull(); expect(calls.refresh).toBe(r + 1)
+	})
+	test('E5【钉住②】released 横幅遮新鲜 offer：优先级 released>offer 保持', () => {
+		// 登记簿 2026-12-19 断网自愈条目：不加「新鲜 offer 清横幅」
+		const { ctrl, clock, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		ctrl.action('join'); slots.length = 0; ctrl.onRoom(T0) // released
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite({ id: 'peer-400' }) })); ctrl.onRoom(T0)
+		expect(ctrl.rowModel()?.kind).toBe('released') // 横幅仍在，offer 被遮
+		clock.advance(10_000)
+		expect(ctrl.rowModel()?.kind).toBe('offer') // 横幅撕掉后 offer 现
+	})
+	test('E6 自身断网（无 onRoom）→ 承诺保持、到点照开', () => {
+		const { ctrl, engine, clock, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		ctrl.action('join'); clock.advance(120_000) // 期间零 onRoom
+		expect(engine.getSnapshot().phase).toBe('focus')
+	})
+	test('D3-offset 非零钟差集合：offset=+5000 → 到点时刻按 localStart（Review Focus #2）', () => {
+		const { ctrl, engine, clock, slots } = makeController()
+		ctrl.onRoom(T0 - 5000)
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite({ startAtMs: T0 + 120_000 }) }))
+		ctrl.onRoom(T0 - 5000); ctrl.action('join')
+		clock.advance(124_999); expect(engine.getSnapshot().phase).toBe('idle')
+		clock.advance(1); expect(engine.getSnapshot().phase).toBe('focus')
+	})
+})
+
+describe('interleaving（Review Focus #3）', () => {
+	test('集合触发同刻释放证据到达：无幽灵 synced', () => {
+		const { ctrl, clock, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		ctrl.action('join')
+		clock.advance(120_000) // 定时器触发 → synced
+		slots.length = 0; ctrl.onRoom(clock.now()) // 同刻 inviter 消失 → E3 释放
+		expect(ctrl.outbound().synced).toBeUndefined()
+		expect(ctrl.rowModel()?.kind).not.toBe('synced')
+	})
+})
+
+describe('D4 guest 侧 markSynced（join→fire 正向钉）', () => {
+	test('joiner 到点：outbound.synced＝邀请 id＋rowModel.kind synced', () => {
+		const { ctrl, clock, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		ctrl.action('join'); clock.advance(120_000)
+		expect(ctrl.outbound().synced).toBe('peer-100')
+		expect(ctrl.rowModel()?.kind).toBe('synced')
+	})
+})
+
+describe('rowModel 双路径（H1，Review Focus #5）', () => {
+	// 槽位新鲜度阈值 max(15s, 5×poll)=15s：advance 后必须用「观察时刻」铺槽位，否则 stale 选不中 offer
+	test('running focus 的 costWarningMs = endsAtMs - now', () => {
+		const { ctrl, engine, clock, slots } = makeController()
+		engine.startFocus({}); clock.advance(60_000) // 剩 24min
+		const now = clock.now()
+		slots.push(makeSlot({ personId: 'peer', seenAt: now, relayNow: now, localArrivalMs: now,
+			invite: makeInvite({ startAtMs: now + 120_000 }) }))
+		ctrl.onRoom(now)
+		expect(ctrl.rowModel()?.costWarningMs).toBe(24 * 60_000)
+		expect(ctrl.rowModel()?.costWarningKind).toBe('focus')
+	})
+	test('paused focus 的 costWarningMs = 冻结 remainingMs（时间流逝不改）', () => {
+		const { ctrl, engine, clock, slots } = makeController()
+		engine.startFocus({}); clock.advance(60_000); engine.pause() // 冻结 24min
+		clock.advance(999_999) // 暂停期间时间流逝
+		const now = clock.now()
+		slots.push(makeSlot({ personId: 'peer', seenAt: now, relayNow: now, localArrivalMs: now,
+			invite: makeInvite({ startAtMs: now + 120_000 }) })) // 远未来邀请，不被 advance 过期
+		ctrl.onRoom(now)
+		expect(ctrl.rowModel()?.costWarningMs).toBe(24 * 60_000)
+	})
+})
+
+describe('hostRefusal busy（A5 补全）', () => {
+	test('joined → busy；synced → busy', () => {
+		const { ctrl, clock, slots } = makeController()
+		slots.push(makeSlot({ personId: 'peer', invite: makeInvite() })); ctrl.onRoom(T0)
+		ctrl.action('join'); expect(ctrl.hostRefusal()).toBe('busy')
+		clock.advance(120_000); expect(ctrl.hostRefusal()).toBe('busy')
+	})
+})
