@@ -71,3 +71,29 @@ export function insertStatsBlock(text: string, view: StatsViewName): string {
 	if (base.trim() !== '' && !base.endsWith('\n\n')) base += '\n'
 	return base + '```apple-stats\nview: ' + view + '\n```\n'
 }
+
+/**
+ * Remove the FIRST block of the view (duplicates can only come from the
+ * user's own paste). Only the splice seam is tidied — blank lines elsewhere
+ * in the note are user content and stay. No match → text unchanged.
+ */
+export function removeStatsBlock(text: string, view: StatsViewName): string {
+	const lines = text.split(/\r?\n/)
+	const target = findStatsBlocks(lines).find((b) => b.view === view)
+	if (target === undefined) return text
+	const kept = [...lines.slice(0, target.start), ...lines.slice(target.end + 1)]
+	// collapse the blank-line run at the seam to one
+	const j = target.start
+	while (j > 0 && j < kept.length && kept[j] === '' && kept[j - 1] === '') {
+		kept.splice(j, 1)
+	}
+	while (kept.length > 0 && kept[0] === '') kept.shift()
+	while (kept.length > 0 && kept[kept.length - 1] === '') kept.pop()
+	return kept.length === 0 ? '' : kept.join('\n') + '\n'
+}
+
+/** vault-relative stats note path; empty folder means vault root */
+export function statsNotePath(folder: string): string {
+	const f = folder.trim().replace(/\/+$/, '')
+	return f === '' ? 'apple-stats.md' : `${f}/apple-stats.md`
+}
