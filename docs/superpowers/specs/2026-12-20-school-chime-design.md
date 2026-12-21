@@ -24,12 +24,12 @@
 
 1. ID 与文案：`schoolEnd` / `schoolStart`，英文标签 "School chime (class end)" / "School chime (class start)"；一切用户可见字符串不出现 pomodoro
 2. 乐句选择：下课 = 经典校园两句（第 4 句 → 第 1 句，落音下行，最熟悉的「叮—咚—叮—咚」）；上课 = 偏上行的组合（第 2 句 → 第 3 句）。四个音为 B3 / E4 / F♯4 / G♯4；实现时对照参考录音校对音序与节奏，音符时值约 0.6–0.8 秒、余音自然重叠。两句之间空两拍（1.6 秒），第二句自第 7 拍起，总时长约 9.6 秒（用户 2026-12-20 试听反馈：原均匀排列中段太赶，改为「噔～噔～噔～噔～ 空两拍 噔～噔～噔～噔～」）
-3. 音色：每音 = 基频 + 数个泛音、各自独立指数衰减，近似管钟；用现有 ToneSpec 多条 sine 条目表达，不改现有 5 个内置音
+3. 音色：每音 = 基频 + 数个泛音、各自独立指数衰减，近似管钟；用现有 ToneSpec 多条 sine 条目表达，不改现有 5 个内置音。2026-12-21 用户试听反馈「有点闷」：改为 5 泛音提亮——基频 peak 0.5→0.4，八度 0.15→0.22、十二度 0.08→0.14，新增 4.2 倍频钟体 shimmer（0.08）与 6.5 倍频脆敲击瞬态（0.07），旋律/节奏/空拍不动
 4. 长度规格放宽：代码注释「each recipe stays within 0.5–2s」改为「短音 0.5–2s；校园钟声 ≤12s」（注释引用的 spec §13.1 文件不在仓库内，更新注释即可）
-5. 设置层：`sound` 键名不变（无数据迁移），UI 名称 "Alert sound" → "Focus sound"；新增 `breakSound: string`，默认哨兵值 `'same'`，下拉首项 "Same as focus sound"，其余选项与 focus 下拉一致（内置音 + vault 音频文件 + 悬空选择保持可见）；Volume / Repeat / Repeat gap 两铃共用；`notifyBreakEnd` 开关语义不变
+5. 设置层：`sound` 键名不变（无数据迁移），UI 名称 "Alert sound" → "Focus sound"；新增 `breakSound: string`，哨兵值 `'same'` 表示跟随 focus（出厂默认初为 `'same'`，2026-12-21 起改为 `'schoolStart'`，见 §4.8），下拉首项 "Same as focus sound"，其余选项与 focus 下拉一致（内置音 + vault 音频文件 + 悬空选择保持可见）；Volume / Repeat / Repeat gap 两铃共用；`notifyBreakEnd` 开关语义不变
 6. 播放路由：`playSettingSound(s, phase)` 增加阶段参数，focus-completed → focus 音；break-completed 与 break-skipped → 解析后的 break 音；解析逻辑抽为纯函数 `resolveBreakSound(s)` 走 TDD
 7. 预览：两个下拉各带 Preview 按钮，复用现有 preview 机制并参数化（忽略 enableSound 总开关的语义不变）
-8. 默认音仍为 `chime`，校园钟声为可选项；README 建议搭配「focus 结束 = 下课铃、休息结束 = 上课铃」还原学校语义
+8. 默认音（2026-12-21 用户拍板，取代原「默认仍为 chime」决定）：出厂默认 `sound: 'schoolEnd'`、`breakSound: 'schoolStart'`，新用户安装即听到「focus 结束 = 下课铃、休息结束 = 上课铃」的学校搭配；老用户已保存的选择不受影响，「恢复默认设置」回到这对新默认
 9. 设置重置：`resetToDefaults` 展开 `DEFAULT_SETTINGS`，新字段自动覆盖，补测试确认
 
 ## 5. 非目标

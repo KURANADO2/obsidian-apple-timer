@@ -45,13 +45,16 @@ function noteStart(i: number): number {
 	return Math.round(beat * NOTE_GAP_SEC * 1000) / 1000
 }
 
-/** one tubular-bell strike: fundamental + octave + twelfth + fast strike transient */
+/** one bright tubular-bell strike: fundamental + strengthened octave/twelfth +
+ * 4.2f body shimmer + crisp 6.5f strike transient (user feedback 2026-12-21:
+ * the old fundamental-heavy balance sounded muffled) */
 export function bellNote(freq: number, start: number): ToneSpec[] {
 	return [
-		{ type: 'sine', freq, start, attack: 0.005, decay: 2.4, peak: 0.5 },
-		{ type: 'sine', freq: freq * 2, start, attack: 0.005, decay: 1.2, peak: 0.15 },
-		{ type: 'sine', freq: freq * 3, start, attack: 0.005, decay: 0.6, peak: 0.08 },
-		{ type: 'sine', freq: freq * 5.4, start, attack: 0.002, decay: 0.15, peak: 0.05 },
+		{ type: 'sine', freq, start, attack: 0.005, decay: 2.4, peak: 0.4 },
+		{ type: 'sine', freq: freq * 2, start, attack: 0.005, decay: 1.4, peak: 0.22 },
+		{ type: 'sine', freq: freq * 3, start, attack: 0.005, decay: 0.8, peak: 0.14 },
+		{ type: 'sine', freq: freq * 4.2, start, attack: 0.003, decay: 0.35, peak: 0.08 },
+		{ type: 'sine', freq: freq * 6.5, start, attack: 0.002, decay: 0.12, peak: 0.07 },
 	]
 }
 

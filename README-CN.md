@@ -19,7 +19,7 @@
 - **中断洞察**——每次 `Interrupted +1` 可选速记（带一键最近原因 chips），再用 `view: interruptions` 块排行什么在拉走你、画时段分布、拆内部／外部；见[中断统计](#中断统计)
 - **注意力徽章**——笔记标题旁累计专注时长、任务行尾累计 🍎 数，双视图覆盖、只读、活体刷新；见[注意力徽章](#注意力徽章)
 - **估算 vs 实际**——右键菜单用苹果数给任务做估算（`est:: N`），任务行尾对照估/实，攒满 20 个追踪时段后给出校准结论；见[估算 vs 实际](#估算-vs-实际)
-- **声音提醒**——7 种内置 WebAudio 合成音色（不捆绑音频文件），含两段威斯敏斯特校园钟声「School chime (class end)／(class start)」（公有领域旋律）；focus 结束与休息结束可分别选音——试试「focus 结束 = 下课铃、休息结束 = 上课铃」，还原学校的上下课感觉；或选用库中任意音频文件（mp3/wav/ogg/m4a/webm）；音量滑块；重复 1–5 遍不怕错过；试听按钮；可选桌面通知
+- **声音提醒**——7 种内置 WebAudio 合成音色（不捆绑音频文件），含两段威斯敏斯特校园钟声「School chime (class end)／(class start)」（公有领域旋律）；focus 结束与休息结束可分别选音——默认即「focus 结束 = 下课铃、休息结束 = 上课铃」，开箱还原学校的上下课感觉；或选用库中任意音频文件（mp3/wav/ogg/m4a/webm）；音量滑块；重复 1–5 遍不怕错过；试听按钮；可选桌面通知
 - **重启可恢复**——计时器状态持久化在 `data.json`；若 Obsidian 关闭期间专注时段已完整走完，弹窗会询问你是否已完成（不会静默丢弃，也不会重复记录）
 - **移动端友好**——不使用 Node 专属 API，`isDesktopOnly: false`；缺失的 API（Notification、AudioContext）静默降级
 - **Presence（可选启用）**——在你自建的中继上与同伴互看实时专注状态；默认关闭、按对共享标题、可选互抄结算记录、无遥测（[详见下文](#presence可选启用)）
@@ -340,8 +340,8 @@ view: calibration
 | Task linking | Write child line under task | 开 |
 | Task linking | Auto-append block reference | 开 |
 | Sound | Enable sound | 开 |
-| Sound | Focus sound | Chime（7 种内置 + 库内音频文件） |
-| Sound | Break sound | Same as focus sound（跟随 focus 铃声；也可任选内置音或库内音频） |
+| Sound | Focus sound | School chime (class end)（7 种内置 + 库内音频文件） |
+| Sound | Break sound | School chime (class start)（也可选 Same as focus sound 跟随 focus；任选内置音或库内音频） |
 | Sound | Volume | 70% |
 | Sound | Repeat | 1 (alert plays 1–5 times) |
 | Sound | Repeat gap | 0.5s (0.2–2s of silence between plays) |

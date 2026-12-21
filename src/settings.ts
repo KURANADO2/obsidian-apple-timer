@@ -121,8 +121,10 @@ export const DEFAULT_SETTINGS: Settings = {
 	autoBlockId: true,
 	askWrapUpNote: true,
 	enableSound: true,
-	sound: 'chime',
-	breakSound: 'same',
+	// school chime pair out of the box: class end for focus, class start for break
+	// (user decision 2026-12-21 — nicer than the old chime default)
+	sound: 'schoolEnd',
+	breakSound: 'schoolStart',
 	volume: 70,
 	soundRepeat: 1,
 	soundGapSec: 0.5,

@@ -8,7 +8,7 @@ test('defaults match spec section 9', () => {
 		autoStartBreak: false, autoStartFocus: false,
 		enableLogging: true, recordFolder: 'Apple', rotation: 'monthly',
 		writeTaskChildLine: true, autoBlockId: true, askWrapUpNote: true,
-		enableSound: true, sound: 'chime', breakSound: 'same', volume: 70, soundRepeat: 1, soundGapSec: 0.5, notifyBreakEnd: true, systemNotification: false,
+		enableSound: true, sound: 'schoolEnd', breakSound: 'schoolStart', volume: 70, soundRepeat: 1, soundGapSec: 0.5, notifyBreakEnd: true, systemNotification: false,
 		showStatusBar: true, author: '',
 		secondsMode: false,
 		showAttentionBadges: true, showTaskApples: true, taskAppleStyle: 'multiplier',
@@ -64,9 +64,11 @@ describe('resetToDefaults', () => {
 		})
 	})
 
-	test('breakSound returns to same-as-focus', () => {
-		const current: Settings = { ...DEFAULT_SETTINGS, breakSound: 'schoolEnd' }
-		expect(resetToDefaults(current).breakSound).toBe('same')
+	test('sound defaults reset to the school chime pair', () => {
+		const current: Settings = { ...DEFAULT_SETTINGS, sound: 'bell', breakSound: 'same' }
+		const result = resetToDefaults(current)
+		expect(result.sound).toBe('schoolEnd')
+		expect(result.breakSound).toBe('schoolStart')
 	})
 
 	test('identity and pairing fields are kept', () => {
