@@ -1,5 +1,5 @@
 import type { AppleSpec, FallenSpec, OrchardModel } from '../records/orchard'
-import { diffNewKeys, orchardCanopy } from '../records/orchard'
+import { diffNewKeys, orchardCanopy, ORCHARD_TRUNK_D } from '../records/orchard'
 import { appleGroup, mk } from './orchardShared'
 import { capWarnings } from './viewHelpers'
 
@@ -83,12 +83,10 @@ export function renderOrchardDom(
 	}
 	for (const f of fallenBack) drawFallen(f)
 
-	// trunk + limbs (outline pass then fill pass)
-	const trunkD = 'M164 336 C 171 318 172 288 176 212 L 186 212 C 190 290 191 318 198 336 Z'
-	const limbs = ['M178 238 C 160 222 146 212 130 198', 'M184 252 C 202 238 216 228 228 216', 'M180 216 C 178 202 176 192 170 182']
-	mk('path', { d: trunkD, fill: 'var(--at-orchard-trunk)', stroke: 'var(--at-orchard-trunk-line)', 'stroke-width': 3 }, tree)
-	for (const d of limbs) mk('path', { d, stroke: 'var(--at-orchard-trunk-line)', 'stroke-width': 10, fill: 'none', 'stroke-linecap': 'round' }, tree)
-	for (const d of limbs) mk('path', { d, stroke: 'var(--at-orchard-trunk)', 'stroke-width': 6.5, fill: 'none', 'stroke-linecap': 'round' }, tree)
+	// trunk: single closed tapered path, top buried in the canopy (no limb
+	// strokes — separate limb outlines notched the trunk and their tips poked
+	// out of sparse canopies as bare stubs)
+	mk('path', { d: ORCHARD_TRUNK_D, fill: 'var(--at-orchard-trunk)', stroke: 'var(--at-orchard-trunk-line)', 'stroke-width': 3 }, tree)
 
 	// canopy: outlined blob union, then fill-only copies hide interior strokes
 	for (const [cx, cy, rx, ry] of blobs) mk('ellipse', { cx, cy, rx, ry, fill: 'var(--at-orchard-can)', stroke: 'var(--at-orchard-line)', 'stroke-width': 3 }, tree)

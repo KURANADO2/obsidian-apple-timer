@@ -116,6 +116,21 @@ export const ORCHARD_RY = 82
 export const ORCHARD_GROUND_Y = 334
 export const STAGE_SCALE = [0.45, 0.7, 1.0, 1.1] as const
 export const STAGE_BLOBS = [3, 5, 7, 9] as const
+/**
+ * Trunk top must stay buried in the always-present center canopy blob
+ * (bottom = CY-10 + RY*0.62 ≈ 188.8) at EVERY stage, otherwise the flat trunk
+ * top shows below sparse sapling canopies as a "spliced-on" stub. 180 < 188.8.
+ */
+export const ORCHARD_TRUNK_TOP_Y = 180
+export const ORCHARD_TRUNK_BASE_Y = 336
+/** closed tapered trunk, single path (no separate limb strokes to notch it) */
+export const ORCHARD_TRUNK_PTS: [number, number][] = [
+	[164, ORCHARD_TRUNK_BASE_Y], [171, 318], [172, 288], [176, ORCHARD_TRUNK_TOP_Y],
+	[186, ORCHARD_TRUNK_TOP_Y], [190, 290], [191, 318], [198, ORCHARD_TRUNK_BASE_Y],
+]
+export const ORCHARD_TRUNK_D =
+	`M164 ${ORCHARD_TRUNK_BASE_Y} C 171 318 172 288 176 ${ORCHARD_TRUNK_TOP_Y} ` +
+	`L 186 ${ORCHARD_TRUNK_TOP_Y} C 190 290 191 318 198 ${ORCHARD_TRUNK_BASE_Y} Z`
 /** leaf-tip clearance so an apple (body + leaf) never pokes outside the canopy */
 const CANOPY_MARGIN = 14
 

@@ -3,6 +3,8 @@ import {
 	FALLEN_CAP,
 	ORCHARD_CAP,
 	ORCHARD_GROUND_Y,
+	ORCHARD_TRUNK_D,
+	ORCHARD_TRUNK_TOP_Y,
 	buildOrchardAggregate,
 	buildOrchardModel,
 	diffNewKeys,
@@ -361,5 +363,23 @@ describe('phyllotaxis fallback keeps leaf clearance (C③)', () => {
 		expect(kFactor).toBe(0.5) // ladder failed → fallback path taken
 		expect(pts).toHaveLength(ORCHARD_CAP)
 		for (const [x, y] of pts) expect(insideCanopy(blobs, x, y, 9)).toBe(true)
+	})
+})
+
+describe('trunk top stays buried in the canopy at every stage (no exposed flat top)', () => {
+	test.each([0, 1, 2, 3] as const)('stage %i: trunk top center is inside the canopy union', (stage) => {
+		const { blobs } = orchardCanopy(stage)
+		expect(insideCanopy(blobs, 180, ORCHARD_TRUNK_TOP_Y, 0)).toBe(true)
+	})
+	test('trunk top is above the always-present center blob bottom', () => {
+		// center blob = (CX, CY-10, RX*0.62, RY*0.62); its bottom is the shallowest
+		// canopy coverage over the trunk, present at every stage
+		const centerBottom = 138 + 82 * 0.62
+		expect(ORCHARD_TRUNK_TOP_Y).toBeLessThan(centerBottom)
+	})
+	test('trunk path is a single closed tapered shape using the buried top', () => {
+		expect(ORCHARD_TRUNK_D).toContain(`176 ${ORCHARD_TRUNK_TOP_Y}`)
+		expect(ORCHARD_TRUNK_D).toContain(`186 ${ORCHARD_TRUNK_TOP_Y}`)
+		expect(ORCHARD_TRUNK_D.trim().endsWith('Z')).toBe(true)
 	})
 })

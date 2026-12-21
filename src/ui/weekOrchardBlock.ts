@@ -1,7 +1,7 @@
 import { formatHeatmapTotal } from '../records/heatmap'
 import { diffNewKeys } from '../records/orchard'
 import type { AppleSpec, FallenSpec } from '../records/orchard'
-import { WEEK_CX, WEEK_CY, WEEK_GROUND_Y, WEEK_SLOT_W, weekCanopy } from '../records/weekOrchard'
+import { WEEK_CX, WEEK_SLOT_W, weekCanopy, weekTrunkPath } from '../records/weekOrchard'
 import type { WeekDayModel, WeekOrchardModel } from '../records/weekOrchard'
 import { appleGroup, mk } from './orchardShared'
 import { capWarnings } from './viewHelpers'
@@ -23,13 +23,15 @@ const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
 /** fixed English month abbreviations — no locale APIs (same convention as the model) */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
 /**
- * Readability floor for sapling-stage glyphs (GUI verdict, fix round 1): the
- * faithful k×s at stage 0 is a ~2px red dot, so the "one apple per session"
- * promise fails for brand-new users. 0.28 gives a ≈4.5px body with readable
- * stem/leaf/highlight. Applied to stages 0/1 ONLY — stage 2/3 keep the exact
- * k×s the GUI already passed. Pure glyph scale: centers/coordinates untouched.
+ * Readability floor for sapling-stage glyphs, PROPORTIONAL to the canopy scale
+ * (fix: apple-vs-canopy ratio). The faithful k×s at stage 0 is a ~2px red dot, so
+ * a floor is needed, but an absolute floor (old 0.28) dwarfed the now ground-
+ * anchored sapling canopy. 1.12×s equals the old 0.28 at stage 2 (s=0.25) and
+ * shrinks with the canopy, keeping apples a constant fraction of it at every
+ * stage. Applied to stages 0/1 ONLY — stage 2/3 keep the exact k×s. Pure glyph
+ * scale: centers/coordinates untouched.
  */
-const WEEK_GLYPH_MIN_K = 0.28
+const WEEK_GLYPH_MIN_K_PER_SCALE = 1.12
 let clipSeq = 0
 
 function appleTooltip(a: AppleSpec): string {
@@ -77,7 +79,7 @@ export function renderWeekOrchardDom(
 	// glyph scale: faithful k×s, floored at the sapling stages only (see constant)
 	const glyphK = (k: number): number => {
 		const scaled = k * s
-		return model.stage <= 1 ? Math.max(scaled, WEEK_GLYPH_MIN_K) : scaled
+		return model.stage <= 1 ? Math.max(scaled, WEEK_GLYPH_MIN_K_PER_SCALE * s) : scaled
 	}
 	const svg = root.createSvg('svg')
 	svg.setAttribute('viewBox', '0 0 420 150')
@@ -122,13 +124,14 @@ export function renderWeekOrchardDom(
 			})
 		}
 
-		// trunk: slot-unit path from the canopy centre (hidden behind the canopy
-		// at every stage) down to the ground line
+		// trunk: the year trunk mapped by the same ground-anchored scale as the
+		// canopy (weekTrunkPath), top buried in the canopy at every stage; outline
+		// weight matches the canopy outline so trunk and canopy read as one tree
 		mk('path', {
-			d: `M26.5 ${WEEK_GROUND_Y} C 28 94 28.6 74 29 ${WEEK_CY} L 31 ${WEEK_CY} C 31.4 74 32 94 33.5 ${WEEK_GROUND_Y} Z`,
+			d: weekTrunkPath(model.stage),
 			fill: 'var(--at-orchard-trunk)',
 			stroke: 'var(--at-orchard-trunk-line)',
-			'stroke-width': 1,
+			'stroke-width': 1.1,
 		}, g)
 
 		// compact canopy: outlined blob union, then fill-only copies hide interior

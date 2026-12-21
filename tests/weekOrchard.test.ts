@@ -5,8 +5,16 @@ import {
 	buildWeekOrchardModel,
 	placeWeekApples,
 	weekCanopy,
+	weekTrunkPath,
 } from '../src/records/weekOrchard'
-import { growthStage, insideCanopy } from '../src/records/orchard'
+import {
+	ORCHARD_GROUND_Y,
+	ORCHARD_TRUNK_BASE_Y,
+	ORCHARD_TRUNK_TOP_Y,
+	growthStage,
+	insideCanopy,
+	orchardCanopy,
+} from '../src/records/orchard'
 import type { IndexedRecord } from '../src/records/index'
 import type { SessionRecord } from '../src/types'
 
@@ -375,5 +383,42 @@ describe('depth perspective (year-tree formulas, size never encodes data)', () =
 		const b = buildWeekOrchardModel(rows, { author: '' }, NOW_WED)
 		expect(a.days[0].apples.map((x) => [x.key, x.variant, x.rot]))
 			.toEqual(b.days[0].apples.map((x) => [x.key, x.variant, x.rot]))
+	})
+})
+
+/** vertical extent of a canopy blob union */
+function canopyVSpan(blobs: readonly [number, number, number, number][]): { top: number; bottom: number } {
+	let top = Infinity
+	let bottom = -Infinity
+	for (const [, cy, , ry] of blobs) {
+		top = Math.min(top, cy - ry)
+		bottom = Math.max(bottom, cy + ry)
+	}
+	return { top, bottom }
+}
+
+describe('week tree is a faithful scaled year tree (same species, proportional trunk)', () => {
+	test.each([0, 1, 2, 3] as const)('stage %i: week trunk top is buried in the week canopy', (stage) => {
+		const { blobs, scale } = weekCanopy(stage)
+		const topY = 108 + (ORCHARD_TRUNK_TOP_Y - ORCHARD_GROUND_Y) * scale
+		expect(insideCanopy(blobs, 30, topY, 0)).toBe(true)
+	})
+	test.each([0, 1, 2, 3] as const)('stage %i: visible-trunk / canopy-height ratio matches the year tree', (stage) => {
+		const wk = weekCanopy(stage)
+		const yr = orchardCanopy(stage)
+		const wSpan = canopyVSpan(wk.blobs)
+		const ySpan = canopyVSpan(yr.blobs)
+		const wBase = 108 + (ORCHARD_TRUNK_BASE_Y - ORCHARD_GROUND_Y) * wk.scale
+		const yBase = ORCHARD_GROUND_Y + (ORCHARD_TRUNK_BASE_Y - ORCHARD_GROUND_Y)
+		const wRatio = (wBase - wSpan.bottom) / (wSpan.bottom - wSpan.top)
+		const yRatio = (yBase - ySpan.bottom) / (ySpan.bottom - ySpan.top)
+		expect(wRatio).toBeCloseTo(yRatio, 6)
+	})
+	test('week trunk path is a closed shape scaled about the ground point', () => {
+		const d = weekTrunkPath(2)
+		expect(d.trim().endsWith('Z')).toBe(true)
+		const s = weekCanopy(2).scale
+		const topY = 108 + (ORCHARD_TRUNK_TOP_Y - ORCHARD_GROUND_Y) * s
+		expect(d).toContain(topY.toFixed(2))
 	})
 })

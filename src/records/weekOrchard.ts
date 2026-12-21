@@ -15,8 +15,10 @@ import type { IndexedRecord } from './index'
 import {
 	ORCHARD_CX,
 	ORCHARD_CY,
+	ORCHARD_GROUND_Y,
 	ORCHARD_RX,
 	ORCHARD_RY,
+	ORCHARD_TRUNK_PTS,
 	STAGE_SCALE,
 	byTime,
 	chunk,
@@ -36,10 +38,16 @@ export const WEEK_FALLEN_CAP = 4
 /** slot-local geometry (design §9 builder discretion), tuned for a ≈420×150 viewBox of 7 slots */
 export const WEEK_SLOT_W = 60
 export const WEEK_CX = 30
-export const WEEK_CY = 52
 export const WEEK_GROUND_Y = 108
 /** mature year-tree coordinates → slot-local at stage 2 (STAGE_SCALE 1.0) */
 const COMPACT_FACTOR = 0.25
+/**
+ * Canopy centre y in slot coords, anchored at the GROUND point (not a fixed y) so
+ * the whole week tree — canopy AND trunk — is a faithful uniform scale of the year
+ * tree about the ground. Trunk/canopy proportions then match the year tree at every
+ * stage (same species); a fixed anchor made saplings read as thin lollipops.
+ */
+const weekCy = (s: number): number => WEEK_GROUND_Y + (ORCHARD_CY - ORCHARD_GROUND_Y) * s
 /** leaf-tip clearance in mature year coordinates, scaled with the canopy (year tree uses 14) */
 const WEEK_CANOPY_MARGIN = 14
 /** fixed month abbreviations — no locale APIs, summary endpoints are MmmD */
@@ -92,11 +100,26 @@ export function weekCanopy(stage: GrowthStage): { scale: number; blobs: Blob[] }
 		scale: s,
 		blobs: blobs.map(([cx, cy, rx, ry]): Blob => [
 			WEEK_CX + (cx - ORCHARD_CX) * s,
-			WEEK_CY + (cy - ORCHARD_CY) * s,
+			weekCy(s) + (cy - ORCHARD_CY) * s,
 			rx * s,
 			ry * s,
 		]),
 	}
+}
+
+/**
+ * Slot-local trunk: the year trunk's control points mapped by the same
+ * ground-anchored scale as the canopy, so trunk and canopy keep the year tree's
+ * proportions at every stage (single source of truth = ORCHARD_TRUNK_PTS).
+ */
+export function weekTrunkPath(stage: GrowthStage): string {
+	const s = COMPACT_FACTOR * STAGE_SCALE[stage]
+	const p = ORCHARD_TRUNK_PTS.map(([x, y]) => [
+		(WEEK_CX + (x - ORCHARD_CX) * s).toFixed(2),
+		(WEEK_GROUND_Y + (y - ORCHARD_GROUND_Y) * s).toFixed(2),
+	])
+	return `M${p[0][0]} ${p[0][1]} C ${p[1][0]} ${p[1][1]} ${p[2][0]} ${p[2][1]} ${p[3][0]} ${p[3][1]} ` +
+		`L ${p[4][0]} ${p[4][1]} C ${p[5][0]} ${p[5][1]} ${p[6][0]} ${p[6][1]} ${p[7][0]} ${p[7][1]} Z`
 }
 
 /**
@@ -130,7 +153,7 @@ function weekCanopyPool(blobs: readonly Blob[], seed: number, s: number): { pts:
 		while (pts.length < WEEK_DAY_CAP && tries < 20000) {
 			tries++
 			const x = WEEK_CX + (rnd() - 0.5) * 2 * ORCHARD_RX * s
-			const y = WEEK_CY + (rnd() - 0.5) * 2 * ORCHARD_RY * s
+			const y = weekCy(s) + (rnd() - 0.5) * 2 * ORCHARD_RY * s
 			if (!insideCanopy(blobs, x, y, WEEK_CANOPY_MARGIN * s)) continue
 			let ok = true
 			for (const [px, py] of pts) {
@@ -149,11 +172,11 @@ function weekCanopyPool(blobs: readonly Blob[], seed: number, s: number): { pts:
 		const r = Math.sqrt((i + 0.5) / WEEK_DAY_CAP)
 		const a = i * ga
 		let x = WEEK_CX + Math.cos(a) * r * (ORCHARD_RX - 12) * s
-		let y = WEEK_CY + Math.sin(a) * r * (ORCHARD_RY - 12) * s
+		let y = weekCy(s) + Math.sin(a) * r * (ORCHARD_RY - 12) * s
 		let guard = 0
 		while (!insideCanopy(blobs, x, y, 6 * s) && guard < 24) {
 			x = WEEK_CX + (x - WEEK_CX) * 0.9
-			y = WEEK_CY + (y - WEEK_CY) * 0.9
+			y = weekCy(s) + (y - weekCy(s)) * 0.9
 			guard++
 		}
 		pts.push([x, y])
@@ -230,7 +253,7 @@ export function buildWeekOrchardModel(
 				const first = bucket[0]
 				const last = bucket[bucket.length - 1]
 				const [x, y] = pts[j]
-				const depth = (y - (WEEK_CY - ORCHARD_RY * scale)) / (2 * ORCHARD_RY * scale)
+				const depth = (y - (weekCy(scale) - ORCHARD_RY * scale)) / (2 * ORCHARD_RY * scale)
 				const h = hash(bucketKey(bucket))
 				apples.push({
 					key: bucketKey(bucket),
