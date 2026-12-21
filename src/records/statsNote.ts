@@ -85,7 +85,10 @@ export function insertStatsBlock(text: string, view: StatsViewName): string {
 	let base = text
 	if (base !== '' && !base.endsWith('\n')) base += '\n'
 	if (base.trim() !== '' && !base.endsWith('\n\n')) base += '\n'
-	return base + '```apple-stats\nview: ' + view + '\n```\n'
+	// heatmap defaults to the current calendar year in the stats note (2026-12-21);
+	// hand-pasted blocks keep the parser's 90d default
+	const params = view === 'heatmap' ? 'view: heatmap\nrange: year' : `view: ${view}`
+	return base + '```apple-stats\n' + params + '\n```\n'
 }
 
 /**

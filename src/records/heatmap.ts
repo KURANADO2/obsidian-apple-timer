@@ -14,6 +14,9 @@ export interface StatsBlockParams {
 	rangeDays: number
 	/** orchard: the calendar year to render; defaults to the current local year; ignored by week */
 	year: number
+	/** `range: year` (heatmap only): render the current calendar year Jan 1–Dec 31,
+	 * future days as empty cells; rolls over with the render-time year. Absent otherwise */
+	calendarYear?: boolean
 	warnings: string[]
 }
 
@@ -38,6 +41,7 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 	let year = defaultYear
 	let rangePresent = false
 	let yearPresent = false
+	let yearRangeRequested = false
 
 	for (const rawLine of source.split(/\r?\n/)) {
 		const line = rawLine.trim()
@@ -62,6 +66,11 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 			// and it does not count as present for the orchard/week ignore-warning)
 			if (value === '') continue
 			rangePresent = true
+			// `range: year` — the current calendar year, heatmap only (2026-12-21)
+			if (value === 'year') {
+				yearRangeRequested = true
+				continue
+			}
 			const r = RANGE_RE.exec(value)
 			const n = r ? Number(r[1]) : 0
 			if (!r || n === 0) {
@@ -104,10 +113,17 @@ export function parseStatsBlockParams(source: string): StatsBlockParams {
 	}
 	if (view === 'interruptions') {
 		// view-aware default: recent behavior window, tighter than the heatmap's 90
-		if (!rangePresent) rangeDays = 30
+		if (yearRangeRequested) {
+			rangeDays = 30
+			warnings.push('range: year applies to the heatmap only — using the default of 30 days')
+		} else if (!rangePresent) {
+			rangeDays = 30
+		}
 		if (yearPresent) warnings.push('year ignored for interruptions')
 	}
-	return { view, rangeDays, year, warnings }
+	const result: StatsBlockParams = { view, rangeDays, year, warnings }
+	if (view === 'heatmap' && yearRangeRequested) result.calendarYear = true
+	return result
 }
 
 // ---- heatmap model (design §6, §8.1) ----
@@ -178,7 +194,13 @@ export function buildHeatmapModel(
 ): HeatmapModel {
 	const now = new Date(nowMs)
 	const todayKey = dayKey(nowMs)
-	const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (params.rangeDays - 1))
+	const calendarYear = params.calendarYear === true
+	const renderYear = now.getFullYear()
+	const start = calendarYear
+		? new Date(renderYear, 0, 1)
+		: new Date(now.getFullYear(), now.getMonth(), now.getDate() - (params.rangeDays - 1))
+	const isLeap = (renderYear % 4 === 0 && renderYear % 100 !== 0) || renderYear % 400 === 0
+	const totalDays = calendarYear ? (isLeap ? 366 : 365) : params.rangeDays
 	const startKey = dayKey(start.getTime())
 	// corrupt data.json (0/NaN/negative) must never produce NaN levels
 	const per = Number.isFinite(settings.focusMinutes) && settings.focusMinutes > 0
@@ -212,9 +234,14 @@ export function buildHeatmapModel(
 	const sy = start.getFullYear()
 	const sm = start.getMonth()
 	const sd = start.getDate()
-	for (let i = 0; i < params.rangeDays; i++) {
+	for (let i = 0; i < totalDays; i++) {
 		const dateMs = new Date(sy, sm, sd + i).getTime()
 		const k = dayKey(dateMs)
+		// calendar-year mode: future days stay empty filler, like the year orchard
+		if (calendarYear && k > todayKey) {
+			cells.push(outCell())
+			continue
+		}
 		const b = buckets.get(k)
 		const minutes = b?.minutes ?? 0
 		cells.push({
@@ -252,7 +279,8 @@ export function buildHeatmapModel(
 	}
 
 	const dayWord = params.rangeDays === 1 ? 'day' : 'days'
-	const summaryText =
-		`Last ${params.rangeDays} ${dayWord} · ${totalCount} 🍎 · ${formatHeatmapTotal(totalMinutes)}`
+	const summaryText = calendarYear
+		? `${renderYear} · ${totalCount} 🍎 · ${formatHeatmapTotal(totalMinutes)}`
+		: `Last ${params.rangeDays} ${dayWord} · ${totalCount} 🍎 · ${formatHeatmapTotal(totalMinutes)}`
 	return { weeks, monthLabels, summaryText, warnings: [...params.warnings], empty: totalCount === 0 }
 }

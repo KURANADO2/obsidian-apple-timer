@@ -2,11 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { insertStatsBlock, parentFolderPath, removeStatsBlock, statsNotePath, STATS_NOTE_HEADING } from '../src/records/statsNote'
 
 const block = (view: string) => '```apple-stats\nview: ' + view + '\n```'
+/** the heatmap toggle inserts the current-calendar-year variant (2026-12-21) */
+const heatmapBlock = '```apple-stats\nview: heatmap\nrange: year\n```'
 
 describe('insertStatsBlock', () => {
 	it('appends the block after a heading, one blank line apart', () => {
 		expect(insertStatsBlock(STATS_NOTE_HEADING + '\n', 'heatmap'))
-			.toBe('# Apple stats\n\n' + block('heatmap') + '\n')
+			.toBe('# Apple stats\n\n' + heatmapBlock + '\n')
+	})
+	it('does not duplicate a legacy plain heatmap block (view match, not template match)', () => {
+		const text = '# Apple stats\n\n' + block('heatmap') + '\n'
+		expect(insertStatsBlock(text, 'heatmap')).toBe(text)
 	})
 	it('is idempotent when a block of the same view exists, even with edited params', () => {
 		const text = '# Apple stats\n\n```apple-stats\nview: heatmap\nrange: 30d\n```\n'
@@ -24,7 +30,7 @@ describe('insertStatsBlock', () => {
 	it('ignores an apple-stats example wrapped in a longer markdown fence', () => {
 		const text = '````markdown\n' + block('heatmap') + '\n````\n'
 		expect(insertStatsBlock(text, 'heatmap'))
-			.toBe(text + '\n' + block('heatmap') + '\n')
+			.toBe(text + '\n' + heatmapBlock + '\n')
 	})
 })
 
@@ -74,7 +80,7 @@ describe('fence scanner CommonMark edges (final review Critical 1)', () => {
 	it('never touches a tilde-wrapped documentation example', () => {
 		const text = '~~~markdown\n' + block('heatmap') + '\n~~~\n'
 		expect(removeStatsBlock(text, 'heatmap')).toBe(text)
-		expect(insertStatsBlock(text, 'heatmap')).toBe(text + '\n' + block('heatmap') + '\n')
+		expect(insertStatsBlock(text, 'heatmap')).toBe(text + '\n' + heatmapBlock + '\n')
 	})
 	it('recognizes a live tilde apple-stats fence', () => {
 		const text = '~~~apple-stats\nview: heatmap\n~~~\n'

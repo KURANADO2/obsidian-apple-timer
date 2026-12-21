@@ -207,7 +207,7 @@ Templater：
 
 ## 统计笔记
 
-不用手抄代码块：**设置 → Stats** 里每种图一个开关。打开即在 `<Stats note folder>/apple-stats.md`（默认 `Apple/apple-stats.md`）创建专属统计笔记、插入对应的 `apple-stats` 块，首次创建还会自动打开笔记；关闭则删掉对应图的块
+不用手抄代码块：**设置 → Stats** 里每种图一个开关。打开即在 `<Stats note folder>/apple-stats.md`（默认 `Apple/apple-stats.md`）创建专属统计笔记、插入对应的 `apple-stats` 块，首次创建还会自动打开笔记；关闭则删掉对应图的块。热力图开关插入的是 `range: year`——当前日历年，跨年自动滚动；手贴的块仍默认 90 天
 
 1. 五个开关：**Heatmap**（热力图）、**Year orchard**（年度果树）、**Week orchard**（周果园）、**Estimate calibration**（估算校准）、**Interruptions**（中断分析），默认全关
 2. 笔记归你所有：改块参数（`range: 30d`、`year: 2025`）、加标题写感想、挪动块都行——插件只增删你拨动的那个 view 的块，永不删除笔记本身
@@ -234,7 +234,7 @@ range: 30d
 ````
 
 1. `view`——`heatmap`（默认）、`orchard`（下面的年树）、`week`（下面的周果园）、`calibration`（下面的校准结论）或 `interruptions`（下面的中断复盘）；未知值会回退到热力图，并在块内附一行提示
-2. `range`——`90d`（默认；`view: interruptions` 为 `30d`）、`12w` 或裸天数；上限 730 天；`view: orchard`、`view: week` 或 `view: calibration` 时忽略
+2. `range`——`90d`（默认；`view: interruptions` 为 `30d`）、`12w`、裸天数，或 `year`（当前日历年 1 月 1 日–12 月 31 日，未来格子留空；仅热力图支持，其他视图附警告并保持各自默认）；上限 730 天；`view: orchard`、`view: week` 或 `view: calibration` 时忽略
 
 热力图的口径：只计**你自己完成的**专注时段——放弃的时段、🍏 休息行、从同伴复制来的行都不计。格子色阶按当前专注时长折算，每满一个时长的分钟数升一档、四档封顶。悬停格子显示日期、次数与分钟数；点击有记录的格子会打开当日日志文件（当前轮换布局下没有对应文件时，改开记录实际所在的文件）。会话完成、日志文件在磁盘上变化、跨日时，块都会自动刷新
 
