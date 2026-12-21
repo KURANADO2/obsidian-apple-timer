@@ -22,10 +22,20 @@ export { durationSliderSpec, type DurationSliderSpec }
 // unit conversions moved to the pure control-value module (design 2026-12-19) —
 // re-exported so existing import paths (tests) keep working
 import { readControlValue, STATS_TOGGLE_VIEWS, writeControlValue, type ControlKey } from './settings/controlValues'
-import type { StatsViewName } from './records/statsNote'
+import { DEFAULT_STATS_ORDER, moveStatsView, type StatsViewName } from './records/statsNote'
 export { minutesToSlider, sliderToMinutes } from './settings/controlValues'
 
 export type Rotation = 'none' | 'daily' | 'monthly' | 'yearly'
+
+/** frozen row copy for the five stats charts (wording-freeze contract); the
+ * render rows keep these name/desc literals while adding grip + order buttons */
+const STATS_ROW_META: Record<StatsViewName, { name: string; desc: string; key: ControlKey }> = {
+	heatmap: { name: 'Heatmap', desc: 'GitHub-style heatmap of your completed focus sessions', key: 'statsHeatmap' },
+	orchard: { name: 'Year orchard', desc: 'An apple tree growing your whole year of sessions', key: 'statsOrchard' },
+	week: { name: 'Week orchard', desc: 'Seven day-trees for the current week', key: 'statsWeek' },
+	calibration: { name: 'Estimate calibration', desc: 'How your estimates compare with actual sessions', key: 'statsCalibration' },
+	interruptions: { name: 'Interruptions', desc: 'Reasons, hours and split of your interruption notes', key: 'statsInterruptions' },
+}
 
 /** panel cycle progress display: classic dots or the storybook twig (design 2026-12-14 §5.1) */
 export type PanelCycleStyle = 'dots' | 'twig'
@@ -52,6 +62,8 @@ export interface Settings {
 	statsWeek: boolean
 	statsCalibration: boolean
 	statsInterruptions: boolean
+	/** display/note order of the five charts (ordering design 2026-12-21) */
+	statsOrder: StatsViewName[]
 	// Task linking
 	writeTaskChildLine: boolean
 	autoBlockId: boolean
@@ -117,6 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	statsWeek: false,
 	statsCalibration: false,
 	statsInterruptions: false,
+	statsOrder: [...DEFAULT_STATS_ORDER],
 	writeTaskChildLine: true,
 	autoBlockId: true,
 	askWrapUpNote: true,
@@ -156,6 +169,7 @@ export const DEFAULT_SETTINGS: Settings = {
 export function resetToDefaults(current: Settings): Settings {
 	return {
 		...DEFAULT_SETTINGS,
+		statsOrder: [...DEFAULT_SETTINGS.statsOrder],
 		author: current.author,
 		presenceName: current.presenceName,
 		relayUrl: current.relayUrl,
@@ -178,6 +192,8 @@ export interface SettingsHost extends Plugin {
 	saveSettings(): Promise<void>
 	/** stats note toggles: add/remove the view's block in the stats note (design 2026-12-21) */
 	syncStatsNote?(view: StatsViewName, enabled: boolean): Promise<void>
+	/** stats ordering: reorder the managed blocks in the stats note (design 2026-12-21) */
+	reorderStatsNote?(order: StatsViewName[]): Promise<void>
 	previewSound?(phase?: SoundPhase): Promise<void>
 	/** person-level roster for the Presence member list: contacts ∪ discovered */
 	getPresenceMembers?(): Array<{ personId: string; name: string }>
@@ -218,6 +234,64 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 		// structural changes rebuild the definitions (slider limits/unit mapping,
 		// presence roster); plain value changes need no re-render (spec §5.3)
 		if (key === 'secondsMode' || key === 'enablePresence' || key === 'watchPeers') this.update()
+	}
+
+	// ---- stats chart ordering (design 2026-12-21) ----
+
+	private statsRowDef(view: StatsViewName, idx: number): SettingDefinitionRender {
+		const meta = STATS_ROW_META[view]
+		const count = this.s.statsOrder.length
+		return {
+			name: meta.name,
+			desc: meta.desc,
+			render: (setting: Setting) => this.renderStatsRow(setting, view, idx, count),
+		}
+	}
+
+	private renderStatsRow(setting: Setting, view: StatsViewName, idx: number, count: number): void {
+		const meta = STATS_ROW_META[view]
+		setting.setName(meta.name).setDesc(meta.desc)
+		// drag handle: text glyph, no icon-API dependency; touch users use the buttons
+		setting.controlEl.createSpan({ text: '⠿', cls: 'at-stats-grip' })
+		setting.addToggle((toggle) => {
+			toggle.setValue(this.s[meta.key] as boolean).onChange(async (value) => {
+				await this.setControlValue(meta.key, value)
+			})
+		})
+		setting.addButton((b) => b.setIcon('arrow-up').setTooltip('Move up').setDisabled(idx === 0).onClick(() => this.moveStatsView(view, idx - 1)))
+		setting.addButton((b) => b.setIcon('arrow-down').setTooltip('Move down').setDisabled(idx === count - 1).onClick(() => this.moveStatsView(view, idx + 1)))
+		// HTML5 drag & drop — desktop only by nature; the stub's settingEl has no
+		// addEventListener, so tests skip this wiring (buttons carry the coverage)
+		const rowEl = setting.settingEl as HTMLElement | undefined
+		if (rowEl && typeof rowEl.addEventListener === 'function') {
+			rowEl.draggable = true
+			rowEl.addEventListener('dragstart', (e: DragEvent) => {
+				e.dataTransfer?.setData('text/plain', view)
+				rowEl.addClass('at-stats-row-dragging')
+			})
+			rowEl.addEventListener('dragend', () => rowEl.removeClass('at-stats-row-dragging'))
+			rowEl.addEventListener('dragover', (e: DragEvent) => {
+				e.preventDefault()
+				rowEl.addClass('at-stats-row-over')
+			})
+			rowEl.addEventListener('dragleave', () => rowEl.removeClass('at-stats-row-over'))
+			rowEl.addEventListener('drop', (e: DragEvent) => {
+				e.preventDefault()
+				rowEl.removeClass('at-stats-row-over')
+				const dragged = e.dataTransfer?.getData('text/plain') as StatsViewName | undefined
+				if (dragged && dragged !== view && STATS_ROW_META[dragged]) {
+					void this.moveStatsView(dragged, idx)
+				}
+			})
+		}
+	}
+
+	/** reorder entry for both drag-drop and the up/down buttons */
+	async moveStatsView(view: StatsViewName, toIndex: number): Promise<void> {
+		this.s.statsOrder = moveStatsView(this.s.statsOrder, view, toIndex)
+		await this.save()
+		await this.host.reorderStatsNote?.(this.s.statsOrder)
+		this.update()
 	}
 
 	/** shared dropdown + Preview render for the focus/break sound rows (design 2026-12-20) */
@@ -329,11 +403,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 					this.textDef('Stats note folder',
 						'Vault folder for the stats note (apple-stats.md). The toggles below add or remove each chart\'s block in that note',
 						'statsNoteFolder', 'Apple'),
-					this.toggleDef('Heatmap', 'GitHub-style heatmap of your completed focus sessions', 'statsHeatmap'),
-					this.toggleDef('Year orchard', 'An apple tree growing your whole year of sessions', 'statsOrchard'),
-					this.toggleDef('Week orchard', 'Seven day-trees for the current week', 'statsWeek'),
-					this.toggleDef('Estimate calibration', 'How your estimates compare with actual sessions', 'statsCalibration'),
-					this.toggleDef('Interruptions', 'Reasons, hours and split of your interruption notes', 'statsInterruptions'),
+					...this.s.statsOrder.map((view, idx) => this.statsRowDef(view, idx)),
 				],
 			},
 			{

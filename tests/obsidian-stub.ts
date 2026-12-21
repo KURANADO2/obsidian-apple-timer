@@ -50,7 +50,7 @@ export class PluginSettingTab {
 
 class BaseComponent {
 	disabled = false
-	setDisabled(): this { return this }
+	setDisabled(v = true): this { this.disabled = v; return this }
 }
 
 export class TextComponent extends BaseComponent {
@@ -85,12 +85,13 @@ export class DropdownComponent extends BaseComponent {
 
 export class ButtonComponent extends BaseComponent {
 	destructive = false
+	clickCb: ((evt?: MouseEvent) => any) | null = null
 	setButtonText(_t: string): this { return this }
 	setIcon(_i: string): this { return this }
 	setTooltip(_t: string): this { return this }
 	setCta(): this { return this }
 	setDestructive(): this { this.destructive = true; return this }
-	onClick(_cb: (evt: MouseEvent) => any): this { return this }
+	onClick(_cb: (evt?: MouseEvent) => any): this { this.clickCb = _cb; return this }
 }
 
 /** tests run against the latest API surface — version guards take the new branch */
