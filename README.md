@@ -17,7 +17,7 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 - **Progress diary** — after each completed focus, an optional one-line "what moved forward?" note lands under the record, so months later you see not just minutes invested but what they bought
 - **Task anchors** — right-click any `- [ ]` task line to start an anchored focus session; a `^apple-xxxxxx` block reference is appended (reused on later sessions; older `^pomo-…` references keep working) and a summary child line is written under the task when the session completes. Your task text itself is never modified
 - **Markdown log** — every completed focus session is appended as a dataview-friendly list item in `Apple/YYYY-MM.md` (rotation: none/daily/monthly/yearly); completed breaks are logged too, marked 🍏 instead of 🍎; append-only writes, safe for iCloud/git-synced vaults
-- **Stats code block** — a GitHub-style heatmap, year tree, week orchard or interruption breakdown of your focus history right inside any note via an `apple-stats` code block, zero dependencies (no Dataview needed); see [Stats code block](#stats-code-block)
+- **Stats code block** — a GitHub-style heatmap, year tree, week orchard or interruption breakdown of your focus history right inside any note via an `apple-stats` code block, zero dependencies (no Dataview needed); see [Stats code block](#stats-code-block). One toggle per chart under **Settings → Stats** writes the block into a dedicated stats note for you — no keywords to memorize; see [Stats note](#stats-note)
 - **Interruption insights** — optional quick notes on each `Interrupted +1` (with one-tap recent-reason chips), then a `view: interruptions` block ranks what pulls you away, charts the hour-of-day distribution and splits internal vs external; see [Interruption stats](#interruption-stats)
 - **Attention badges** — cumulative focus time beside note titles and 🍎 counts at anchored task line ends, in both views; read-only and live-refreshing; see [Attention badges](#attention-badges)
 - **Estimate vs actual** — estimate a task in apples from the right-click menu (`est:: N`), compare estimate vs actual at the task line end, and get a calibration verdict after 20 tracked sessions; see [Estimate vs actual](#estimate-vs-actual)
@@ -207,6 +207,16 @@ Templater:
 
 Pick task in the panel now fuzzy-searches every unchecked `- [ ]` task in the vault, with the file path under each entry. Picking a task in a note that isn't open appends the block reference straight to the file; notes open in an editor are read and written through the live editor, so unsaved changes are never overwritten.
 
+## Stats note
+
+No need to copy code blocks by hand: **Settings → Stats** has one toggle per chart. Turning one on creates a dedicated stats note at `<Stats note folder>/apple-stats.md` (default `Apple/apple-stats.md`), inserts that chart's `apple-stats` block, and opens the note on first creation. Turning it off removes that chart's block.
+
+1. Five toggles: **Heatmap**, **Year orchard**, **Week orchard**, **Estimate calibration**, **Interruptions** — all off by default
+2. The note is yours: edit block parameters (`range: 30d`, `year: 2025`), add headings or text, move blocks around — the plugin only ever adds or removes the block of the view you toggled, and never deletes the note itself
+3. Deleted a block by hand? Flip its toggle off and on to bring it back. Deleted the whole note? The next toggle-on recreates it
+4. Changing **Stats note folder** does not move an existing note — the next toggle looks in the new folder (same behavior as Log folder)
+5. Blocks you paste yourself keep working exactly as before; the toggles are just a discoverable front door to the same [stats code block](#stats-code-block)
+
 ## Stats code block
 
 Paste an `apple-stats` code block in any note to see your focus history as a heatmap — no Dataview or any other plugin required:
@@ -323,6 +333,12 @@ The verdict counts **checked tasks that carry an estimate**: actual = all your o
 | Logging | Enable logging | on |
 | Logging | Log folder | `Apple` |
 | Logging | Log file rotation | Monthly |
+| Stats | Stats note folder | `Apple` |
+| Stats | Heatmap | off — adds/removes the heatmap block in the stats note |
+| Stats | Year orchard | off — adds/removes the year orchard block |
+| Stats | Week orchard | off — adds/removes the week orchard block |
+| Stats | Estimate calibration | off — adds/removes the calibration block |
+| Stats | Interruptions | off — adds/removes the interruptions block |
 | Task linking | Write child line under task | on |
 | Task linking | Auto-append block reference | on |
 | Sound | Enable sound | on |

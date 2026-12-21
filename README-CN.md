@@ -15,7 +15,7 @@
 - **进度日记**——每个完成的专注时段后可选答一句「推进了什么」，注记落在记录行下；三个月后回看，不只知道投了多少分钟，还知道那些分钟换来了什么
 - **任务锚点**——在任意 `- [ ]` 任务行上右键，开始带锚点的专注时段；会追加 `^apple-xxxxxx` 块引用（后续时段复用；旧的 `^pomo-…` 引用继续有效），时段完成后在任务下写入一行小结子行。任务文本本身永远不会被修改
 - **Markdown 记录**——每个完成的专注时段都以 dataview 友好的列表项追加到 `Apple/YYYY-MM.md`（轮换：无/每日/每月/每年）；完成的休息也会记录，以 🍏 而非 🍎 标记；只追加写入，对 iCloud/git 同步的库安全
-- **统计代码块**——在任意笔记内用 `apple-stats` 块直接渲染 GitHub 风格的专注热力图、年树、周果园或中断复盘，零依赖（无需 Dataview）；见[统计代码块](#统计代码块)
+- **统计代码块**——在任意笔记内用 `apple-stats` 块直接渲染 GitHub 风格的专注热力图、年树、周果园或中断复盘，零依赖（无需 Dataview）；见[统计代码块](#统计代码块)。**设置 → Stats** 里每种图一个开关，插件替你把块写进专属统计笔记，无需记关键词；见[统计笔记](#统计笔记)
 - **中断洞察**——每次 `Interrupted +1` 可选速记（带一键最近原因 chips），再用 `view: interruptions` 块排行什么在拉走你、画时段分布、拆内部／外部；见[中断统计](#中断统计)
 - **注意力徽章**——笔记标题旁累计专注时长、任务行尾累计 🍎 数，双视图覆盖、只读、活体刷新；见[注意力徽章](#注意力徽章)
 - **估算 vs 实际**——右键菜单用苹果数给任务做估算（`est:: N`），任务行尾对照估/实，攒满 20 个追踪时段后给出校准结论；见[估算 vs 实际](#估算-vs-实际)
@@ -205,6 +205,16 @@ Templater：
 
 面板的 Pick task 现在模糊搜索全库所有未勾选的 `- [ ]` 任务，条目下方显示文件路径。选中未打开笔记里的任务时，块引用直接补进该文件；开在编辑器里的笔记读写都走活编辑器，绝不覆盖未保存的改动
 
+## 统计笔记
+
+不用手抄代码块：**设置 → Stats** 里每种图一个开关。打开即在 `<Stats note folder>/apple-stats.md`（默认 `Apple/apple-stats.md`）创建专属统计笔记、插入对应的 `apple-stats` 块，首次创建还会自动打开笔记；关闭则删掉对应图的块
+
+1. 五个开关：**Heatmap**（热力图）、**Year orchard**（年度果树）、**Week orchard**（周果园）、**Estimate calibration**（估算校准）、**Interruptions**（中断分析），默认全关
+2. 笔记归你所有：改块参数（`range: 30d`、`year: 2025`）、加标题写感想、挪动块都行——插件只增删你拨动的那个 view 的块，永不删除笔记本身
+3. 手动删了块？把对应开关关一下再开即可找回；整篇笔记删了？下次打开开关会重建
+4. 修改 **Stats note folder** 不搬迁已有笔记——下次拨开关在新目录找/建（与 Log folder 行为一致）
+5. 自己贴的块照常工作；开关只是同一套[统计代码块](#统计代码块)的更易发现的入口
+
 ## 统计代码块
 
 在任意笔记里贴一个 `apple-stats` 代码块，即可把专注历史看成热力图——不需要 Dataview 或任何其他插件：
@@ -321,6 +331,12 @@ view: calibration
 | Logging | Enable logging | 开 |
 | Logging | Log folder | `Apple` |
 | Logging | Log file rotation | Monthly |
+| Stats | Stats note folder | `Apple` |
+| Stats | Heatmap | 关——在统计笔记中增删热力图块 |
+| Stats | Year orchard | 关——增删年度果树块 |
+| Stats | Week orchard | 关——增删周果园块 |
+| Stats | Estimate calibration | 关——增删估算校准块 |
+| Stats | Interruptions | 关——增删中断分析块 |
 | Task linking | Write child line under task | 开 |
 | Task linking | Auto-append block reference | 开 |
 | Sound | Enable sound | 开 |
