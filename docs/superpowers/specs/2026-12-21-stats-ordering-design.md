@@ -44,7 +44,7 @@
 2. 槽位内容长度不一（用户加过参数行）：按行重建，槽位区间整段替换为目标块的原始行，后续行自然平移
 3. 0 或 1 个受管块：重排 no-op，原文逐字返回
 4. ↑↓ 到边界：首行 ↑ / 末行 ↓ 禁用（setDisabled）
-5. 拖拽高亮用 CSS 类（拖拽目标行上边框指示），drop 后清除；拖拽取消（dragend 无 drop）不留残态
+5. 拖拽预览用 FLIP 让位动画（**修正案 2026-12-21，用户反馈指示线生硬**）：dragstart 缓存各行原始 rect 与行高；dragover 按指针过行中点算落点，被越过的行以 translateY 平滑让位（150ms 过渡），源行半透明留在原槽；drop 提交真实重排，dragend 取消则动画归位、不留残态。几何为纯函数（src/ui/statsDrag.ts：dragInsertBefore/dragVirtualTarget/dragShift），落点语义不变（被拖行落在目标行上方）
 6. 移动端不渲染 draggable 行为差异无需特判——HTML5 DnD 在触摸端天然不触发，按钮兜底
 7. 措辞冻结契约测试同步：5 行由 toggle 控制行变为 render 行（controlDefs 计数 38→33，fullRows 不变），行 name/desc 文案不变
 
