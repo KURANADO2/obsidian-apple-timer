@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_STATS_ORDER, dragDropIndex, initialStatsNote, insertStatsBlock, moveStatsView, normalizeStatsOrder, parentFolderPath, removeStatsBlock, reorderStatsBlocks, statsNotePath, STATS_NOTE_HEADING } from '../src/records/statsNote'
+import { DEFAULT_STATS_ORDER, initialStatsNote, insertStatsBlock, moveStatsView, normalizeStatsOrder, parentFolderPath, removeStatsBlock, reorderStatsBlocks, statsNotePath, STATS_NOTE_HEADING } from '../src/records/statsNote'
 
 const block = (view: string) => '```apple-stats\nview: ' + view + '\n```'
 /** the heatmap toggle inserts the current-calendar-year variant (2026-12-21) */
@@ -170,14 +170,6 @@ describe('insertStatsBlock with order', () => {
 	it('appends at end when no managed blocks exist; legacy two-arg call unchanged', () => {
 		expect(insertStatsBlock('# t\n', 'week', ORD)).toBe('# t\n\n' + block('week') + '\n')
 		expect(insertStatsBlock('# t\n\n' + block('orchard') + '\n', 'week')).toBe('# t\n\n' + block('orchard') + '\n\n' + block('week') + '\n')
-	})
-})
-
-describe('dragDropIndex (final review: indicator/landing consistency)', () => {
-	it('downward drag lands above the target; upward and self-drop unchanged', () => {
-		expect(dragDropIndex(0, 4)).toBe(3)
-		expect(dragDropIndex(4, 0)).toBe(0)
-		expect(dragDropIndex(2, 2)).toBe(2)
 	})
 })
 

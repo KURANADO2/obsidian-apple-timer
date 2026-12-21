@@ -217,7 +217,7 @@ No need to copy code blocks by hand: **Settings → Stats** has one toggle per c
 4. Changing **Stats note folder** does not move an existing note — the next toggle looks in the new folder (same behavior as Log folder)
 5. Blocks you paste yourself keep working exactly as before; the toggles are just a discoverable front door to the same [stats code block](#stats-code-block)
 
-**Ordering**: drag a row by its ⠿ handle (desktop) — the other rows glide out of the way while you drag — or use the ↑↓ buttons (works everywhere, including mobile) to set the order of the five charts. The order is saved with your settings and syncs across devices; the blocks in the stats note follow immediately, and a chart you turn back on returns to its ordered position instead of appending at the end. Text you wrote between blocks is never touched.
+**Ordering**: use the ↑↓ buttons on each row (works everywhere, including mobile) to set the order of the five charts. The order is saved with your settings and syncs across devices; the blocks in the stats note follow immediately, and a chart you turn back on returns to its ordered position instead of appending at the end. Text you wrote between blocks is never touched.
 
 ## Stats code block
 
@@ -341,7 +341,7 @@ The verdict counts **checked tasks that carry an estimate**: actual = all your o
 | Stats | Week orchard | on — adds/removes the week orchard block |
 | Stats | Estimate calibration | on — adds/removes the calibration block |
 | Stats | Interruptions | on — adds/removes the interruptions block |
-| Stats | Chart order | drag the ⠿ handle (desktop) or use ↑↓ — the stats note follows immediately |
+| Stats | Chart order | ↑↓ buttons on each row — the stats note follows immediately |
 | Task linking | Write child line under task | on |
 | Task linking | Auto-append block reference | on |
 | Sound | Enable sound | on |

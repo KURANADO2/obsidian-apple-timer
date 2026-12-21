@@ -165,7 +165,7 @@ describe('declarative definitions — six sections (task 3)', () => {
 		expect(syncSpy).toHaveBeenCalledTimes(2)
 	})
 
-	test('Stats rows render in statsOrder with grip, toggle and up/down buttons', () => {
+	test('Stats rows render in statsOrder with toggle and up/down buttons', () => {
 		const { tab, host } = makeTab()
 		host.settings.statsOrder = ['week', 'heatmap', 'orchard', 'calibration', 'interruptions']
 		const stats = tab.getSettingDefinitions().find((d: any) => d.heading === 'Stats') as any

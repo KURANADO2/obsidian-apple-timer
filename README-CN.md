@@ -215,7 +215,7 @@ Templater：
 4. 修改 **Stats note folder** 不搬迁已有笔记——下次拨开关在新目录找/建（与 Log folder 行为一致）
 5. 自己贴的块照常工作；开关只是同一套[统计代码块](#统计代码块)的更易发现的入口
 
-**排序**：拖拽行首的 ⠿ 手柄（桌面端，拖动时其他行平滑让位），或用每行的 ↑↓ 按钮（全平台可用，含移动端）排定五种图的顺序。顺序随设置保存、跨设备同步；统计笔记里的块立即跟随，重新打开的图插回顺序中的位置而非追加末尾。块之间你写的文字不受影响
+**排序**：用每行的 ↑↓ 按钮排定五种图的顺序（全平台可用，含移动端）。顺序随设置保存、跨设备同步；统计笔记里的块立即跟随，重新打开的图插回顺序中的位置而非追加末尾。块之间你写的文字不受影响
 
 ## 统计代码块
 
@@ -339,7 +339,7 @@ view: calibration
 | Stats | Week orchard | 开——增删周果园块 |
 | Stats | Estimate calibration | 开——增删估算校准块 |
 | Stats | Interruptions | 开——增删中断分析块 |
-| Stats | Chart order | 拖拽 ⠿ 手柄（桌面端）或 ↑↓ 按钮——统计笔记立即跟随 |
+| Stats | Chart order | 每行 ↑↓ 按钮——统计笔记立即跟随 |
 | Task linking | Write child line under task | 开 |
 | Task linking | Auto-append block reference | 开 |
 | Sound | Enable sound | 开 |

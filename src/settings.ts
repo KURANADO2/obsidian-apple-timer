@@ -23,7 +23,6 @@ export { durationSliderSpec, type DurationSliderSpec }
 // re-exported so existing import paths (tests) keep working
 import { readControlValue, STATS_TOGGLE_VIEWS, writeControlValue, type ControlKey } from './settings/controlValues'
 import { DEFAULT_STATS_ORDER, moveStatsView, type StatsViewName } from './records/statsNote'
-import { dragInsertBefore, dragShift, dragVirtualTarget } from './ui/statsDrag'
 export { minutesToSlider, sliderToMinutes } from './settings/controlValues'
 
 export type Rotation = 'none' | 'daily' | 'monthly' | 'yearly'
@@ -256,91 +255,19 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 	private renderStatsRow(setting: Setting, view: StatsViewName, idx: number, count: number): void {
 		const meta = STATS_ROW_META[view]
 		setting.setName(meta.name).setDesc(meta.desc)
-		// drag handle: text glyph, no icon-API dependency; touch users use the buttons
-		setting.controlEl.createSpan({ text: '⠿', cls: 'at-stats-grip' })
 		setting.addToggle((toggle) => {
 			toggle.setValue(this.s[meta.key] as boolean).onChange(async (value) => {
 				await this.setControlValue(meta.key, value)
 			})
 		})
+		// ordering is buttons-only (2026-12-21 user decision): HTML5 drag felt
+		// stiff and mis-committed in the popout settings window; a smooth custom
+		// pointer-drag rewrite was disproportionate for a five-row list
 		setting.addButton((b) => b.setIcon('arrow-up').setTooltip('Move up').setDisabled(idx === 0).onClick(() => this.moveStatsView(view, idx - 1)))
 		setting.addButton((b) => b.setIcon('arrow-down').setTooltip('Move down').setDisabled(idx === count - 1).onClick(() => this.moveStatsView(view, idx + 1)))
-		// HTML5 drag & drop with FLIP preview — desktop only by nature (touch
-		// users have the buttons); the stub's settingEl has no addEventListener,
-		// so tests skip this wiring. While dragging, passed rows animate out of
-		// the way; the real reorder commits on drop, cancel animates back.
-		const rowEl = setting.settingEl as HTMLElement | undefined
-		if (rowEl && typeof rowEl.addEventListener === 'function') {
-			rowEl.draggable = true
-			rowEl.addEventListener('dragstart', (e: DragEvent) => {
-				e.dataTransfer?.setData('text/plain', view)
-				const group = rowEl.closest('.setting-group')
-				const rows = Array.from(group ? group.querySelectorAll('.setting-item') : [rowEl])
-					.filter((r) => r.querySelector('.at-stats-grip')) as HTMLElement[]
-				const from = rows.indexOf(rowEl)
-				this.statsDrag = {
-					view,
-					from,
-					height: rowEl.offsetHeight,
-					rects: rows.map((r) => { const b = r.getBoundingClientRect(); return { top: b.top, height: b.height } }),
-					virtualTo: from,
-					rows,
-				}
-				rowEl.addClass('at-stats-row-dragging')
-				for (const r of rows) r.addClass('at-stats-row-anim')
-			})
-			rowEl.addEventListener('dragover', (e: DragEvent) => {
-				e.preventDefault()
-				const d = this.statsDrag
-				if (!d) return
-				const v = dragVirtualTarget(d.from, dragInsertBefore(e.clientY, d.rects), d.rows.length)
-				if (v === d.virtualTo) return
-				d.virtualTo = v
-				d.rows.forEach((r, i) => {
-					const dy = dragShift(d.from, v, i, d.height)
-					r.style.transform = dy !== 0 ? `translateY(${dy}px)` : ''
-				})
-			})
-			rowEl.addEventListener('drop', (e: DragEvent) => {
-				e.preventDefault()
-				const d = this.statsDrag
-				const dragged = e.dataTransfer?.getData('text/plain')
-				this.clearStatsDrag(false)
-				if (d && dragged === d.view && d.virtualTo !== d.from) {
-					void this.moveStatsView(d.view, d.virtualTo)
-				}
-			})
-			rowEl.addEventListener('dragend', () => this.clearStatsDrag(true))
-		}
 	}
 
-	/** live drag-preview state; null when no stats drag is in flight */
-	private statsDrag: {
-		view: StatsViewName
-		from: number
-		height: number
-		rects: Array<{ top: number; height: number }>
-		virtualTo: number
-		rows: HTMLElement[]
-	} | null = null
-
-	private clearStatsDrag(animateBack: boolean): void {
-		const d = this.statsDrag
-		this.statsDrag = null
-		if (!d) return
-		for (const r of d.rows) {
-			r.style.transform = ''
-			r.removeClass('at-stats-row-dragging')
-		}
-		if (animateBack) {
-			// let the cleared transforms transition home before dropping the class
-			window.setTimeout(() => { for (const r of d.rows) r.removeClass('at-stats-row-anim') }, 160)
-		} else {
-			for (const r of d.rows) r.removeClass('at-stats-row-anim')
-		}
-	}
-
-	/** reorder entry for both drag-drop and the up/down buttons */
+	/** reorder entry for the up/down buttons */
 	async moveStatsView(view: StatsViewName, toIndex: number): Promise<void> {
 		this.s.statsOrder = moveStatsView(this.s.statsOrder, view, toIndex)
 		await this.save()

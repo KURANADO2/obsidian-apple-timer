@@ -29,6 +29,8 @@
 
 ## 4. 已定决策
 
+> **修正案（2026-12-21 用户实测拍板）：拖拽整体移除，排序仅保留 ↑↓ 按钮。** 真实拖拽在弹出式设置窗松手不提交（合成 DragEvent 测试通过但原生拖拽会话失败，根因未定位），且源行原位半透明与让位行叠影；真正丝滑需自写 pointer 事件拖拽库，对 5 行设置列表投入产出不成比例。§4.2/§4.3 的手柄与拖拽、§5.5/§5.6 的 FLIP 与移动端拖拽描述作废；按钮路径（全平台、键盘可达）不变
+
 1. Settings 新增 `statsOrder: StatsViewName[]`，默认 `['heatmap','orchard','week','calibration','interruptions']`；存 data.json 随设置同步
 2. 设置面板 Stats 组的 5 个开关行改为自定义 render 行，**按 statsOrder 顺序显示**；每行 = 拖拽手柄 + 开关 + ↑↓ 按钮；开关 onChange 仍走 `setControlValue`（保留既有 sync 钩子路径）
 3. 拖拽：HTML5 DnD（行 draggable，dragstart 记 view，dragover 高亮目标行，drop 重排）；↑↓ 按钮交换相邻项。任一方式重排后：写设置 → save → 调 host 重排笔记 → `this.update()` 重建行

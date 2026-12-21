@@ -1048,24 +1048,6 @@ body.theme-dark .at-twig {
 	.at-twig-pulsing { animation: none; }
 }
 
-/* ---- stats chart ordering (settings rows, design 2026-12-21) ---- */
-
-.at-stats-grip {
-	cursor: grab;
-	color: var(--text-faint);
-	margin-right: 8px;
-	user-select: none;
-}
-
-.at-stats-row-dragging {
-	opacity: 0.35;
-}
-
-/* FLIP preview: passed rows glide out of the way while dragging (2026-12-21) */
-.at-stats-row-anim {
-	transition: transform 150ms ease;
-}
-
 /* ---- week orchard (apple-stats view: week, design 2026-12-14 §6) ---- */
 
 .at-week {

@@ -203,13 +203,6 @@ export function moveStatsView(order: readonly StatsViewName[], view: StatsViewNa
 	return next
 }
 
-/** drag-drop landing index: the dragged row lands ABOVE the target row, matching
- * the border-top indicator. Downward drags shift by one because moveStatsView
- * removes before inserting; upward and self-drops are unchanged. */
-export function dragDropIndex(fromIndex: number, targetIndex: number): number {
-	return fromIndex < targetIndex ? targetIndex - 1 : targetIndex
-}
-
 /** first-load note content (defaults-on design 2026-12-21): H1 plus the enabled
  * views' blocks in settings order; composed through insertStatsBlock so the
  * heatmap keeps its range: year template */
