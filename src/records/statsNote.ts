@@ -19,9 +19,12 @@ export const STATS_NOTE_HEADING = '# Apple stats'
 interface FoundBlock {
 	/** line index of the opening fence */
 	start: number
-	/** line index of the closing fence */
+	/** line index of the closing fence (last line when unclosed at EOF) */
 	end: number
 	view: string
+	/** false when the fence runs unclosed to EOF — such a block must never be
+	 * moved or anchored on: reordering it would swallow the blocks after it */
+	closed: boolean
 }
 
 const FENCE_RE = /^( {0,3})(`{3,}|~{3,})(.*)$/
@@ -33,9 +36,9 @@ function findStatsBlocks(lines: readonly string[]): FoundBlock[] {
 	let start = -1
 	let isStats = false
 	let source: string[] = []
-	const close = (end: number): void => {
+	const close = (end: number, closed = true): void => {
 		if (isStats) {
-			blocks.push({ start, end, view: parseStatsBlockParams(source.join('\n')).view })
+			blocks.push({ start, end, view: parseStatsBlockParams(source.join('\n')).view, closed })
 		}
 		openChar = ''
 		openLen = 0
@@ -70,7 +73,7 @@ function findStatsBlocks(lines: readonly string[]): FoundBlock[] {
 	}
 	// CommonMark: an unclosed fence runs to the end of the document — treat it
 	// as a live block so insert stays idempotent and remove can clear it
-	if (openLen > 0 && isStats) close(lines.length - 1)
+	if (openLen > 0 && isStats) close(lines.length - 1, false)
 	return blocks
 }
 
@@ -94,7 +97,7 @@ export function insertStatsBlock(text: string, view: StatsViewName, order?: read
 		const managed: FoundBlock[] = []
 		const seen = new Set<string>()
 		for (const b of blocks) {
-			if ((DEFAULT_STATS_ORDER as readonly string[]).includes(b.view) && !seen.has(b.view)) {
+			if (b.closed && (DEFAULT_STATS_ORDER as readonly string[]).includes(b.view) && !seen.has(b.view)) {
 				seen.add(b.view)
 				managed.push(b)
 			}
@@ -200,6 +203,13 @@ export function moveStatsView(order: readonly StatsViewName[], view: StatsViewNa
 	return next
 }
 
+/** drag-drop landing index: the dragged row lands ABOVE the target row, matching
+ * the border-top indicator. Downward drags shift by one because moveStatsView
+ * removes before inserting; upward and self-drops are unchanged. */
+export function dragDropIndex(fromIndex: number, targetIndex: number): number {
+	return fromIndex < targetIndex ? targetIndex - 1 : targetIndex
+}
+
 /**
  * Reorder the managed blocks into `order` by SLOT SWAP: each managed view's
  * first live block owns its line range; the desired sequence's verbatim lines
@@ -211,6 +221,9 @@ export function reorderStatsBlocks(text: string, order: readonly StatsViewName[]
 	const slots: FoundBlock[] = []
 	const seen = new Set<string>()
 	for (const b of findStatsBlocks(lines)) {
+		// an unclosed fence never participates: moving it would swallow every
+		// block after it (final review 2026-12-21) — leave the note verbatim
+		if (!b.closed) return text
 		if ((DEFAULT_STATS_ORDER as readonly string[]).includes(b.view) && !seen.has(b.view)) {
 			seen.add(b.view)
 			slots.push(b)

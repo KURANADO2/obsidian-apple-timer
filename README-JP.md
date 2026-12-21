@@ -339,6 +339,7 @@ view: calibration
 | Stats | Week orchard | オフ——週の果樹園ブロックを追加/削除 |
 | Stats | Estimate calibration | オフ——見積もり校正ブロックを追加/削除 |
 | Stats | Interruptions | オフ——中断分析ブロックを追加/削除 |
+| Stats | Chart order | ⠿ ハンドルのドラッグ（デスクトップ）または ↑↓ ボタン——統計ノートが即座に追従 |
 | Task linking | Write child line under task | オン |
 | Task linking | Auto-append block reference | オン |
 | Sound | Enable sound | オン |

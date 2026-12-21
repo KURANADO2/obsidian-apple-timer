@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_STATS_ORDER, insertStatsBlock, moveStatsView, normalizeStatsOrder, parentFolderPath, removeStatsBlock, reorderStatsBlocks, statsNotePath, STATS_NOTE_HEADING } from '../src/records/statsNote'
+import { DEFAULT_STATS_ORDER, dragDropIndex, insertStatsBlock, moveStatsView, normalizeStatsOrder, parentFolderPath, removeStatsBlock, reorderStatsBlocks, statsNotePath, STATS_NOTE_HEADING } from '../src/records/statsNote'
 
 const block = (view: string) => '```apple-stats\nview: ' + view + '\n```'
 /** the heatmap toggle inserts the current-calendar-year variant (2026-12-21) */
@@ -170,5 +170,27 @@ describe('insertStatsBlock with order', () => {
 	it('appends at end when no managed blocks exist; legacy two-arg call unchanged', () => {
 		expect(insertStatsBlock('# t\n', 'week', ORD)).toBe('# t\n\n' + block('week') + '\n')
 		expect(insertStatsBlock('# t\n\n' + block('orchard') + '\n', 'week')).toBe('# t\n\n' + block('orchard') + '\n\n' + block('week') + '\n')
+	})
+})
+
+describe('dragDropIndex (final review: indicator/landing consistency)', () => {
+	it('downward drag lands above the target; upward and self-drop unchanged', () => {
+		expect(dragDropIndex(0, 4)).toBe(3)
+		expect(dragDropIndex(4, 0)).toBe(0)
+		expect(dragDropIndex(2, 2)).toBe(2)
+	})
+})
+
+describe('unclosed fence guard (final review: do not worsen a broken fence)', () => {
+	const ORD = [...DEFAULT_STATS_ORDER]
+	it('reorder is a verbatim no-op when a managed block is unclosed', () => {
+		const text = block('orchard') + '\n\n```apple-stats\nview: heatmap\n'
+		expect(reorderStatsBlocks(text, ORD)).toBe(text)
+	})
+	it('order-aware insert never anchors on an unclosed block', () => {
+		const text = block('orchard') + '\n\n```apple-stats\nview: heatmap\n'
+		expect(insertStatsBlock(text, 'heatmap', ORD)).toBe(text)
+		expect(insertStatsBlock(text, 'week', ORD))
+			.toBe(block('orchard') + '\n\n' + block('week') + '\n\n```apple-stats\nview: heatmap\n')
 	})
 })

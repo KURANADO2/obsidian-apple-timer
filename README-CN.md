@@ -339,6 +339,7 @@ view: calibration
 | Stats | Week orchard | 关——增删周果园块 |
 | Stats | Estimate calibration | 关——增删估算校准块 |
 | Stats | Interruptions | 关——增删中断分析块 |
+| Stats | Chart order | 拖拽 ⠿ 手柄（桌面端）或 ↑↓ 按钮——统计笔记立即跟随 |
 | Task linking | Write child line under task | 开 |
 | Task linking | Auto-append block reference | 开 |
 | Sound | Enable sound | 开 |

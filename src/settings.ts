@@ -22,7 +22,7 @@ export { durationSliderSpec, type DurationSliderSpec }
 // unit conversions moved to the pure control-value module (design 2026-12-19) —
 // re-exported so existing import paths (tests) keep working
 import { readControlValue, STATS_TOGGLE_VIEWS, writeControlValue, type ControlKey } from './settings/controlValues'
-import { DEFAULT_STATS_ORDER, moveStatsView, type StatsViewName } from './records/statsNote'
+import { DEFAULT_STATS_ORDER, dragDropIndex, moveStatsView, type StatsViewName } from './records/statsNote'
 export { minutesToSlider, sliderToMinutes } from './settings/controlValues'
 
 export type Rotation = 'none' | 'daily' | 'monthly' | 'yearly'
@@ -280,7 +280,8 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 				rowEl.removeClass('at-stats-row-over')
 				const dragged = e.dataTransfer?.getData('text/plain') as StatsViewName | undefined
 				if (dragged && dragged !== view && STATS_ROW_META[dragged]) {
-					void this.moveStatsView(dragged, idx)
+					// land ABOVE the target row, matching the border-top indicator
+					void this.moveStatsView(dragged, dragDropIndex(this.s.statsOrder.indexOf(dragged), idx))
 				}
 			})
 		}

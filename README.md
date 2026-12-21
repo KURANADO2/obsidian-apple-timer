@@ -341,6 +341,7 @@ The verdict counts **checked tasks that carry an estimate**: actual = all your o
 | Stats | Week orchard | off — adds/removes the week orchard block |
 | Stats | Estimate calibration | off — adds/removes the calibration block |
 | Stats | Interruptions | off — adds/removes the interruptions block |
+| Stats | Chart order | drag the ⠿ handle (desktop) or use ↑↓ — the stats note follows immediately |
 | Task linking | Write child line under task | on |
 | Task linking | Auto-append block reference | on |
 | Sound | Enable sound | on |
