@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { insertStatsBlock, parentFolderPath, removeStatsBlock, statsNotePath, STATS_NOTE_HEADING } from '../src/records/statsNote'
+import { DEFAULT_STATS_ORDER, dragDropIndex, insertStatsBlock, moveStatsView, normalizeStatsOrder, parentFolderPath, removeStatsBlock, reorderStatsBlocks, statsNotePath, STATS_NOTE_HEADING } from '../src/records/statsNote'
 
 const block = (view: string) => '```apple-stats\nview: ' + view + '\n```'
 /** the heatmap toggle inserts the current-calendar-year variant (2026-12-21) */
@@ -105,5 +105,92 @@ describe('fence scanner CommonMark edges (final review Critical 1)', () => {
 		const text = '```apple-stats\nview: heatmap\n'
 		expect(insertStatsBlock(text, 'heatmap')).toBe(text)
 		expect(removeStatsBlock(text, 'heatmap')).toBe('')
+	})
+})
+describe('normalizeStatsOrder', () => {
+	it('filters unknown, dedupes, appends missing in default order', () => {
+		expect(normalizeStatsOrder(['week', 'banana', 'week', 'heatmap']))
+			.toEqual(['week', 'heatmap', 'orchard', 'calibration', 'interruptions'])
+		expect(normalizeStatsOrder(null)).toEqual([...DEFAULT_STATS_ORDER])
+		expect(normalizeStatsOrder('heatmap')).toEqual([...DEFAULT_STATS_ORDER])
+	})
+})
+
+describe('reorderStatsBlocks', () => {
+	it('swaps block contents into slots, user text and edited params verbatim', () => {
+		const text = '# Apple stats\n\n' + heatmapBlock + '\n\nmy note between\n\n'
+			+ '```apple-stats\nview: orchard\nyear: 2025\n```\n'
+		expect(reorderStatsBlocks(text, ['orchard', 'heatmap', 'week', 'calibration', 'interruptions']))
+			.toBe('# Apple stats\n\n```apple-stats\nview: orchard\nyear: 2025\n```\n\nmy note between\n\n' + heatmapBlock + '\n')
+	})
+	it('handles different-length blocks and moves only the first duplicate', () => {
+		const dup = '```apple-stats\nview: heatmap\nrange: 30d\n```'
+		const text = block('heatmap') + '\n\n' + dup + '\n\n' + block('orchard') + '\n'
+		const out = reorderStatsBlocks(text, ['orchard', 'heatmap', 'week', 'calibration', 'interruptions'])
+		expect(out).toBe(block('orchard') + '\n\n' + dup + '\n\n' + block('heatmap') + '\n')
+	})
+	it('is a verbatim no-op for 0 or 1 managed blocks', () => {
+		const one = '# t\n\n' + block('week') + '\n'
+		expect(reorderStatsBlocks(one, [...DEFAULT_STATS_ORDER])).toBe(one)
+		expect(reorderStatsBlocks('# t\n', [...DEFAULT_STATS_ORDER])).toBe('# t\n')
+	})
+	it('ignores wrapped documentation examples', () => {
+		const text = '~~~markdown\n' + block('heatmap') + '\n~~~\n\n' + block('orchard') + '\n'
+		expect(reorderStatsBlocks(text, ['orchard', 'heatmap', 'week', 'calibration', 'interruptions'])).toBe(text)
+	})
+})
+
+describe('moveStatsView', () => {
+	it('returns a new array, clamps boundaries', () => {
+		const o = [...DEFAULT_STATS_ORDER]
+		expect(moveStatsView(o, 'heatmap', 4)).toEqual(['orchard', 'week', 'calibration', 'interruptions', 'heatmap'])
+		expect(moveStatsView(o, 'heatmap', -1)[0]).toBe('heatmap')
+		expect(moveStatsView(o, 'interruptions', 99)[4]).toBe('interruptions')
+		expect(o).toEqual([...DEFAULT_STATS_ORDER])
+	})
+})
+
+describe('insertStatsBlock with order', () => {
+	const ORD = [...DEFAULT_STATS_ORDER]
+	it('inserts at the ordered position between existing managed blocks', () => {
+		const text = '# t\n\n' + block('orchard') + '\n\n' + block('interruptions') + '\n'
+		expect(insertStatsBlock(text, 'week', ORD))
+			.toBe('# t\n\n' + block('orchard') + '\n\n' + block('week') + '\n\n' + block('interruptions') + '\n')
+	})
+	it('inserts before the first later block when no earlier block exists', () => {
+		const text = '# t\n\n' + block('orchard') + '\n'
+		expect(insertStatsBlock(text, 'heatmap', ORD))
+			.toBe('# t\n\n' + heatmapBlock + '\n\n' + block('orchard') + '\n')
+	})
+	it('inserts after the last earlier block when no later block exists', () => {
+		const text = '# t\n\n' + block('orchard') + '\n'
+		expect(insertStatsBlock(text, 'interruptions', ORD))
+			.toBe('# t\n\n' + block('orchard') + '\n\n' + block('interruptions') + '\n')
+	})
+	it('appends at end when no managed blocks exist; legacy two-arg call unchanged', () => {
+		expect(insertStatsBlock('# t\n', 'week', ORD)).toBe('# t\n\n' + block('week') + '\n')
+		expect(insertStatsBlock('# t\n\n' + block('orchard') + '\n', 'week')).toBe('# t\n\n' + block('orchard') + '\n\n' + block('week') + '\n')
+	})
+})
+
+describe('dragDropIndex (final review: indicator/landing consistency)', () => {
+	it('downward drag lands above the target; upward and self-drop unchanged', () => {
+		expect(dragDropIndex(0, 4)).toBe(3)
+		expect(dragDropIndex(4, 0)).toBe(0)
+		expect(dragDropIndex(2, 2)).toBe(2)
+	})
+})
+
+describe('unclosed fence guard (final review: do not worsen a broken fence)', () => {
+	const ORD = [...DEFAULT_STATS_ORDER]
+	it('reorder is a verbatim no-op when a managed block is unclosed', () => {
+		const text = block('orchard') + '\n\n```apple-stats\nview: heatmap\n'
+		expect(reorderStatsBlocks(text, ORD)).toBe(text)
+	})
+	it('order-aware insert never anchors on an unclosed block', () => {
+		const text = block('orchard') + '\n\n```apple-stats\nview: heatmap\n'
+		expect(insertStatsBlock(text, 'heatmap', ORD)).toBe(text)
+		expect(insertStatsBlock(text, 'week', ORD))
+			.toBe(block('orchard') + '\n\n' + block('week') + '\n\n```apple-stats\nview: heatmap\n')
 	})
 })

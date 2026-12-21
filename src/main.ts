@@ -29,7 +29,7 @@ import { buildRecentReasons } from './records/interruptions'
 import { TaskFactIndex } from './records/taskFacts'
 import { todayStats as computeTodayStats } from './records/stats'
 import { obsidianVaultIO, RecordStore } from './records/store'
-import { insertStatsBlock, parentFolderPath, removeStatsBlock, statsNotePath, STATS_NOTE_HEADING, type StatsViewName } from './records/statsNote'
+import { insertStatsBlock, normalizeStatsOrder, parentFolderPath, removeStatsBlock, reorderStatsBlocks, statsNotePath, STATS_NOTE_HEADING, type StatsViewName } from './records/statsNote'
 import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from './settings'
 import { notifySystem, SoundPlayer, type SoundPhase } from './sound/sound'
 import { TimerEngine } from './timer/engine'
@@ -281,6 +281,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.settings.knownContacts = { ...this.settings.knownContacts }
 		this.settings.shareRecordsWith = { ...this.settings.shareRecordsWith }
 		this.settings.copyPeerLogFrom = { ...this.settings.copyPeerLogFrom }
+		// statsOrder: fresh array (never share the default's reference) + sanitize
+		// unknown/missing views from a stale or hand-edited data.json
+		this.settings.statsOrder = normalizeStatsOrder(this.settings.statsOrder)
 
 		// two-level presence identity (design §9.2): the person lives in data.json
 		// (syncs with the vault to the same person's other devices), the device
@@ -639,7 +642,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				return
 			}
 			if (existing instanceof TFile) {
-				await this.app.vault.process(existing, (text) => insertStatsBlock(text, view))
+				await this.app.vault.process(existing, (text) => insertStatsBlock(text, view, this.settings.statsOrder))
 				return
 			}
 			// first creation: ensure folder → create note (H1 + this block) → open
@@ -647,10 +650,27 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			if (folder !== '' && this.app.vault.getAbstractFileByPath(folder) === null) {
 				await this.app.vault.createFolder(folder)
 			}
-			const file = await this.app.vault.create(path, insertStatsBlock(STATS_NOTE_HEADING + '\n', view))
+			const file = await this.app.vault.create(path, insertStatsBlock(STATS_NOTE_HEADING + '\n', view, this.settings.statsOrder))
 			await this.app.workspace.getLeaf(false).openFile(file)
 		} catch (e) {
 			new Notice(`Apple Timer: couldn't update the stats note — ${e instanceof Error ? e.message : String(e)}`)
+		}
+	}
+
+	/**
+	 * Stats ordering (design 2026-12-21): slot-swap the managed blocks into the
+	 * settings order. Missing note = silent no-op; failure surfaces a Notice
+	 * while the order itself stays saved (save happens before this call).
+	 */
+	async reorderStatsNote(order: StatsViewName[]): Promise<void> {
+		try {
+			const path = statsNotePath(this.settings.statsNoteFolder)
+			const file = this.app.vault.getAbstractFileByPath(path)
+			if (file instanceof TFile) {
+				await this.app.vault.process(file, (text) => reorderStatsBlocks(text, order))
+			}
+		} catch (e) {
+			new Notice(`Apple Timer: couldn't reorder the stats note — ${e instanceof Error ? e.message : String(e)}`)
 		}
 	}
 

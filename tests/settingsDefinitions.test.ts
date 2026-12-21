@@ -165,6 +165,48 @@ describe('declarative definitions — six sections (task 3)', () => {
 		expect(syncSpy).toHaveBeenCalledTimes(2)
 	})
 
+	test('Stats rows render in statsOrder with grip, toggle and up/down buttons', () => {
+		const { tab, host } = makeTab()
+		host.settings.statsOrder = ['week', 'heatmap', 'orchard', 'calibration', 'interruptions']
+		const stats = tab.getSettingDefinitions().find((d: any) => d.heading === 'Stats') as any
+		const rows = stats.items.filter((d: any) => d.name !== 'Stats note folder')
+		expect(rows.map((d: any) => d.name)).toEqual(['Week orchard', 'Heatmap', 'Year orchard', 'Estimate calibration', 'Interruptions'])
+		const setting = new Setting({} as any)
+		rows[0].render(setting, {} as any)
+		expect(setting.components.some((c: any) => c instanceof ToggleComponent)).toBe(true)
+		const buttons = setting.components.filter((c: any) => c instanceof ButtonComponent) as any[]
+		expect(buttons).toHaveLength(2)
+		expect(buttons[0].disabled).toBe(true) // first row: up disabled
+		expect(buttons[1].disabled).toBe(false)
+	})
+
+	test('up/down buttons move the view, save, sync note order and rebuild', async () => {
+		const { tab, host, saveSpy } = makeTab()
+		const reorderSpy = vi.fn(async () => {})
+		;(host as any).reorderStatsNote = reorderSpy
+		const stats = tab.getSettingDefinitions().find((d: any) => d.heading === 'Stats') as any
+		const heatRow = stats.items.find((d: any) => d.name === 'Heatmap')
+		const setting = new Setting({} as any)
+		heatRow.render(setting, {} as any)
+		const buttons = setting.components.filter((c: any) => c instanceof ButtonComponent) as any[]
+		await buttons[1].clickCb() // down: heatmap idx0 → 1
+		expect(host.settings.statsOrder[1]).toBe('heatmap')
+		expect(reorderSpy).toHaveBeenCalledWith(host.settings.statsOrder)
+		expect(saveSpy).toHaveBeenCalled()
+	})
+
+	test('stats toggle in render row still routes through setControlValue sync hook', async () => {
+		const { tab, host } = makeTab()
+		const syncSpy = vi.fn(async () => {})
+		;(host as any).syncStatsNote = syncSpy
+		const stats = tab.getSettingDefinitions().find((d: any) => d.heading === 'Stats') as any
+		const setting = new Setting({} as any)
+		stats.items.find((d: any) => d.name === 'Heatmap').render(setting, {} as any)
+		const toggle = setting.components.find((c: any) => c instanceof ToggleComponent) as any
+		await toggle.changeCb(true)
+		expect(syncSpy).toHaveBeenCalledWith('heatmap', true)
+	})
+
 	test('Focus sound render builds dropdown + button; dangling selection stays visible', () => {
 		const { tab, host } = makeTab()
 		const def = allItems(tab).find((d: any) => d.name === 'Focus sound')
@@ -232,7 +274,7 @@ describe('presence, members, pairing, restore (task 4)', () => {
 	test('row counts: 44 fixed rows with empty roster, 45 with two members; pairing ends members group, Restore ends tab', () => {
 		const empty = makeTab()
 		expect(fullRows(empty.tab)).toHaveLength(44)
-		expect(controlDefs(empty.tab)).toHaveLength(38)
+		expect(controlDefs(empty.tab)).toHaveLength(33)
 
 		const two = makeTab([{ personId: 'p-abcd', name: 'Alice' }, { personId: 'p-wxyz', name: '' }])
 		expect(fullRows(two.tab)).toHaveLength(45)
