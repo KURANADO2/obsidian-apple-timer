@@ -123,3 +123,72 @@ export function parentFolderPath(path: string): string {
 	const slash = path.lastIndexOf('/')
 	return slash < 0 ? '' : path.slice(0, slash)
 }
+
+/** default settings/note order of the five charts (ordering design 2026-12-21) */
+export const DEFAULT_STATS_ORDER: readonly StatsViewName[] = ['heatmap', 'orchard', 'week', 'calibration', 'interruptions']
+
+/** sanitize a loaded statsOrder: keep known views once each (first wins),
+ * append any missing in default order; non-array input falls back entirely */
+export function normalizeStatsOrder(raw: unknown): StatsViewName[] {
+	const seen: StatsViewName[] = []
+	if (Array.isArray(raw)) {
+		for (const v of raw) {
+			if (typeof v === 'string' && (DEFAULT_STATS_ORDER as readonly string[]).includes(v) && !seen.includes(v as StatsViewName)) {
+				seen.push(v as StatsViewName)
+			}
+		}
+	}
+	for (const v of DEFAULT_STATS_ORDER) {
+		if (!seen.includes(v)) seen.push(v)
+	}
+	return seen
+}
+
+/** move a view to toIndex in a copy of order; index clamped, original untouched */
+export function moveStatsView(order: readonly StatsViewName[], view: StatsViewName, toIndex: number): StatsViewName[] {
+	const next = [...order]
+	const from = next.indexOf(view)
+	if (from < 0) return next
+	next.splice(from, 1)
+	next.splice(Math.max(0, Math.min(toIndex, next.length)), 0, view)
+	return next
+}
+
+/**
+ * Reorder the managed blocks into `order` by SLOT SWAP: each managed view's
+ * first live block owns its line range; the desired sequence's verbatim lines
+ * (user-edited params included) are re-emitted into those ranges. User text
+ * between/around blocks, blank lines, and duplicate blocks stay put.
+ */
+export function reorderStatsBlocks(text: string, order: readonly StatsViewName[]): string {
+	const lines = text.split(/\r?\n/)
+	const slots: FoundBlock[] = []
+	const seen = new Set<string>()
+	for (const b of findStatsBlocks(lines)) {
+		if ((DEFAULT_STATS_ORDER as readonly string[]).includes(b.view) && !seen.has(b.view)) {
+			seen.add(b.view)
+			slots.push(b)
+		}
+	}
+	if (slots.length <= 1) return text
+	const idx = (v: string): number => {
+		const i = order.indexOf(v as StatsViewName)
+		return i < 0 ? DEFAULT_STATS_ORDER.indexOf(v as StatsViewName) : i
+	}
+	const desired = [...slots].sort((a, b) => idx(a.view) - idx(b.view))
+	const contents = desired.map((b) => lines.slice(b.start, b.end + 1))
+	const slotByStart = new Map(slots.map((b, i) => [b.start, i]))
+	const out: string[] = []
+	let i = 0
+	while (i < lines.length) {
+		const slotIdx = slotByStart.get(i)
+		if (slotIdx !== undefined) {
+			out.push(...contents[slotIdx])
+			i = slots[slotIdx].end + 1
+		} else {
+			out.push(lines[i])
+			i++
+		}
+	}
+	return out.join('\n')
+}
