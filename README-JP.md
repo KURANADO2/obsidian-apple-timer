@@ -209,7 +209,7 @@ Templater：
 
 コードブロックを手でコピーする必要はありません：**設定 → Stats** にチャートごとのトグルがあります。オンにすると `<Stats note folder>/apple-stats.md`（デフォルト `Apple/apple-stats.md`）に専用の統計ノートを作成し、そのチャートの `apple-stats` ブロックを挿入します。初回作成時はノートが自動で開きます。オフにするとそのチャートのブロックを削除します。Heatmap トグルは `range: year` を挿入します——今日までの過去 365 日（GitHub 風）。手貼りブロックの既定は 90 日のままです
 
-1. 5 つのトグル：**Heatmap**（ヒートマップ）、**Year orchard**（年ツリー）、**Week orchard**（週の果樹園）、**Estimate calibration**（見積もり校正）、**Interruptions**（中断分析）——すべてデフォルトはオフ
+1. 5 つのトグル：**Heatmap**（ヒートマップ）、**Year orchard**（年ツリー）、**Week orchard**（週の果樹園）、**Estimate calibration**（見積もり校正）、**Interruptions**（中断分析）——すべてデフォルトはオン。初回読み込み時にプラグインが統計ノートを作成し、オンのチャートを挿入します（自動では開きません）。削除したノートやブロックは復元されません
 2. ノートはあなたのもの：ブロックのパラメータ編集（`range: 30d`、`year: 2025`）、見出しや文章の追加、ブロックの移動は自由です。プラグインが追加・削除するのは操作したビューのブロックだけで、ノート自体を決して削除しません
 3. ブロックを手で削除した場合：トグルをオフ→オンで戻せます。ノートごと削除した場合：次のオンで再作成されます
 4. **Stats note folder** を変更しても既存ノートは移動しません——次のトグル操作で新しいフォルダを探します（Log folder と同じ挙動）
@@ -334,11 +334,11 @@ view: calibration
 | Logging | Log folder | `Apple` |
 | Logging | Log file rotation | Monthly |
 | Stats | Stats note folder | `Apple` |
-| Stats | Heatmap | オフ——統計ノートにヒートマップブロックを追加/削除 |
-| Stats | Year orchard | オフ——年ツリーブロックを追加/削除 |
-| Stats | Week orchard | オフ——週の果樹園ブロックを追加/削除 |
-| Stats | Estimate calibration | オフ——見積もり校正ブロックを追加/削除 |
-| Stats | Interruptions | オフ——中断分析ブロックを追加/削除 |
+| Stats | Heatmap | オン——統計ノートにヒートマップブロックを追加/削除 |
+| Stats | Year orchard | オン——年ツリーブロックを追加/削除 |
+| Stats | Week orchard | オン——週の果樹園ブロックを追加/削除 |
+| Stats | Estimate calibration | オン——見積もり校正ブロックを追加/削除 |
+| Stats | Interruptions | オン——中断分析ブロックを追加/削除 |
 | Stats | Chart order | ⠿ ハンドルのドラッグ（デスクトップ）または ↑↓ ボタン——統計ノートが即座に追従 |
 | Task linking | Write child line under task | オン |
 | Task linking | Auto-append block reference | オン |

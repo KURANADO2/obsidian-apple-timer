@@ -124,11 +124,13 @@ export const DEFAULT_SETTINGS: Settings = {
 	recordFolder: 'Apple',
 	rotation: 'monthly',
 	statsNoteFolder: 'Apple',
-	statsHeatmap: false,
-	statsOrchard: false,
-	statsWeek: false,
-	statsCalibration: false,
-	statsInterruptions: false,
+	// defaults-on (2026-12-21): a fresh install shows every chart; the note is
+	// materialized once on first load (ensureStatsNoteOnFirstLoad)
+	statsHeatmap: true,
+	statsOrchard: true,
+	statsWeek: true,
+	statsCalibration: true,
+	statsInterruptions: true,
 	statsOrder: [...DEFAULT_STATS_ORDER],
 	writeTaskChildLine: true,
 	autoBlockId: true,

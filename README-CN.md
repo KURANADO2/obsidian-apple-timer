@@ -209,7 +209,7 @@ Templater：
 
 不用手抄代码块：**设置 → Stats** 里每种图一个开关。打开即在 `<Stats note folder>/apple-stats.md`（默认 `Apple/apple-stats.md`）创建专属统计笔记、插入对应的 `apple-stats` 块，首次创建还会自动打开笔记；关闭则删掉对应图的块。热力图开关插入的是 `range: year`——过去 365 天、止于今天（GitHub 式）；手贴的块仍默认 90 天
 
-1. 五个开关：**Heatmap**（热力图）、**Year orchard**（年度果树）、**Week orchard**（周果园）、**Estimate calibration**（估算校准）、**Interruptions**（中断分析），默认全关
+1. 五个开关：**Heatmap**（热力图）、**Year orchard**（年度果树）、**Week orchard**（周果园）、**Estimate calibration**（估算校准）、**Interruptions**（中断分析），默认全开——首次加载时插件自动建好统计笔记并插入开着的图（不自动打开）；你删掉的笔记或块不会被补回
 2. 笔记归你所有：改块参数（`range: 30d`、`year: 2025`）、加标题写感想、挪动块都行——插件只增删你拨动的那个 view 的块，永不删除笔记本身
 3. 手动删了块？把对应开关关一下再开即可找回；整篇笔记删了？下次打开开关会重建
 4. 修改 **Stats note folder** 不搬迁已有笔记——下次拨开关在新目录找/建（与 Log folder 行为一致）
@@ -334,11 +334,11 @@ view: calibration
 | Logging | Log folder | `Apple` |
 | Logging | Log file rotation | Monthly |
 | Stats | Stats note folder | `Apple` |
-| Stats | Heatmap | 关——在统计笔记中增删热力图块 |
-| Stats | Year orchard | 关——增删年度果树块 |
-| Stats | Week orchard | 关——增删周果园块 |
-| Stats | Estimate calibration | 关——增删估算校准块 |
-| Stats | Interruptions | 关——增删中断分析块 |
+| Stats | Heatmap | 开——在统计笔记中增删热力图块 |
+| Stats | Year orchard | 开——增删年度果树块 |
+| Stats | Week orchard | 开——增删周果园块 |
+| Stats | Estimate calibration | 开——增删估算校准块 |
+| Stats | Interruptions | 开——增删中断分析块 |
 | Stats | Chart order | 拖拽 ⠿ 手柄（桌面端）或 ↑↓ 按钮——统计笔记立即跟随 |
 | Task linking | Write child line under task | 开 |
 | Task linking | Auto-append block reference | 开 |

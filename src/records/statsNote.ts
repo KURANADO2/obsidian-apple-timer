@@ -210,6 +210,18 @@ export function dragDropIndex(fromIndex: number, targetIndex: number): number {
 	return fromIndex < targetIndex ? targetIndex - 1 : targetIndex
 }
 
+/** first-load note content (defaults-on design 2026-12-21): H1 plus the enabled
+ * views' blocks in settings order; composed through insertStatsBlock so the
+ * heatmap keeps its range: year template */
+export function initialStatsNote(enabledViews: readonly StatsViewName[], order: readonly StatsViewName[]): string {
+	const enabled = new Set(enabledViews)
+	let text = STATS_NOTE_HEADING + '\n'
+	for (const v of order) {
+		if (enabled.has(v)) text = insertStatsBlock(text, v, order)
+	}
+	return text
+}
+
 /**
  * Reorder the managed blocks into `order` by SLOT SWAP: each managed view's
  * first live block owns its line range; the desired sequence's verbatim lines

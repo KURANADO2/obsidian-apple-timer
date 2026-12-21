@@ -211,7 +211,7 @@ Pick task in the panel now fuzzy-searches every unchecked `- [ ]` task in the va
 
 No need to copy code blocks by hand: **Settings → Stats** has one toggle per chart. Turning one on creates a dedicated stats note at `<Stats note folder>/apple-stats.md` (default `Apple/apple-stats.md`), inserts that chart's `apple-stats` block, and opens the note on first creation. Turning it off removes that chart's block. The heatmap toggle inserts `range: year` — the past 365 days ending today, GitHub style; hand-pasted blocks keep the 90-day default.
 
-1. Five toggles: **Heatmap**, **Year orchard**, **Week orchard**, **Estimate calibration**, **Interruptions** — all off by default
+1. Five toggles: **Heatmap**, **Year orchard**, **Week orchard**, **Estimate calibration**, **Interruptions** — all on by default. On first load the plugin creates the stats note with every enabled chart (without opening it); a note or block you delete is never recreated
 2. The note is yours: edit block parameters (`range: 30d`, `year: 2025`), add headings or text, move blocks around — the plugin only ever adds or removes the block of the view you toggled, and never deletes the note itself
 3. Deleted a block by hand? Flip its toggle off and on to bring it back. Deleted the whole note? The next toggle-on recreates it
 4. Changing **Stats note folder** does not move an existing note — the next toggle looks in the new folder (same behavior as Log folder)
@@ -336,11 +336,11 @@ The verdict counts **checked tasks that carry an estimate**: actual = all your o
 | Logging | Log folder | `Apple` |
 | Logging | Log file rotation | Monthly |
 | Stats | Stats note folder | `Apple` |
-| Stats | Heatmap | off — adds/removes the heatmap block in the stats note |
-| Stats | Year orchard | off — adds/removes the year orchard block |
-| Stats | Week orchard | off — adds/removes the week orchard block |
-| Stats | Estimate calibration | off — adds/removes the calibration block |
-| Stats | Interruptions | off — adds/removes the interruptions block |
+| Stats | Heatmap | on — adds/removes the heatmap block in the stats note |
+| Stats | Year orchard | on — adds/removes the year orchard block |
+| Stats | Week orchard | on — adds/removes the week orchard block |
+| Stats | Estimate calibration | on — adds/removes the calibration block |
+| Stats | Interruptions | on — adds/removes the interruptions block |
 | Stats | Chart order | drag the ⠿ handle (desktop) or use ↑↓ — the stats note follows immediately |
 | Task linking | Write child line under task | on |
 | Task linking | Auto-append block reference | on |

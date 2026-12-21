@@ -70,7 +70,7 @@ test('round-trips the six stats keys through read/writeControlValue', () => {
 	writeControlValue(s, 'statsHeatmap', true)
 	expect(readControlValue(s, 'statsNoteFolder')).toBe('Charts')
 	expect(readControlValue(s, 'statsHeatmap')).toBe(true)
-	expect(readControlValue(s, 'statsOrchard')).toBe(false)
+	expect(readControlValue(s, 'statsOrchard')).toBe(true)
 })
 
 test('STATS_TOGGLE_VIEWS maps exactly the five toggle keys to views', () => {

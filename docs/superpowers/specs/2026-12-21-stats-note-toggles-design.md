@@ -28,6 +28,7 @@
 ## 4. 已定决策（对话中确认）
 
 1. 设置新增 **Stats** 分组：`Stats note folder`（文本，默认 `Apple`）+ 5 个开关（Heatmap / Year orchard / Week orchard / Estimate calibration / Interruptions），默认全关
+   - **修正案（2026-12-21 用户拍板）**：5 个开关默认改为**全开**；配套首装物化——首次加载（onLayoutReady）时若笔记不存在且有开着的开关，自动创建笔记并按 statsOrder 插入开着的图（不自动打开）；已有笔记绝不触碰，用户删掉的笔记/块不补回（不对账模型不变）
 2. 笔记路径固定为 `<folder>/apple-stats.md`（文件名不可改；与日志文件名 `2026-12.md`、`apple-log.md` 等不冲突）
 3. 首次创建笔记时写入 H1 `# Apple stats`，并顺手在编辑器打开它；后续拨开关不再自动打开
 4. **外科手术式增删**：每次开关只增删对应 view 的那一个块，笔记其余内容（用户标题、感想、其他块）一律不碰

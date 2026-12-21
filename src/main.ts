@@ -29,7 +29,8 @@ import { buildRecentReasons } from './records/interruptions'
 import { TaskFactIndex } from './records/taskFacts'
 import { todayStats as computeTodayStats } from './records/stats'
 import { obsidianVaultIO, RecordStore } from './records/store'
-import { insertStatsBlock, normalizeStatsOrder, parentFolderPath, removeStatsBlock, reorderStatsBlocks, statsNotePath, STATS_NOTE_HEADING, type StatsViewName } from './records/statsNote'
+import { initialStatsNote, insertStatsBlock, normalizeStatsOrder, parentFolderPath, removeStatsBlock, reorderStatsBlocks, statsNotePath, STATS_NOTE_HEADING, type StatsViewName } from './records/statsNote'
+import { STATS_TOGGLE_VIEWS } from './settings/controlValues'
 import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from './settings'
 import { notifySystem, SoundPlayer, type SoundPhase } from './sound/sound'
 import { TimerEngine } from './timer/engine'
@@ -578,7 +579,43 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.app.workspace.onLayoutReady(() => {
 			this.badges.markDirty()
 			void this.finishStartup(restored.resolution)
+			void this.ensureStatsNoteOnFirstLoad()
 		})
+	}
+
+	/**
+	 * Defaults-on materialization (2026-12-21): with the five chart toggles on
+	 * by default, a fresh install would otherwise show ON switches with no
+	 * note. Create the note ONCE when it is absent and any toggle is on —
+	 * never opens it, never touches an existing note (no reconciliation: a
+	 * note or block the user deleted stays deleted).
+	 */
+	private async ensureStatsNoteOnFirstLoad(): Promise<void> {
+		const enabled: StatsViewName[] = []
+		for (const [key, view] of Object.entries(STATS_TOGGLE_VIEWS)) {
+			if (view && this.settings[key as keyof Settings] === true) enabled.push(view)
+		}
+		if (enabled.length === 0) return
+		const path = statsNotePath(this.settings.statsNoteFolder)
+		try {
+			if (this.app.vault.getAbstractFileByPath(path) !== null) return
+			const folder = parentFolderPath(path)
+			if (folder !== '' && this.app.vault.getAbstractFileByPath(folder) === null) {
+				await this.app.vault.createFolder(folder)
+			}
+			await this.app.vault.create(path, initialStatsNote(enabled, this.settings.statsOrder))
+		} catch (e) {
+			// creation race (another window/device got there first): top up
+			// idempotently instead of surfacing a scary first-launch Notice
+			const file = this.app.vault.getAbstractFileByPath(path)
+			if (file instanceof TFile) {
+				for (const view of enabled) {
+					await this.app.vault.process(file, (text) => insertStatsBlock(text, view, this.settings.statsOrder)).catch(() => {})
+				}
+				return
+			}
+			new Notice(`Apple Timer: couldn't create the stats note — ${e instanceof Error ? e.message : String(e)}`)
+		}
 	}
 
 	onunload(): void {

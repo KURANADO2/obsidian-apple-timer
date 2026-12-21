@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_STATS_ORDER, dragDropIndex, insertStatsBlock, moveStatsView, normalizeStatsOrder, parentFolderPath, removeStatsBlock, reorderStatsBlocks, statsNotePath, STATS_NOTE_HEADING } from '../src/records/statsNote'
+import { DEFAULT_STATS_ORDER, dragDropIndex, initialStatsNote, insertStatsBlock, moveStatsView, normalizeStatsOrder, parentFolderPath, removeStatsBlock, reorderStatsBlocks, statsNotePath, STATS_NOTE_HEADING } from '../src/records/statsNote'
 
 const block = (view: string) => '```apple-stats\nview: ' + view + '\n```'
 /** the heatmap toggle inserts the current-calendar-year variant (2026-12-21) */
@@ -192,5 +192,15 @@ describe('unclosed fence guard (final review: do not worsen a broken fence)', ()
 		expect(insertStatsBlock(text, 'heatmap', ORD)).toBe(text)
 		expect(insertStatsBlock(text, 'week', ORD))
 			.toBe(block('orchard') + '\n\n' + block('week') + '\n\n```apple-stats\nview: heatmap\n')
+	})
+})
+
+describe('initialStatsNote (defaults-on first load)', () => {
+	it('writes the heading plus enabled blocks in settings order', () => {
+		expect(initialStatsNote(['week', 'heatmap'], ['week', 'heatmap', 'orchard', 'calibration', 'interruptions']))
+			.toBe('# Apple stats\n\n' + block('week') + '\n\n' + heatmapBlock + '\n')
+	})
+	it('heading only when nothing is enabled', () => {
+		expect(initialStatsNote([], [...DEFAULT_STATS_ORDER])).toBe('# Apple stats\n')
 	})
 })
