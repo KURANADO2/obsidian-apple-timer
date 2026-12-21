@@ -149,3 +149,26 @@ describe('moveStatsView', () => {
 		expect(o).toEqual([...DEFAULT_STATS_ORDER])
 	})
 })
+
+describe('insertStatsBlock with order', () => {
+	const ORD = [...DEFAULT_STATS_ORDER]
+	it('inserts at the ordered position between existing managed blocks', () => {
+		const text = '# t\n\n' + block('orchard') + '\n\n' + block('interruptions') + '\n'
+		expect(insertStatsBlock(text, 'week', ORD))
+			.toBe('# t\n\n' + block('orchard') + '\n\n' + block('week') + '\n\n' + block('interruptions') + '\n')
+	})
+	it('inserts before the first later block when no earlier block exists', () => {
+		const text = '# t\n\n' + block('orchard') + '\n'
+		expect(insertStatsBlock(text, 'heatmap', ORD))
+			.toBe('# t\n\n' + heatmapBlock + '\n\n' + block('orchard') + '\n')
+	})
+	it('inserts after the last earlier block when no later block exists', () => {
+		const text = '# t\n\n' + block('orchard') + '\n'
+		expect(insertStatsBlock(text, 'interruptions', ORD))
+			.toBe('# t\n\n' + block('orchard') + '\n\n' + block('interruptions') + '\n')
+	})
+	it('appends at end when no managed blocks exist; legacy two-arg call unchanged', () => {
+		expect(insertStatsBlock('# t\n', 'week', ORD)).toBe('# t\n\n' + block('week') + '\n')
+		expect(insertStatsBlock('# t\n\n' + block('orchard') + '\n', 'week')).toBe('# t\n\n' + block('orchard') + '\n\n' + block('week') + '\n')
+	})
+})

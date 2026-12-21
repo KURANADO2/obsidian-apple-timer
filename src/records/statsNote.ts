@@ -78,17 +78,63 @@ function findStatsBlocks(lines: readonly string[]): FoundBlock[] {
  * Append the view's block unless a block of that view already exists
  * (idempotent — an empty block counts as heatmap, and user-edited params
  * still identify their view). User content is never rewritten.
+ * With `order`, the block lands at its ordered position among the managed
+ * blocks present (after the last earlier one, else before the first later
+ * one); without managed blocks — or without `order` — it appends at the end.
  */
-export function insertStatsBlock(text: string, view: StatsViewName): string {
+export function insertStatsBlock(text: string, view: StatsViewName, order?: readonly StatsViewName[]): string {
 	const lines = text.split(/\r?\n/)
-	if (findStatsBlocks(lines).some((b) => b.view === view)) return text
-	let base = text
-	if (base !== '' && !base.endsWith('\n')) base += '\n'
-	if (base.trim() !== '' && !base.endsWith('\n\n')) base += '\n'
+	const blocks = findStatsBlocks(lines)
+	if (blocks.some((b) => b.view === view)) return text
 	// heatmap defaults to the GitHub-style rolling year (past 365 days) in the
 	// stats note (2026-12-21); hand-pasted blocks keep the parser's 90d default
 	const params = view === 'heatmap' ? 'view: heatmap\nrange: year' : `view: ${view}`
-	return base + '```apple-stats\n' + params + '\n```\n'
+	const blockLines = ['```apple-stats', ...params.split('\n'), '```']
+	if (order !== undefined) {
+		const managed: FoundBlock[] = []
+		const seen = new Set<string>()
+		for (const b of blocks) {
+			if ((DEFAULT_STATS_ORDER as readonly string[]).includes(b.view) && !seen.has(b.view)) {
+				seen.add(b.view)
+				managed.push(b)
+			}
+		}
+		const idx = (v: string): number => {
+			const i = order.indexOf(v as StatsViewName)
+			return i < 0 ? DEFAULT_STATS_ORDER.indexOf(v as StatsViewName) : i
+		}
+		const newIdx = idx(view)
+		const earlier = managed.filter((b) => idx(b.view) < newIdx)
+		const later = managed.filter((b) => idx(b.view) > newIdx)
+		if (earlier.length > 0 || later.length > 0) {
+			const out = [...lines]
+			if (earlier.length > 0) {
+				const anchor = earlier.reduce((a, b) => (idx(a.view) >= idx(b.view) ? a : b))
+				let at = anchor.end + 1
+				// an existing blank right after the anchor becomes the leading
+				// separator — insert AFTER it, not before (it would be pushed behind)
+				if (at < out.length && out[at] === '') at++
+				if (at <= out.length && at > anchor.end + 1) {
+					out.splice(at, 0, ...blockLines)
+					const after = at + blockLines.length
+					if (after < out.length && out[after] !== '') out.splice(after, 0, '')
+				} else {
+					out.splice(anchor.end + 1, 0, '', ...blockLines, '')
+				}
+			} else {
+				const anchor = later.reduce((a, b) => (idx(a.view) <= idx(b.view) ? a : b))
+				const at = anchor.start
+				const lead = at > 0 && out[at - 1] !== '' ? [''] : []
+				out.splice(at, 0, ...lead, ...blockLines, '')
+			}
+			if (out[out.length - 1] !== '') out.push('')
+			return out.join('\n')
+		}
+	}
+	let base = text
+	if (base !== '' && !base.endsWith('\n')) base += '\n'
+	if (base.trim() !== '' && !base.endsWith('\n\n')) base += '\n'
+	return base + blockLines.join('\n') + '\n'
 }
 
 /**
