@@ -42,7 +42,7 @@ describe('declarative definitions — six sections (task 3)', () => {
 		const { tab } = makeTab()
 		const groups = tab.getSettingDefinitions().filter((d: any) => d.type === 'group')
 		expect(groups.slice(0, 6).map((g: any) => g.heading)).toEqual([
-			'Timers', 'Automation', 'Logging', 'Task linking', 'Sound', 'Appearance & author',
+			'Timers', 'Automation', 'Logging', 'Stats', 'Task linking', 'Sound',
 		])
 	})
 
@@ -191,11 +191,11 @@ describe('declarative definitions — six sections (task 3)', () => {
 })
 
 describe('presence, members, pairing, restore (task 4)', () => {
-	test('all 8 group headings in order', () => {
+	test('all 9 group headings in order', () => {
 		const { tab } = makeTab()
 		const groups = tab.getSettingDefinitions().filter((d: any) => d.type === 'group')
 		expect(groups.map((g: any) => g.heading)).toEqual([
-			'Timers', 'Automation', 'Logging', 'Task linking', 'Sound', 'Appearance & author', 'Presence', 'Room members',
+			'Timers', 'Automation', 'Logging', 'Stats', 'Task linking', 'Sound', 'Appearance & author', 'Presence', 'Room members',
 		])
 	})
 
@@ -217,13 +217,13 @@ describe('presence, members, pairing, restore (task 4)', () => {
 		expect(token.control).toBeUndefined()
 	})
 
-	test('row counts: 38 fixed rows with empty roster, 39 with two members; pairing ends members group, Restore ends tab', () => {
+	test('row counts: 44 fixed rows with empty roster, 45 with two members; pairing ends members group, Restore ends tab', () => {
 		const empty = makeTab()
-		expect(fullRows(empty.tab)).toHaveLength(38)
-		expect(controlDefs(empty.tab)).toHaveLength(32)
+		expect(fullRows(empty.tab)).toHaveLength(44)
+		expect(controlDefs(empty.tab)).toHaveLength(38)
 
 		const two = makeTab([{ personId: 'p-abcd', name: 'Alice' }, { personId: 'p-wxyz', name: '' }])
-		expect(fullRows(two.tab)).toHaveLength(39)
+		expect(fullRows(two.tab)).toHaveLength(45)
 
 		const defs = two.tab.getSettingDefinitions() as any[]
 		const membersGroup = defs.find((d: any) => d.heading === 'Room members')
@@ -322,6 +322,12 @@ describe('presence, members, pairing, restore (task 4)', () => {
 			['Log folder', 'Vault folder for log files'],
 			['Log file rotation', 'How often a new log file is started'],
 			['Ask what moved forward', 'After a focus session completes, offer an optional one-line progress note in the panel'],
+			['Stats note folder', 'Vault folder for the stats note (apple-stats.md). The toggles below add or remove each chart\'s block in that note'],
+			['Heatmap', 'GitHub-style heatmap of your completed focus sessions'],
+			['Year orchard', 'An apple tree growing your whole year of sessions'],
+			['Week orchard', 'Seven day-trees for the current week'],
+			['Estimate calibration', 'How your estimates compare with actual sessions'],
+			['Interruptions', 'Reasons, hours and split of your interruption notes'],
 			['Write child line under task', 'After a completed focus session anchored to a task, append a summary child line under it'],
 			['Auto-append block reference', 'Add a ^apple-xxxxxx block reference to the task line when anchoring, if it has none'],
 			['Enable sound', 'Play a sound when a session ends'],
@@ -348,7 +354,7 @@ describe('presence, members, pairing, restore (task 4)', () => {
 			['Poll interval', 'How often presence is exchanged with the relay'],
 			['', 'Peers appear here after they connect, or paste a pairing string to add one'],
 			['', undefined],
-			['Restore default settings', 'Reset timers, automation, logging, task linking, sound, appearance and presence switches to their defaults. Author name, display name, relay URL, room token, contacts and sharing choices are kept'],
+			['Restore default settings', 'Reset timers, automation, logging, stats, task linking, sound, appearance and presence switches to their defaults. Author name, display name, relay URL, room token, contacts and sharing choices are kept'],
 		]
 		const actual = fullRows(tab).map((d: any) => [d.name, d.desc])
 		expect(actual).toEqual(expected)

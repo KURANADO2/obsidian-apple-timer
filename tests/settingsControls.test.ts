@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { DEFAULT_SETTINGS, type Settings } from '../src/settings'
-import { readControlValue, writeControlValue } from '../src/settings/controlValues'
+import { readControlValue, STATS_TOGGLE_VIEWS, writeControlValue } from '../src/settings/controlValues'
 
 const fresh = (): Settings => structuredClone(DEFAULT_SETTINGS)
 
@@ -62,4 +62,20 @@ test('every simple key round-trips and mutates in place without touching Records
 	}
 	const after = [s.shareTitleWith, s.shareRecordsWith, s.copyPeerLogFrom, s.knownContacts]
 	after.forEach((r, i) => expect(r).toBe(records[i])) // 引用未变（toBe 而非 toEqual）
+})
+
+test('round-trips the six stats keys through read/writeControlValue', () => {
+	const s = fresh()
+	writeControlValue(s, 'statsNoteFolder', 'Charts')
+	writeControlValue(s, 'statsHeatmap', true)
+	expect(readControlValue(s, 'statsNoteFolder')).toBe('Charts')
+	expect(readControlValue(s, 'statsHeatmap')).toBe(true)
+	expect(readControlValue(s, 'statsOrchard')).toBe(false)
+})
+
+test('STATS_TOGGLE_VIEWS maps exactly the five toggle keys to views', () => {
+	expect(STATS_TOGGLE_VIEWS).toEqual({
+		statsHeatmap: 'heatmap', statsOrchard: 'orchard', statsWeek: 'week',
+		statsCalibration: 'calibration', statsInterruptions: 'interruptions',
+	})
 })

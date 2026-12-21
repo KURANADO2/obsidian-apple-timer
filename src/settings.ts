@@ -21,7 +21,8 @@ export { durationSliderSpec, type DurationSliderSpec }
 
 // unit conversions moved to the pure control-value module (design 2026-12-19) —
 // re-exported so existing import paths (tests) keep working
-import { readControlValue, writeControlValue, type ControlKey } from './settings/controlValues'
+import { readControlValue, STATS_TOGGLE_VIEWS, writeControlValue, type ControlKey } from './settings/controlValues'
+import type { StatsViewName } from './records/statsNote'
 export { minutesToSlider, sliderToMinutes } from './settings/controlValues'
 
 export type Rotation = 'none' | 'daily' | 'monthly' | 'yearly'
@@ -44,6 +45,13 @@ export interface Settings {
 	enableLogging: boolean
 	recordFolder: string
 	rotation: Rotation
+	// Stats note (design 2026-12-21): per-chart toggles manage blocks in a dedicated note
+	statsNoteFolder: string
+	statsHeatmap: boolean
+	statsOrchard: boolean
+	statsWeek: boolean
+	statsCalibration: boolean
+	statsInterruptions: boolean
 	// Task linking
 	writeTaskChildLine: boolean
 	autoBlockId: boolean
@@ -103,6 +111,12 @@ export const DEFAULT_SETTINGS: Settings = {
 	enableLogging: true,
 	recordFolder: 'Apple',
 	rotation: 'monthly',
+	statsNoteFolder: 'Apple',
+	statsHeatmap: false,
+	statsOrchard: false,
+	statsWeek: false,
+	statsCalibration: false,
+	statsInterruptions: false,
 	writeTaskChildLine: true,
 	autoBlockId: true,
 	askWrapUpNote: true,
@@ -162,6 +176,8 @@ export function resetToDefaults(current: Settings): Settings {
 export interface SettingsHost extends Plugin {
 	settings: Settings
 	saveSettings(): Promise<void>
+	/** stats note toggles: add/remove the view's block in the stats note (design 2026-12-21) */
+	syncStatsNote?(view: StatsViewName, enabled: boolean): Promise<void>
 	previewSound?(phase?: SoundPhase): Promise<void>
 	/** person-level roster for the Presence member list: contacts ∪ discovered */
 	getPresenceMembers?(): Array<{ personId: string; name: string }>
@@ -197,6 +213,8 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 		writeControlValue(this.s, key as ControlKey, value)
 		if (key === 'systemNotification' && value === true) requestSystemNotificationPermission()
 		await this.save()
+		const statsView = STATS_TOGGLE_VIEWS[key as ControlKey]
+		if (statsView) await this.host.syncStatsNote?.(statsView, value === true)
 		// structural changes rebuild the definitions (slider limits/unit mapping,
 		// presence roster); plain value changes need no re-render (spec §5.3)
 		if (key === 'secondsMode' || key === 'enablePresence' || key === 'watchPeers') this.update()
@@ -302,6 +320,20 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						yearly: 'Yearly',
 					}),
 					this.toggleDef('Ask what moved forward', 'After a focus session completes, offer an optional one-line progress note in the panel', 'askWrapUpNote'),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Stats',
+				items: [
+					this.textDef('Stats note folder',
+						'Vault folder for the stats note (apple-stats.md). The toggles below add or remove each chart\'s block in that note',
+						'statsNoteFolder', 'Apple'),
+					this.toggleDef('Heatmap', 'GitHub-style heatmap of your completed focus sessions', 'statsHeatmap'),
+					this.toggleDef('Year orchard', 'An apple tree growing your whole year of sessions', 'statsOrchard'),
+					this.toggleDef('Week orchard', 'Seven day-trees for the current week', 'statsWeek'),
+					this.toggleDef('Estimate calibration', 'How your estimates compare with actual sessions', 'statsCalibration'),
+					this.toggleDef('Interruptions', 'Reasons, hours and split of your interruption notes', 'statsInterruptions'),
 				],
 			},
 			{
@@ -533,7 +565,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 	}
 
 	private restoreDef(): SettingDefinitionRender {
-		const desc = 'Reset timers, automation, logging, task linking, sound, appearance and presence switches to their defaults. '
+		const desc = 'Reset timers, automation, logging, stats, task linking, sound, appearance and presence switches to their defaults. '
 			+ 'Author name, display name, relay URL, room token, contacts and sharing choices are kept'
 		return {
 			name: 'Restore default settings',

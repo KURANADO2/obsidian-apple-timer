@@ -7,6 +7,7 @@
  */
 import type { PanelCycleStyle, Rotation, Settings } from '../settings'
 import type { TaskAppleStyle } from '../records/badges'
+import type { StatsViewName } from '../records/statsNote'
 import { clampGap, clampRepeat } from '../sound/schedule'
 
 /** slider value (in the active unit) → stored minutes (fractional in seconds mode) */
@@ -19,7 +20,7 @@ export function minutesToSlider(secondsMode: boolean, minutes: number): number {
 	return secondsMode ? Math.round(minutes * 60) : Math.round(minutes)
 }
 
-/** the 32 settings fields bound to standard declarative controls (spec §5.1) */
+/** the 38 settings fields bound to standard declarative controls (spec §5.1; +6 stats 2026-12-21) */
 export type ControlKey =
 	| 'secondsMode' | 'focusMinutes' | 'shortBreakMinutes' | 'longBreakMinutes' | 'longBreakInterval'
 	| 'autoStartBreak' | 'autoStartFocus'
@@ -28,6 +29,16 @@ export type ControlKey =
 	| 'enableSound' | 'volume' | 'soundRepeat' | 'soundGapSec' | 'notifyBreakEnd' | 'systemNotification'
 	| 'showStatusBar' | 'showAttentionBadges' | 'showTaskApples' | 'taskAppleStyle' | 'panelCycleStyle' | 'author'
 	| 'enablePresence' | 'relayUrl' | 'presenceName' | 'broadcastMyPresence' | 'watchPeers' | 'receiveInvites' | 'pollIntervalSec'
+	| 'statsNoteFolder' | 'statsHeatmap' | 'statsOrchard' | 'statsWeek' | 'statsCalibration' | 'statsInterruptions'
+
+/** stats toggle keys → the view whose block they manage (design 2026-12-21) */
+export const STATS_TOGGLE_VIEWS: Partial<Record<ControlKey, StatsViewName>> = {
+	statsHeatmap: 'heatmap',
+	statsOrchard: 'orchard',
+	statsWeek: 'week',
+	statsCalibration: 'calibration',
+	statsInterruptions: 'interruptions',
+}
 
 /** stored settings → control value (slider units, clamped, dropdown strings) */
 export function readControlValue(s: Settings, key: ControlKey): unknown {
