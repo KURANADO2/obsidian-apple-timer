@@ -86,6 +86,15 @@ describe('RecordIndex', () => {
 		expect(records[1].sourcePath).toBe('Apple/2026-12.md')
 	})
 
+	test('a stats note in the record folder yields zero phantom records', async () => {
+		io.files.set('Apple/apple-stats.md', {
+			content: '# Apple stats\n\n```apple-stats\nview: heatmap\n```\n',
+			mtimeMs: 1,
+		})
+		const records = await indexWith().getAllRecords()
+		expect(records.length).toBe(0)
+	})
+
 	test('dedupes identical rows across files, keeping the path-order first', async () => {
 		// iCloud conflict-copy naming: 'Apple/2026-12 2.md' sorts BEFORE 'Apple/2026-12.md'
 		io.files.set('Apple/2026-12.md', { content: `${line()}\n`, mtimeMs: 1 })

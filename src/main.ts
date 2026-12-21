@@ -1,4 +1,4 @@
-import { App, Editor, Modal, Notice, Platform, Plugin, requestUrl } from 'obsidian'
+import { App, Editor, Modal, Notice, Platform, Plugin, requestUrl, TFile } from 'obsidian'
 import { anchorFromActiveFile, anchorFromTask, getTaskContextAtCursor } from './anchor/editor'
 import { ensureBlockId, newBlockId, parseTaskEstimate, setTaskEstimate } from './anchor/taskLine'
 import { broadcastName, shouldBroadcast } from './broadcast'
@@ -29,6 +29,7 @@ import { buildRecentReasons } from './records/interruptions'
 import { TaskFactIndex } from './records/taskFacts'
 import { todayStats as computeTodayStats } from './records/stats'
 import { obsidianVaultIO, RecordStore } from './records/store'
+import { insertStatsBlock, removeStatsBlock, statsNotePath, STATS_NOTE_HEADING, type StatsViewName } from './records/statsNote'
 import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from './settings'
 import { notifySystem, SoundPlayer, type SoundPhase } from './sound/sound'
 import { TimerEngine } from './timer/engine'
@@ -619,6 +620,38 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	/** settings-page Preview button */
 	async previewSound(phase: SoundPhase = 'focus'): Promise<void> {
 		await this.sound.preview(this.settings, phase)
+	}
+
+	/**
+	 * Stats note toggles (design 2026-12-21): add/remove the view's block in
+	 * the dedicated stats note. Surgical — vault.process keeps concurrent
+	 * editor input safe; the note is never deleted, and a missing note on
+	 * toggle-off is a silent no-op. First creation opens the note.
+	 */
+	async syncStatsNote(view: StatsViewName, enabled: boolean): Promise<void> {
+		try {
+			const path = statsNotePath(this.settings.statsNoteFolder)
+			const existing = this.app.vault.getAbstractFileByPath(path)
+			if (!enabled) {
+				if (existing instanceof TFile) {
+					await this.app.vault.process(existing, (text) => removeStatsBlock(text, view))
+				}
+				return
+			}
+			if (existing instanceof TFile) {
+				await this.app.vault.process(existing, (text) => insertStatsBlock(text, view))
+				return
+			}
+			// first creation: ensure folder → create note (H1 + this block) → open
+			const folder = path.slice(0, path.lastIndexOf('/'))
+			if (folder !== '' && this.app.vault.getAbstractFileByPath(folder) === null) {
+				await this.app.vault.createFolder(folder)
+			}
+			const file = await this.app.vault.create(path, insertStatsBlock(STATS_NOTE_HEADING + '\n', view))
+			await this.app.workspace.getLeaf(false).openFile(file)
+		} catch (e) {
+			new Notice(`Apple Timer: couldn't update the stats note — ${e instanceof Error ? e.message : String(e)}`)
+		}
 	}
 
 	// ---- presence wiring (design §9.4) ----
