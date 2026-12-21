@@ -29,7 +29,7 @@ import { buildRecentReasons } from './records/interruptions'
 import { TaskFactIndex } from './records/taskFacts'
 import { todayStats as computeTodayStats } from './records/stats'
 import { obsidianVaultIO, RecordStore } from './records/store'
-import { insertStatsBlock, removeStatsBlock, statsNotePath, STATS_NOTE_HEADING, type StatsViewName } from './records/statsNote'
+import { insertStatsBlock, parentFolderPath, removeStatsBlock, statsNotePath, STATS_NOTE_HEADING, type StatsViewName } from './records/statsNote'
 import { AppleTimerSettingTab, DEFAULT_SETTINGS, Settings, SettingsHost } from './settings'
 import { notifySystem, SoundPlayer, type SoundPhase } from './sound/sound'
 import { TimerEngine } from './timer/engine'
@@ -643,7 +643,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				return
 			}
 			// first creation: ensure folder → create note (H1 + this block) → open
-			const folder = path.slice(0, path.lastIndexOf('/'))
+			const folder = parentFolderPath(path)
 			if (folder !== '' && this.app.vault.getAbstractFileByPath(folder) === null) {
 				await this.app.vault.createFolder(folder)
 			}

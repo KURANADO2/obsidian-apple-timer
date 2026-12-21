@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { insertStatsBlock, removeStatsBlock, statsNotePath, STATS_NOTE_HEADING } from '../src/records/statsNote'
+import { insertStatsBlock, parentFolderPath, removeStatsBlock, statsNotePath, STATS_NOTE_HEADING } from '../src/records/statsNote'
 
 const block = (view: string) => '```apple-stats\nview: ' + view + '\n```'
 
@@ -59,5 +59,45 @@ describe('statsNotePath', () => {
 		expect(statsNotePath('Apple')).toBe('Apple/apple-stats.md')
 		expect(statsNotePath(' Apple/ ')).toBe('Apple/apple-stats.md')
 		expect(statsNotePath('')).toBe('apple-stats.md')
+	})
+})
+
+describe('parentFolderPath', () => {
+	it('returns empty string for a vault-root path (no garbage folder)', () => {
+		expect(parentFolderPath('apple-stats.md')).toBe('')
+		expect(parentFolderPath('Apple/apple-stats.md')).toBe('Apple')
+		expect(parentFolderPath('A/B/apple-stats.md')).toBe('A/B')
+	})
+})
+
+describe('fence scanner CommonMark edges (final review Critical 1)', () => {
+	it('never touches a tilde-wrapped documentation example', () => {
+		const text = '~~~markdown\n' + block('heatmap') + '\n~~~\n'
+		expect(removeStatsBlock(text, 'heatmap')).toBe(text)
+		expect(insertStatsBlock(text, 'heatmap')).toBe(text + '\n' + block('heatmap') + '\n')
+	})
+	it('recognizes a live tilde apple-stats fence', () => {
+		const text = '~~~apple-stats\nview: heatmap\n~~~\n'
+		expect(insertStatsBlock(text, 'heatmap')).toBe(text)
+		expect(removeStatsBlock(text, 'heatmap')).toBe('')
+	})
+	it('recognizes a list-indented live block (2 spaces)', () => {
+		const text = '- item\n  ```apple-stats\n  view: heatmap\n  ```\n'
+		expect(insertStatsBlock(text, 'heatmap')).toBe(text)
+		expect(removeStatsBlock(text, 'heatmap')).toBe('- item\n')
+	})
+	it('an indented closing fence does not swallow later blocks and user text', () => {
+		const text = '```apple-stats\nview: heatmap\n   ```\n\nuser paragraph\n\n' + block('orchard') + '\n'
+		expect(removeStatsBlock(text, 'orchard'))
+			.toBe('```apple-stats\nview: heatmap\n   ```\n\nuser paragraph\n')
+	})
+	it('inline code with backticks in the info string opens no phantom fence', () => {
+		const text = '```foo``` is inline code\n\n' + block('orchard') + '\n'
+		expect(removeStatsBlock(text, 'orchard')).toBe('```foo``` is inline code\n')
+	})
+	it('an unclosed apple-stats fence counts as a live block (no append inside it)', () => {
+		const text = '```apple-stats\nview: heatmap\n'
+		expect(insertStatsBlock(text, 'heatmap')).toBe(text)
+		expect(removeStatsBlock(text, 'heatmap')).toBe('')
 	})
 })

@@ -153,6 +153,18 @@ describe('declarative definitions — six sections (task 3)', () => {
 		expect(saveSpy).toHaveBeenCalledTimes(1)
 	})
 
+	test('stats toggle writes call syncStatsNote with the mapped view; folder write does not', async () => {
+		const { tab, host } = makeTab()
+		const syncSpy = vi.fn(async () => {})
+		;(host as unknown as { syncStatsNote: typeof syncSpy }).syncStatsNote = syncSpy
+		await tab.setControlValue('statsHeatmap', true)
+		expect(syncSpy).toHaveBeenCalledWith('heatmap', true)
+		await tab.setControlValue('statsOrchard', false)
+		expect(syncSpy).toHaveBeenCalledWith('orchard', false)
+		await tab.setControlValue('statsNoteFolder', 'Charts')
+		expect(syncSpy).toHaveBeenCalledTimes(2)
+	})
+
 	test('Focus sound render builds dropdown + button; dangling selection stays visible', () => {
 		const { tab, host } = makeTab()
 		const def = allItems(tab).find((d: any) => d.name === 'Focus sound')

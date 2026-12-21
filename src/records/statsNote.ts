@@ -3,10 +3,11 @@
  * apple-stats fenced blocks and idempotently insert one per view. Zero
  * obsidian imports — the vault glue lives in main.ts.
  *
- * Fence tracking follows CommonMark: a fence closes only on a run of at
- * least as many backticks with no info string, so a ```apple-stats example
- * wrapped inside a ````markdown documentation fence is literal text, never
- * a live block.
+ * Fence tracking follows CommonMark: backtick and tilde fences, up to 3
+ * leading spaces, a closer of the same character at least as long with no
+ * info string, and no backticks in a backtick fence's info. A ```apple-stats
+ * example wrapped inside a longer ````markdown or ~~~ documentation fence is
+ * literal text, never a live block.
  */
 import { parseStatsBlockParams } from './heatmap'
 
@@ -23,38 +24,53 @@ interface FoundBlock {
 	view: string
 }
 
-const FENCE_RE = /^(`{3,})(.*)$/
+const FENCE_RE = /^( {0,3})(`{3,}|~{3,})(.*)$/
 
 function findStatsBlocks(lines: readonly string[]): FoundBlock[] {
 	const blocks: FoundBlock[] = []
+	let openChar = ''
 	let openLen = 0
 	let start = -1
 	let isStats = false
 	let source: string[] = []
+	const close = (end: number): void => {
+		if (isStats) {
+			blocks.push({ start, end, view: parseStatsBlockParams(source.join('\n')).view })
+		}
+		openChar = ''
+		openLen = 0
+		isStats = false
+	}
 	for (let i = 0; i < lines.length; i++) {
 		const m = FENCE_RE.exec(lines[i])
-		if (m === null) {
-			if (openLen > 0 && isStats) source.push(lines[i])
+		if (m !== null) {
+			const run = m[2]
+			const info = m[3]
+			if (openLen === 0) {
+				// CommonMark: a backtick fence's info string may not contain backticks
+				// (```foo``` is inline code, not an opener)
+				if (run[0] === '`' && info.includes('`')) continue
+				openChar = run[0]
+				openLen = run.length
+				start = i
+				isStats = info.trim() === 'apple-stats'
+				source = []
+				continue
+			}
+			// closing fence: same character, at least as long, no info string;
+			// up to 3 leading spaces are allowed on both opener and closer
+			if (run[0] === openChar && run.length >= openLen && info.trim() === '') {
+				close(i)
+				continue
+			}
+			if (isStats) source.push(lines[i])
 			continue
 		}
-		const len = m[1].length
-		const info = m[2].trim()
-		if (openLen === 0) {
-			openLen = len
-			start = i
-			isStats = info === 'apple-stats'
-			source = []
-		} else if (len >= openLen && info === '') {
-			if (isStats) {
-				blocks.push({ start, end: i, view: parseStatsBlockParams(source.join('\n')).view })
-			}
-			openLen = 0
-			isStats = false
-		} else if (isStats) {
-			// shorter fence inside an open fence: literal content
-			source.push(lines[i])
-		}
+		if (openLen > 0 && isStats) source.push(lines[i])
 	}
+	// CommonMark: an unclosed fence runs to the end of the document — treat it
+	// as a live block so insert stays idempotent and remove can clear it
+	if (openLen > 0 && isStats) close(lines.length - 1)
 	return blocks
 }
 
@@ -96,4 +112,11 @@ export function removeStatsBlock(text: string, view: StatsViewName): string {
 export function statsNotePath(folder: string): string {
 	const f = folder.trim().replace(/\/+$/, '')
 	return f === '' ? 'apple-stats.md' : `${f}/apple-stats.md`
+}
+
+/** parent folder of a vault path; '' when the path sits at the vault root
+ * (a naive slice(0, lastIndexOf('/')) would chop the filename's last char) */
+export function parentFolderPath(path: string): string {
+	const slash = path.lastIndexOf('/')
+	return slash < 0 ? '' : path.slice(0, slash)
 }
