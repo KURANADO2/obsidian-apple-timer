@@ -209,7 +209,7 @@ Pick task in the panel now fuzzy-searches every unchecked `- [ ]` task in the va
 
 ## Stats note
 
-No need to copy code blocks by hand: **Settings → Stats** has one toggle per chart. Turning one on creates a dedicated stats note at `<Stats note folder>/apple-stats.md` (default `Apple/apple-stats.md`), inserts that chart's `apple-stats` block, and opens the note on first creation. Turning it off removes that chart's block. The heatmap toggle inserts `range: year` — the current calendar year, rolling over automatically; hand-pasted blocks keep the 90-day default.
+No need to copy code blocks by hand: **Settings → Stats** has one toggle per chart. Turning one on creates a dedicated stats note at `<Stats note folder>/apple-stats.md` (default `Apple/apple-stats.md`), inserts that chart's `apple-stats` block, and opens the note on first creation. Turning it off removes that chart's block. The heatmap toggle inserts `range: year` — the past 365 days ending today, GitHub style; hand-pasted blocks keep the 90-day default.
 
 1. Five toggles: **Heatmap**, **Year orchard**, **Week orchard**, **Estimate calibration**, **Interruptions** — all off by default
 2. The note is yours: edit block parameters (`range: 30d`, `year: 2025`), add headings or text, move blocks around — the plugin only ever adds or removes the block of the view you toggled, and never deletes the note itself
@@ -236,7 +236,7 @@ range: 30d
 ````
 
 1. `view` — `heatmap` (default), `orchard` (the year tree below), `week` (the week orchard below), `calibration` (the estimate verdict below) or `interruptions` (the interruption breakdown below); unknown values fall back to heatmap with a note in the block
-2. `range` — `90d` (default; `30d` for `view: interruptions`), `12w`, a bare day count, or `year` (the current calendar year Jan 1–Dec 31 with future days empty; heatmap only — other views warn and keep their default); capped at 730 days; ignored when `view: orchard`, `view: week` or `view: calibration`
+2. `range` — `90d` (default; `30d` for `view: interruptions`), `12w`, a bare day count, or `year` (GitHub-style rolling year: the past 365 days ending today; heatmap only — other views warn and keep their default); capped at 730 days; ignored when `view: orchard`, `view: week` or `view: calibration`
 
 What the heatmap counts: your own **completed** focus sessions — abandoned sessions, 🍏 break rows and rows copied from peers are excluded. Each filled cell's shade steps up once per session-length of focus minutes under your current focus duration, capped at four steps. Hover a cell for its date, session count and minutes; click a filled cell to open that day's log file (when the current rotation layout has no file for that day, the file the records actually live in is opened instead). The block refreshes itself when a session completes, when log files change on disk, and when the day rolls over.
 

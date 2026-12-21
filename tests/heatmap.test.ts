@@ -169,18 +169,16 @@ describe('parseStatsBlockParams', () => {
 	test('heatmap default range stays 90', () => {
 		expect(parseStatsBlockParams('view: heatmap').rangeDays).toBe(90)
 	})
-	test('range: year requests the current calendar year (heatmap only)', () => {
+	test('range: year means the past 365 days ending today, GitHub style', () => {
 		const p = parseStatsBlockParams('view: heatmap\nrange: year')
-		expect(p.calendarYear).toBe(true)
+		expect(p.rangeDays).toBe(365)
 		expect(p.warnings).toEqual([])
-		expect(parseStatsBlockParams('range: YEAR').calendarYear).toBe(true)
+		expect(parseStatsBlockParams('range: YEAR').rangeDays).toBe(365)
 	})
 	test('range: year on other views keeps defaults and warns', () => {
 		const o = parseStatsBlockParams('view: orchard\nrange: year')
-		expect(o.calendarYear).toBeUndefined()
 		expect(o.warnings).toContain('range ignored for orchard — the orchard renders a whole year')
 		const i = parseStatsBlockParams('view: interruptions\nrange: year')
-		expect(i.calendarYear).toBeUndefined()
 		expect(i.rangeDays).toBe(30)
 		expect(i.warnings.join(' ')).toContain('heatmap')
 	})
@@ -359,39 +357,22 @@ describe('heatmapCellTooltip', () => {
 	})
 })
 
-describe('buildHeatmapModel calendar year (range: year)', () => {
-	const yearParams = { view: 'heatmap', rangeDays: 90, year: 2026, warnings: [] as string[], calendarYear: true }
-	const ym = (records: IndexedRecord[] = [], nowMs = NOW): HeatmapModel =>
-		buildHeatmapModel(yearParams, records, { focusMinutes: 25, author: '' }, nowMs)
-
-	test('grid spans Jan 1 to Dec 31 of the current year; future days are out cells', () => {
-		const m = ym()
+describe('buildHeatmapModel rolling year (range: year = 365d)', () => {
+	test('365 in-range cells ending today, 53 weeks, start = today - 364', () => {
+		const m = model(365)
 		const flat = m.weeks.flat()
-		// 2026-01-01 is a Thursday → Monday-first leading pad = 3
-		expect(m.weeks[0].slice(0, 3).every((c) => !c.inRange)).toBe(true)
-		expect(m.weeks[0][3]).toMatchObject({ dayKey: '2026-01-01', inRange: true })
-		expect(cellOf(m, '2026-12-11').inRange).toBe(true)
-		expect(flat.filter((c) => c.inRange).length).toBe(345) // Jan 1..Dec 11
-		expect(flat.some((c) => c.inRange && c.dayKey !== null && c.dayKey > '2026-12-11')).toBe(false)
+		expect(flat.filter((c) => c.inRange).length).toBe(365)
 		expect(m.weeks.length).toBe(53)
+		expect(cellOf(m, '2025-12-12').inRange).toBe(true) // NOW 2026-12-11 minus 364
+		expect(cellOf(m, '2026-12-11').inRange).toBe(true)
+		expect(m.summaryText).toBe('Last 365 days · 0 🍎 · 0m')
 	})
 
-	test('summary names the year, not a day count', () => {
-		expect(ym().summaryText).toBe('2026 · 0 🍎 · 0m')
-	})
-
-	test('counts records from Jan 1 and excludes last year', () => {
-		const jan1 = new Date(2026, 0, 1, 10).getTime()
-		const lastYear = new Date(2025, 11, 31, 10).getTime()
-		const m = ym([irec({ startMs: jan1 }), irec({ startMs: lastYear })])
-		expect(cellOf(m, '2026-01-01')).toMatchObject({ count: 1, minutes: 25 })
-		expect(m.summaryText).toBe('2026 · 1 🍎 · 25m')
-	})
-
-	test('leap year spans 366 days and follows the render-time year', () => {
-		const now2028 = new Date(2028, 11, 31, 15).getTime()
-		const m = buildHeatmapModel(yearParams, [], { focusMinutes: 25, author: '' }, now2028)
-		expect(m.weeks.flat().filter((c) => c.inRange).length).toBe(366)
-		expect(m.summaryText).toContain('2028')
+	test('counts the first day of the window, excludes the day before it', () => {
+		const first = new Date(2025, 11, 12, 10).getTime()
+		const before = new Date(2025, 11, 11, 10).getTime()
+		const m = model(365, [irec({ startMs: first }), irec({ startMs: before })])
+		expect(cellOf(m, '2025-12-12')).toMatchObject({ count: 1, minutes: 25 })
+		expect(m.summaryText).toBe('Last 365 days · 1 🍎 · 25m')
 	})
 })
