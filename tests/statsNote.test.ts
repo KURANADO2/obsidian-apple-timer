@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest'
+import { insertStatsBlock, STATS_NOTE_HEADING } from '../src/records/statsNote'
+
+const block = (view: string) => '```apple-stats\nview: ' + view + '\n```'
+
+describe('insertStatsBlock', () => {
+	it('appends the block after a heading, one blank line apart', () => {
+		expect(insertStatsBlock(STATS_NOTE_HEADING + '\n', 'heatmap'))
+			.toBe('# Apple stats\n\n' + block('heatmap') + '\n')
+	})
+	it('is idempotent when a block of the same view exists, even with edited params', () => {
+		const text = '# Apple stats\n\n```apple-stats\nview: heatmap\nrange: 30d\n```\n'
+		expect(insertStatsBlock(text, 'heatmap')).toBe(text)
+	})
+	it('treats an empty apple-stats block as heatmap (no duplicate insert)', () => {
+		const text = '```apple-stats\n```\n'
+		expect(insertStatsBlock(text, 'heatmap')).toBe(text)
+	})
+	it('keeps user text and other-view blocks untouched', () => {
+		const text = '# My page\n\nmy notes\n\n' + block('orchard') + '\n'
+		expect(insertStatsBlock(text, 'week'))
+			.toBe(text + '\n' + block('week') + '\n')
+	})
+	it('ignores an apple-stats example wrapped in a longer markdown fence', () => {
+		const text = '````markdown\n' + block('heatmap') + '\n````\n'
+		expect(insertStatsBlock(text, 'heatmap'))
+			.toBe(text + '\n' + block('heatmap') + '\n')
+	})
+})
