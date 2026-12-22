@@ -2,13 +2,16 @@ import { describe, expect, test } from 'vitest'
 import {
 	WEEK_DAY_CAP,
 	WEEK_FALLEN_CAP,
+	WEEK_SLOT_W,
 	buildWeekOrchardModel,
 	placeWeekApples,
 	weekCanopy,
 	weekTrunkPath,
 } from '../src/records/weekOrchard'
 import {
+	ORCHARD_CY,
 	ORCHARD_GROUND_Y,
+	ORCHARD_RY,
 	ORCHARD_TRUNK_BASE_Y,
 	ORCHARD_TRUNK_TOP_Y,
 	growthStage,
@@ -420,5 +423,35 @@ describe('week tree is a faithful scaled year tree (same species, proportional t
 		const s = weekCanopy(2).scale
 		const topY = 108 + (ORCHARD_TRUNK_TOP_Y - ORCHARD_GROUND_Y) * s
 		expect(d).toContain(topY.toFixed(2))
+	})
+})
+
+describe('week full-day layout reaches the compact canopy edge', () => {
+	test('outer band populated at 12-apple day, not a dense ring', () => {
+		const { scale, blobs } = weekCanopy(3)
+		const { pts } = placeWeekApples(blobs, WEEK_DAY_CAP, 7, scale)
+		const edge = pts.filter(([x, y]) => !insideCanopy(blobs, x, y, 10 * scale)).length
+		expect(edge).toBeGreaterThanOrEqual(1)
+		expect(edge).toBeLessThanOrEqual(8)
+	})
+})
+
+describe('week edge-bulbing apples stay inside the 420x150 viewBox', () => {
+	test.each([0, 1, 2, 3] as const)('stage %i full 12-apple day tips in bounds', (stage) => {
+		const { scale, blobs } = weekCanopy(stage)
+		const { pts, kFactor } = placeWeekApples(blobs, WEEK_DAY_CAP, 7, scale)
+		const glyph = (k: number): number => stage <= 1 ? Math.max(k * scale, 1.12 * scale) : k * scale
+		for (let day = 0; day < 7; day++) {
+			for (const [x, y] of pts) {
+				const depth = (y - (108 + (ORCHARD_CY - ORCHARD_GROUND_Y) * scale - ORCHARD_RY * scale)) / (2 * ORCHARD_RY * scale)
+				const k = (0.72 + 0.45 * depth) * kFactor
+				const tip = 12.5 * glyph(k)
+				const cx = day * WEEK_SLOT_W + x
+				expect(cx - tip).toBeGreaterThanOrEqual(0)
+				expect(cx + tip).toBeLessThanOrEqual(420)
+				expect(y - tip).toBeGreaterThanOrEqual(0)
+				expect(y + tip).toBeLessThanOrEqual(150)
+			}
+		}
 	})
 })

@@ -48,8 +48,9 @@ const COMPACT_FACTOR = 0.25
  * stage (same species); a fixed anchor made saplings read as thin lollipops.
  */
 const weekCy = (s: number): number => WEEK_GROUND_Y + (ORCHARD_CY - ORCHARD_GROUND_Y) * s
-/** leaf-tip clearance in mature year coordinates, scaled with the canopy (year tree uses 14) */
-const WEEK_CANOPY_MARGIN = 14
+/** edge clearance 0 in mature year coordinates, scaled with the canopy (matches
+ * the year tree): centres may sit on the outline so fruit covers the outer band */
+const WEEK_CANOPY_MARGIN = 0
 /** fixed month abbreviations — no locale APIs, summary endpoints are MmmD */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
 
@@ -171,10 +172,10 @@ function weekCanopyPool(blobs: readonly Blob[], seed: number, s: number): { pts:
 	for (let i = 0; i < WEEK_DAY_CAP; i++) {
 		const r = Math.sqrt((i + 0.5) / WEEK_DAY_CAP)
 		const a = i * ga
-		let x = WEEK_CX + Math.cos(a) * r * (ORCHARD_RX - 12) * s
-		let y = weekCy(s) + Math.sin(a) * r * (ORCHARD_RY - 12) * s
+		let x = WEEK_CX + Math.cos(a) * r * (ORCHARD_RX - 0) * s
+		let y = weekCy(s) + Math.sin(a) * r * (ORCHARD_RY - 0) * s
 		let guard = 0
-		while (!insideCanopy(blobs, x, y, 6 * s) && guard < 24) {
+		while (!insideCanopy(blobs, x, y, 0) && guard < 60) {
 			x = WEEK_CX + (x - WEEK_CX) * 0.9
 			y = weekCy(s) + (y - weekCy(s)) * 0.9
 			guard++
