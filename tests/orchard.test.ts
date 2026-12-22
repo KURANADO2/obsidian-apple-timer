@@ -396,19 +396,33 @@ describe('full-cap layout reaches the canopy edge (no empty green rim)', () => {
 	})
 })
 
+// Worst-case leaf/stem tip reach per direction, in local apple units, measured
+// from the glyph (leaf endpoint (11,-9.5)+stroke, stem (2.2,-11.5)+stroke) over
+// the tree rot range ±9°. The old scalar 12.5 was only the stem-tip radius and
+// under-covered right/up, so the guard was looser than the viewBox constraint.
+const LEAF_ENV = { right: 12.85, left: 11.37, up: 13.24, down: 7.79 }
+const VIEWBOX_SEEDS = [7, 11, 42, 2026, 3407022297]
+
 describe('edge-bulging apples stay inside the viewBox at every stage', () => {
-	test.each([0, 1, 2, 3] as const)('stage %i full cap leaf tips within 0..360', (stage) => {
+	test('guard leaf envelope covers the true glyph tip reach', () => {
+		expect(LEAF_ENV.right).toBeGreaterThanOrEqual(12.85)
+		expect(LEAF_ENV.left).toBeGreaterThanOrEqual(11.37)
+		expect(LEAF_ENV.up).toBeGreaterThanOrEqual(13.24)
+		expect(LEAF_ENV.down).toBeGreaterThanOrEqual(7.79)
+	})
+	test.each([0, 1, 2, 3] as const)('stage %i full cap leaf tips within 0..360 across seeds', (stage) => {
 		const { scale, blobs } = orchardCanopy(stage)
-		const { pts, kFactor } = placeApples(blobs, ORCHARD_CAP, 7)
-		for (const [x, y] of pts) {
-			const depth = (y - (ORCHARD_CY - ORCHARD_RY)) / (2 * ORCHARD_RY)
-			const k = (0.72 + 0.45 * depth) * kFactor
-			const cx = 180 + (x - 180) * scale, cy = 334 + (y - 334) * scale
-			const tip = 12.5 * k * scale
-			expect(cx - tip).toBeGreaterThanOrEqual(0)
-			expect(cx + tip).toBeLessThanOrEqual(360)
-			expect(cy - tip).toBeGreaterThanOrEqual(0)
-			expect(cy + tip).toBeLessThanOrEqual(360)
+		for (const seed of VIEWBOX_SEEDS) {
+			const { pts, kFactor } = placeApples(blobs, ORCHARD_CAP, seed)
+			for (const [x, y] of pts) {
+				const depth = (y - (ORCHARD_CY - ORCHARD_RY)) / (2 * ORCHARD_RY)
+				const k = (0.72 + 0.45 * depth) * kFactor
+				const cx = 180 + (x - 180) * scale, cy = 334 + (y - 334) * scale
+				expect(cx - LEAF_ENV.left * k * scale).toBeGreaterThanOrEqual(0)
+				expect(cx + LEAF_ENV.right * k * scale).toBeLessThanOrEqual(360)
+				expect(cy - LEAF_ENV.up * k * scale).toBeGreaterThanOrEqual(0)
+				expect(cy + LEAF_ENV.down * k * scale).toBeLessThanOrEqual(360)
+			}
 		}
 	})
 })

@@ -126,9 +126,9 @@ export function weekTrunkPath(stage: GrowthStage): string {
 /**
  * Slot-local mirror of placeApples: a fixed candidate pool of WEEK_DAY_CAP
  * points per (canopy, seed), first n taken — appending sessions never moves or
- * resizes existing apples. Rejection sampling with leaf clearance, stepping
- * spacing/size down together until the cap fits (still inside); phyllotaxis is
- * the last resort, also inside. Never outside, at any stage.
+ * resizes existing apples. Rejection sampling reaching the outline (margin 0),
+ * stepping spacing/size down together until the cap fits (centres inside the
+ * union); phyllotaxis is the last resort, also inside. Bodies may bulge slightly.
  */
 export function placeWeekApples(
 	blobs: readonly Blob[],
@@ -142,8 +142,8 @@ export function placeWeekApples(
 
 function weekCanopyPool(blobs: readonly Blob[], seed: number, s: number): { pts: [number, number][]; kFactor: number } {
 	// every geometric constant here is in MATURE year-tree units and is scaled by
-	// s exactly once (box ±ORCHARD_RX/RY, ladder spacings, margins 14/6, spiral
-	// inset 12) — the same ~86% box-to-canopy coverage as the year tree
+	// s exactly once (box ±ORCHARD_RX/RY, ladder spacings, margin 0, spiral
+	// inset 0) — full-canopy coverage matching the year tree
 	// year-tree ladder (squared spacings in mature coordinates), scaled into the slot
 	const ladder: [spacing: number, kFactor: number][] = [[169, 1], [100, 0.9], [64, 0.8], [36, 0.7], [16, 0.6], [0, 0.5]]
 	for (const [spacing, kFactor] of ladder) {
@@ -172,8 +172,8 @@ function weekCanopyPool(blobs: readonly Blob[], seed: number, s: number): { pts:
 	for (let i = 0; i < WEEK_DAY_CAP; i++) {
 		const r = Math.sqrt((i + 0.5) / WEEK_DAY_CAP)
 		const a = i * ga
-		let x = WEEK_CX + Math.cos(a) * r * (ORCHARD_RX - 0) * s
-		let y = weekCy(s) + Math.sin(a) * r * (ORCHARD_RY - 0) * s
+		let x = WEEK_CX + Math.cos(a) * r * ORCHARD_RX * s
+		let y = weekCy(s) + Math.sin(a) * r * ORCHARD_RY * s
 		let guard = 0
 		while (!insideCanopy(blobs, x, y, 0) && guard < 60) {
 			x = WEEK_CX + (x - WEEK_CX) * 0.9

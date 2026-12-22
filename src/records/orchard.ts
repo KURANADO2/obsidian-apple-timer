@@ -216,12 +216,14 @@ export function insideCanopy(blobs: readonly Blob[], x: number, y: number, margi
 }
 
 /**
- * Place n apple centers strictly inside the canopy, with COORDINATE STABILITY:
+ * Place n apple centers across the whole canopy (centres may sit on the outline
+ * so fruit covers the outer band), with COORDINATE STABILITY:
  * a fixed candidate pool of ORCHARD_CAP points is generated once per
  * (canopy, seed) and the first n are taken, so growing the year never moves or
- * resizes existing apples. The pool itself uses rejection sampling with leaf
- * clearance, stepping spacing/size down together until CAP fits (still inside)
- * — never outside. Phyllotaxis is the last resort, also inside.
+ * resizes existing apples. The pool itself uses rejection sampling reaching the
+ * outline (margin 0), stepping spacing/size down together until CAP fits
+ * (centres inside the union) — bodies may bulge slightly. Phyllotaxis is the
+ * last resort, also inside the union.
  */
 export function placeApples(blobs: readonly Blob[], n: number, seed: number): { pts: [number, number][]; kFactor: number } {
 	const pool = canopyPool(blobs, seed)
@@ -255,8 +257,8 @@ function canopyPool(blobs: readonly Blob[], seed: number): { pts: [number, numbe
 	for (let i = 0; i < ORCHARD_CAP; i++) {
 		const r = Math.sqrt((i + 0.5) / ORCHARD_CAP)
 		const a = i * ga
-		let x = ORCHARD_CX + Math.cos(a) * r * (ORCHARD_RX - 0)
-		let y = ORCHARD_CY + Math.sin(a) * r * (ORCHARD_RY - 0)
+		let x = ORCHARD_CX + Math.cos(a) * r * ORCHARD_RX
+		let y = ORCHARD_CY + Math.sin(a) * r * ORCHARD_RY
 		let guard = 0
 		// C③: clearance 0 matches CANOPY_MARGIN — the fallback also reaches the
 		// outline so even a forced spiral covers the outer band (fruit on surface)
