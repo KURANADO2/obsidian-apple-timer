@@ -2,7 +2,9 @@ import { describe, expect, test } from 'vitest'
 import {
 	FALLEN_CAP,
 	ORCHARD_CAP,
+	ORCHARD_CY,
 	ORCHARD_GROUND_Y,
+	ORCHARD_RY,
 	ORCHARD_TRUNK_D,
 	ORCHARD_TRUNK_TOP_Y,
 	buildOrchardAggregate,
@@ -356,13 +358,13 @@ describe('fallen front geometry stays inside the viewBox (C②, stage3 worst cas
 	})
 })
 
-describe('phyllotaxis fallback keeps leaf clearance (C③)', () => {
-	test('tiny canopy forces the fallback; every point clears margin 9', () => {
-		const blobs: [number, number, number, number][] = [[180, 148, 20, 20]]
+describe('phyllotaxis fallback stays inside the canopy (C③, relaxed margin)', () => {
+	test('tiny canopy forces the fallback; every point inside union', () => {
+		const blobs: [number, number, number, number][] = [[180, 148, 7, 7]]
 		const { pts, kFactor } = placeApples(blobs, ORCHARD_CAP, 42)
 		expect(kFactor).toBe(0.5) // ladder failed → fallback path taken
 		expect(pts).toHaveLength(ORCHARD_CAP)
-		for (const [x, y] of pts) expect(insideCanopy(blobs, x, y, 9)).toBe(true)
+		for (const [x, y] of pts) expect(insideCanopy(blobs, x, y, 0)).toBe(true)
 	})
 })
 
@@ -381,5 +383,32 @@ describe('trunk top stays buried in the canopy at every stage (no exposed flat t
 		expect(ORCHARD_TRUNK_D).toContain(`176 ${ORCHARD_TRUNK_TOP_Y}`)
 		expect(ORCHARD_TRUNK_D).toContain(`186 ${ORCHARD_TRUNK_TOP_Y}`)
 		expect(ORCHARD_TRUNK_D.trim().endsWith('Z')).toBe(true)
+	})
+})
+
+describe('full-cap layout reaches the canopy edge (no empty green rim)', () => {
+	test('outer band is populated at interior-like density, not a dense ring', () => {
+		const { blobs } = orchardCanopy(3)
+		const { pts } = placeApples(blobs, ORCHARD_CAP, 7)
+		const edge = pts.filter(([x, y]) => !insideCanopy(blobs, x, y, 10)).length
+		expect(edge).toBeGreaterThanOrEqual(8)   // 空绿边时为 0 → 失败
+		expect(edge).toBeLessThanOrEqual(60)     // 防回归成「密鼓包圈」
+	})
+})
+
+describe('edge-bulging apples stay inside the viewBox at every stage', () => {
+	test.each([0, 1, 2, 3] as const)('stage %i full cap leaf tips within 0..360', (stage) => {
+		const { scale, blobs } = orchardCanopy(stage)
+		const { pts, kFactor } = placeApples(blobs, ORCHARD_CAP, 7)
+		for (const [x, y] of pts) {
+			const depth = (y - (ORCHARD_CY - ORCHARD_RY)) / (2 * ORCHARD_RY)
+			const k = (0.72 + 0.45 * depth) * kFactor
+			const cx = 180 + (x - 180) * scale, cy = 334 + (y - 334) * scale
+			const tip = 12.5 * k * scale
+			expect(cx - tip).toBeGreaterThanOrEqual(0)
+			expect(cx + tip).toBeLessThanOrEqual(360)
+			expect(cy - tip).toBeGreaterThanOrEqual(0)
+			expect(cy + tip).toBeLessThanOrEqual(360)
+		}
 	})
 })

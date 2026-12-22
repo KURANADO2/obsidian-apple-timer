@@ -131,8 +131,9 @@ export const ORCHARD_TRUNK_PTS: [number, number][] = [
 export const ORCHARD_TRUNK_D =
 	`M164 ${ORCHARD_TRUNK_BASE_Y} C 171 318 172 288 176 ${ORCHARD_TRUNK_TOP_Y} ` +
 	`L 186 ${ORCHARD_TRUNK_TOP_Y} C 190 290 191 318 198 ${ORCHARD_TRUNK_BASE_Y} Z`
-/** leaf-tip clearance so an apple (body + leaf) never pokes outside the canopy */
-const CANOPY_MARGIN = 14
+/** edge clearance 0: centres may sit on the outline so the uniform sample covers
+ * the outer band too (fruit on the surface); bodies/leaf tips may bulge slightly */
+const CANOPY_MARGIN = 0
 
 export type Blob = [cx: number, cy: number, rx: number, ry: number]
 
@@ -254,12 +255,12 @@ function canopyPool(blobs: readonly Blob[], seed: number): { pts: [number, numbe
 	for (let i = 0; i < ORCHARD_CAP; i++) {
 		const r = Math.sqrt((i + 0.5) / ORCHARD_CAP)
 		const a = i * ga
-		let x = ORCHARD_CX + Math.cos(a) * r * (ORCHARD_RX - 12)
-		let y = ORCHARD_CY + Math.sin(a) * r * (ORCHARD_RY - 12)
+		let x = ORCHARD_CX + Math.cos(a) * r * (ORCHARD_RX - 0)
+		let y = ORCHARD_CY + Math.sin(a) * r * (ORCHARD_RY - 0)
 		let guard = 0
-		// C③: margin 9 >= this tier's max apple radius (kFactor 0.5 × leaf tip
-		// ~12.5 × depth factor) — same leaf-clearance intent as CANOPY_MARGIN
-		while (!insideCanopy(blobs, x, y, 9) && guard < 24) {
+		// C③: clearance 0 matches CANOPY_MARGIN — the fallback also reaches the
+		// outline so even a forced spiral covers the outer band (fruit on surface)
+		while (!insideCanopy(blobs, x, y, 0) && guard < 60) {
 			x = ORCHARD_CX + (x - ORCHARD_CX) * 0.9
 			y = ORCHARD_CY + (y - ORCHARD_CY) * 0.9
 			guard++
