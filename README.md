@@ -8,6 +8,8 @@ A beautiful Pomodoro Technique timer for Obsidian — ring-progress sidebar pane
 
 **中文简介**：苹果钟是一个 Obsidian 番茄工作法计时插件——侧边栏环形进度面板、声音提醒、可选的番茄标题、dataview 友好的 Markdown 记录、任务锚点关联。安装即用，第一个番茄零配置；完全离线，无任何遥测。名字取「番茄换苹果」的水果文字游戏，与 Apple Inc. 无关
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/panel.png" alt="Apple Timer sidebar panel during a focus session: countdown ring, task anchor, title input, session buttons, cycle dots and today's summary" width="340">
+
 ## Features
 
 - **Ring-progress panel** — SVG countdown ring, phase label, apple row for the current cycle (or a storybook twig via **Cycle display**), today's summary (`N done · M min today`)
@@ -223,6 +225,8 @@ No need to copy code blocks by hand: **Settings → Stats** has one toggle per c
 
 Paste an `apple-stats` code block in any note to see your focus history as a heatmap — no Dataview or any other plugin required:
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/heatmap.png" alt="GitHub-style heatmap of focus sessions over the past 365 days, rendered by an apple-stats code block" width="760">
+
 ````markdown
 ```apple-stats
 ```
@@ -246,6 +250,8 @@ What the heatmap counts: your own **completed** focus sessions — abandoned ses
 
 The same block can grow a whole-year apple tree instead of a heatmap:
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/orchard-year.png" alt="Year orchard: a lush apple tree hanging one apple per completed focus session, with fallen fruit on the grass for abandoned ones" width="400">
+
 ````markdown
 ```apple-stats
 view: orchard
@@ -265,6 +271,8 @@ Counting matches the heatmap: only your own completed focus sessions become appl
 
 The same block can also render the current week as a small orchard — seven day-trees in a row, sharing one ground and sun:
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/orchard-week.png" alt="Week orchard: seven day-trees Monday to Sunday, today highlighted, future days faded" width="460">
+
 ````markdown
 ```apple-stats
 view: week
@@ -282,6 +290,8 @@ Counting matches the heatmap and the year tree: only your own completed focus se
 ## Interruption stats
 
 The same block can turn your interruption quick notes into a breakdown of what actually pulls you away:
+
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/interruptions.png" alt="Interruption breakdown: reason ranking, hour-of-day distribution and internal versus external split" width="760">
 
 ````markdown
 ```apple-stats
@@ -302,6 +312,8 @@ range: 30d
 
 Notes with anchored focus sessions show where your attention went:
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/badges.png" alt="Note title badge with cumulative focus time, and task lines showing estimate versus actual apple counts" width="475">
+
 1. **Title badge** — beside the note title, the cumulative focus time spent on that note (note-level and task-level anchors both count), e.g. `🍎 3h 20m`; hover for the session count and total
 2. **Task line badge** — at the end of a task line carrying a `^apple-…` block reference, the cumulative number of completed focus sessions for that task, e.g. `🍎 3`; older `^pomo-…` references count too
 
@@ -309,7 +321,7 @@ Both badges appear in reading view and live preview, and recompute when a sessio
 
 ## Estimate vs actual
 
-Plan in apples, then see how the plan held up:
+Plan in apples, then see how the plan held up (the [badge screenshot](#attention-badges) shows the comparison in place):
 
 1. **Estimate** — right-click a task line → **🍎 Estimate 1 / 3 / 5**, or **🍎 Estimate custom…** for any number (empty input clears the estimate). The field lands on the task line as `(est:: N)`, before the `^apple-…` reference; with **Auto-append block reference** on, estimating a task also gives it a block reference so sessions can attach
 2. **Compare** — the task badge shows `🎯 2` right after writing, and `🎯 2 · 🍎×3` once sessions complete (repeat style keeps its apple row); hover for `Planned 2 → 3 sessions · 75m`. The plugin hides dataview's estimate chip so the badge is the single estimate display. Both views stay in sync; the panel anchor, task picker and shared presence text strip the field so task text stays clean
@@ -389,6 +401,8 @@ See when the people you focus with are focusing — live phase, countdown and to
 **Sharing settled records (off by default, opt-in on both ends):** in Settings → Presence → Room members, *share my records* puts your completed/abandoned focus and break rows on the wire for that person only; *copy their records* writes rows you receive into your own log file under their author name. A record lands only when **both** sides ticked each other, and only while fresh: records ride broadcasts for 3 minutes and receivers accept slots seen within 3 minutes, so a session appears in peers' logs at most ~6 minutes after it settles — anything older (peer offline, you offline, presence off) is never copied, by design. Copied rows carry no `anchor` (task paths never leave their vault) and never count toward your today summary. Upgrading order matters: upgrade the relay first, then both plugins — an old relay silently drops the record channel.
 
 **Focus together (synchronized sessions):** anyone in the room can invite the others to start a focus session at the same instant — *🍎 Focus together* in the Peers header, or the command **Invite room to focus together**, then pick a lead time (30 s / 1 / 5 / 10 min). Everyone who joins sees the same countdown under the ring; at the gathering instant each participant's current session yields (a running focus is logged as abandoned, a break is skipped) and the synced focus starts with the inviter's focus length. Joining is always an explicit click, and the join button warns you beforehand if a running session will be interrupted. The inviter sees the joiner count and can cancel; joiners can leave. Invites carry no titles or tasks, and the synced session is logged with an empty title and no task anchor. Countdowns are aligned through the relay's clock, and once you join, the start happens locally even if the relay becomes unreachable. Hosting is device-local: the same person may host from two devices at once, each forming its own group; on the receiving side the newer-created invite from the same person wins. Upgrade order matters here too: relay first, then plugins — an old relay silently drops the invite channel.
+
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/presence.png" alt="Timer panel showing a peer focusing on another device and a synchronized focus-together session counting down in lockstep" width="360">
 
 **Security:** the relay operator can see all room traffic (self-hosting = self-trusting), and the room token is full authority — anyone holding it can read the room, including titles shared with other members. Rooms are for people who trust each other; use Tailscale or an HTTPS reverse proxy when the relay crosses networks you don't trust.
 

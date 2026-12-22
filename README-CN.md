@@ -6,6 +6,8 @@
 
 > **苹果钟（Apple Timer）是一个独立开源插件，玩的是 pomodoro（番茄）比喻的文字游戏，与 Apple Inc. 无任何关联、未获其认可。** 名字把番茄换成了苹果——🍎 取代 🍅——是一个水果文字游戏品牌
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/panel.png" alt="专注进行中的侧边栏面板：倒计时圆环、任务锚点、标题输入、时段按钮、循环圆点与今日小结" width="340">
+
 ## 功能特性
 
 - **环形进度面板**——SVG 倒计时圆环、阶段标签、当前循环的苹果串（可经 **Cycle display** 切换为绘本小树枝）、今日小结（`N done · M min today`）
@@ -221,6 +223,8 @@ Templater：
 
 在任意笔记里贴一个 `apple-stats` 代码块，即可把专注历史看成热力图——不需要 Dataview 或任何其他插件：
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/heatmap.png" alt="apple-stats 代码块渲染的 GitHub 风格热力图，覆盖过去 365 天的专注时段" width="760">
+
 ````markdown
 ```apple-stats
 ```
@@ -244,6 +248,8 @@ range: 30d
 
 同一个代码块也可以长成一整棵年树，而非热力图：
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/orchard-year.png" alt="果园年视图：每个完成的专注时段挂一个苹果，放弃的时段落为草地上的落果" width="400">
+
 ````markdown
 ```apple-stats
 view: orchard
@@ -263,6 +269,8 @@ year: 2026
 
 同一个代码块也可以把本周渲染成一座小果园——7 棵日树横排，共用同一片草地和太阳：
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/orchard-week.png" alt="果园周视图：周一到周日七棵日树，今日高亮、未来日期淡显" width="460">
+
 ````markdown
 ```apple-stats
 view: week
@@ -280,6 +288,8 @@ view: week
 ## 中断统计
 
 同一个块还能把中断速记变成「到底是什么在拉走你」的复盘：
+
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/interruptions.png" alt="中断复盘：原因排行、时段分布与内部／外部拆分" width="760">
 
 ````markdown
 ```apple-stats
@@ -300,6 +310,8 @@ range: 30d
 
 带锚点专注记录的笔记会显示「注意力去过哪里」：
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/badges.png" alt="笔记标题旁的累计专注时长徽章，与任务行尾的估算对照苹果数" width="475">
+
 1. **标题徽章**——笔记标题旁显示这篇笔记累计吃掉的专注时长（笔记级与任务级锚点都计入），如 `🍎 3h 20m`；hover 显示会话数与总时长
 2. **任务行尾徽章**——带 `^apple-…` 块引用的任务行尾显示该任务累计完成的专注颗数，如 `🍎 3`；历史 `^pomo-…` 引用同样计入
 
@@ -308,6 +320,8 @@ range: 30d
 ## 估算 vs 实际
 
 先用苹果数做计划，再看计划兑现得如何：
+
+任务行尾的估/实对照实机见[注意力徽章](#注意力徽章)一节的截图
 
 1. **估算**——右键任务行 → **🍎 Estimate 1 / 3 / 5**，或 **🍎 Estimate custom…** 输入任意数字（留空确认即清除估算）。字段以 `(est:: N)` 写在任务行上、`^apple-…` 引用之前；开着 **Auto-append block reference** 时，估算还会顺手给任务补上块引用，时段才有归属
 2. **对照**——刚写完估算，任务徽章立即显示 `🎯 2`；跑完时段后变 `🎯 2 · 🍎×3`（repeat 风格保留苹果串），hover 显示 `Planned 2 → 3 sessions · 75m`。插件隐藏 dataview 的估算芯片，🎯 徽章是估算的唯一出口；双视图同步；面板锚定行、任务选择器与 presence 共享文字会剥掉该字段，任务文字保持干净
@@ -387,6 +401,8 @@ view: calibration
 **结算记录互抄（默认关、双向逐人勾选）**：在 设置 → Presence → Room members 里，*share my records* 把你已完成/放弃的专注与休息行只发给勾选的那个人；*copy their records* 把收到的行按对方 author 写进你自己的日志文件。一条记录落盘需要**双方互相勾选**，且只在新鲜期内：记录随广播捎带 3 分钟、接收方只接受槽龄 3 分钟内的槽位，因此一个时段最迟在结算后约 6 分钟出现在对方日志里；更旧的（对方离线、你离线、presence 关）按设计永不补抄。抄来的行不带 `anchor`（任务路径永不出对方的库），也永不计入你的今日小结。升级顺序要紧：先升 relay，再升两端插件——旧 relay 会静默丢弃记录通道
 
 **一起专注（同步时段）：** 房间里任何人都能邀请其他人在同一时刻开始专注——点面板 Peers 头部的 *🍎 Focus together*，或运行命令 **Invite room to focus together**，然后选提前时间（30 秒 / 1 / 5 / 10 分钟）。加入的人都在圆环下方看到同一份倒计时；集合时刻一到，每位参与者当前的时段让位（进行中的专注记为放弃，休息则跳过），同步专注以发起者的专注时长开始。加入永远是显式点击；若会打断进行中的时段，加入按钮会事先警告。发起者能看到加入人数并可取消；加入者可以退出。邀请不携带标题或任务，同步时段以空标题、无任务锚点写入记录。倒计时经中继时钟对齐；加入之后即使中继失联，开始也在本地照常发生。发起以设备为单位：同一个人可同时从两台设备发起，各自成组；接收侧同一人的多份邀请以较晚创建的为准。升级顺序这里同样要紧：先升 relay，再升插件——旧 relay 会静默丢弃邀请通道
+
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/presence.png" alt="面板中的同伴实时专注状态，以及双方倒计时同步的一起专注时段" width="360">
 
 **安全：** 中继运营者能看到房间内的全部流量（自建 = 自信任）；房间 token 即全部权限——持有者可读取房间内容，包括共享给其他成员的标题。房间只适合彼此信任的人；中继跨越你不信任的网络时，用 Tailscale 或 HTTPS 反向代理
 
