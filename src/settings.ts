@@ -2,6 +2,7 @@ import { App, Notice, Plugin, PluginSettingTab } from 'obsidian'
 import type { Setting, SettingDefinitionControl, SettingDefinitionItem, SettingDefinitionRender } from 'obsidian'
 import type { TaskAppleStyle } from './records/badges'
 import { forgetContact } from './presence/protocol'
+import { generateRoomKey, isValidRoomKey } from './presence/crypto'
 import { ConfirmModal } from './ui/confirmModal'
 import {
 	AUDIO_EXTENSIONS,
@@ -96,6 +97,8 @@ export interface Settings {
 	enablePresence: boolean
 	relayUrl: string
 	roomToken: string
+	/** E2E room key (base64url 32 bytes); empty = plaintext v1 room (design 2026-12-23 §6.4) */
+	roomKey: string
 	presenceName: string
 	broadcastMyPresence: boolean
 	watchPeers: boolean
@@ -154,6 +157,7 @@ export const DEFAULT_SETTINGS: Settings = {
 	enablePresence: false,
 	relayUrl: '',
 	roomToken: '',
+	roomKey: '',
 	presenceName: '',
 	broadcastMyPresence: true,
 	watchPeers: true,
@@ -178,6 +182,7 @@ export function resetToDefaults(current: Settings): Settings {
 		presenceName: current.presenceName,
 		relayUrl: current.relayUrl,
 		roomToken: current.roomToken,
+		roomKey: current.roomKey,
 		knownContacts: { ...current.knownContacts },
 		shareTitleWith: { ...current.shareTitleWith },
 		shareRecordsWith: { ...current.shareRecordsWith },
@@ -445,7 +450,8 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						'enablePresence'),
 					this.textDef('Relay URL',
 						'Your self-hosted relay, e.g. https://relay.example.ts.net or http://100.x.y.z:8787 — '
-						+ 'run relay/apple-presence-relay.mjs on any always-on machine (see relay/README.md)',
+						+ 'run relay/apple-presence-relay.mjs on any always-on machine (see relay/README.md). '
+						+ 'Encrypted rooms need RELAY_MODE=encrypted on the relay',
 						'relayUrl', 'https://relay.example.ts.net'),
 					{
 						name: 'Room token',
@@ -460,6 +466,55 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 								// masked like a password (design §10)
 								text.inputEl.type = 'password'
 							})
+						},
+					},
+					{
+						name: 'Room key',
+						desc: 'End-to-end encryption key for this room — leave empty for a plaintext room. '
+							+ 'With a key set, the relay only ever sees ciphertext (it must run with RELAY_MODE=encrypted). '
+							+ 'To remove someone: rotate the relay token (RELAY_ROTATE=1 install.sh), then create a new encrypted room and re-invite everyone',
+						render: (setting: Setting) => {
+							setting.setName('Room key').setDesc(
+								'End-to-end encryption key for this room — leave empty for a plaintext room. '
+								+ 'With a key set, the relay only ever sees ciphertext (it must run with RELAY_MODE=encrypted). '
+								+ 'To remove someone: rotate the relay token (RELAY_ROTATE=1 install.sh), then create a new encrypted room and re-invite everyone'
+							)
+							setting.addText((text) => {
+								text.setPlaceholder('Leave empty for a plaintext room').setValue(this.s.roomKey).onChange(async (value) => {
+									const trimmed = value.trim()
+									if (trimmed !== '' && !isValidRoomKey(trimmed)) {
+										new Notice('Invalid room key — paste the key from a pairing string')
+										text.setValue(this.s.roomKey)
+										return
+									}
+									this.s.roomKey = trimmed
+									await this.save()
+								})
+								text.inputEl.type = 'password'
+							})
+						},
+					},
+					{
+						name: 'Create encrypted room',
+						desc: 'Generates a fresh room key and copies a pairing string — send it to your members. '
+							+ 'The relay must run with RELAY_MODE=encrypted; everyone pastes the pairing string to join',
+						render: (setting: Setting) => {
+							setting.setName('Create encrypted room').setDesc(
+								'Generates a fresh room key and copies a pairing string — send it to your members. '
+								+ 'The relay must run with RELAY_MODE=encrypted; everyone pastes the pairing string to join'
+							)
+							setting.addButton((button) =>
+								button.setButtonText('Create encrypted room').onClick(() => {
+									void (async () => {
+										this.s.roomKey = generateRoomKey()
+										await this.save()
+										const copied = await this.host.copyPairingString?.()
+										if (copied === null) new Notice('Room key created — set relay URL and room token, then copy the pairing string')
+										else new Notice('Encrypted room created — pairing string copied. Send it to your members. The relay must run with RELAY_MODE=encrypted')
+										this.update()
+									})()
+								})
+							)
 						},
 					},
 					this.textDef('Display name', 'Shown to peers. Falls back to Author name, then "Anonymous". Importing a pairing string never changes this', 'presenceName', 'Anonymous'),
@@ -606,7 +661,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						void (async () => {
 							const result = await this.host.testPresenceConnection?.()
 							if (result === 'ok') new Notice('Presence: relay reachable')
-							else if (result === 'unreachable') new Notice('Presence: relay unreachable — check URL and token')
+							else if (result === 'unreachable') new Notice('Presence: relay unreachable — check URL, token and room mode (RELAY_MODE)')
 							else new Notice('Presence: set relay URL and room token first')
 						})()
 					})
@@ -617,7 +672,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 
 	private restoreDef(): SettingDefinitionRender {
 		const desc = 'Reset timers, automation, logging, stats, task linking, sound, appearance and presence switches to their defaults. '
-			+ 'Author name, display name, relay URL, room token, contacts and sharing choices are kept'
+			+ 'Author name, display name, relay URL, room token, room key, contacts and sharing choices are kept'
 		return {
 			name: 'Restore default settings',
 			desc,
@@ -629,7 +684,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						.onClick(() => {
 							new ConfirmModal(
 								this.app,
-								'Restore all behavior settings to their defaults? Identity and pairing data (names, relay URL, room token, contacts, sharing choices) are not affected. Presence is turned off but its configuration is kept.',
+								'Restore all behavior settings to their defaults? Identity and pairing data (names, relay URL, room token, room key, contacts, sharing choices) are not affected. Presence is turned off but its configuration is kept.',
 								{ yes: 'Restore defaults', no: 'Cancel' },
 								() => {
 									// in-place assign keeps the plugin.settings object identity

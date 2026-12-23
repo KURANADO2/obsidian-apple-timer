@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { DEFAULT_SETTINGS, type Settings } from '../src/settings'
+import { DEFAULT_SETTINGS, resetToDefaults, type Settings } from '../src/settings'
 
 describe('presence settings defaults (design §10)', () => {
 	test('all presence fields ship with the specified defaults', () => {
@@ -16,6 +16,13 @@ describe('presence settings defaults (design §10)', () => {
 			shareRecordsWith: {},
 			copyPeerLogFrom: {},
 		})
+	})
+	test('roomKey defaults empty and survives factory reset (E2E design §6.4)', () => {
+		expect(DEFAULT_SETTINGS.roomKey).toBe('')
+		const reset = resetToDefaults({ ...DEFAULT_SETTINGS, roomKey: 'k', relayUrl: 'u', roomToken: 't' })
+		expect(reset.roomKey).toBe('k')
+		expect(reset.relayUrl).toBe('u')
+		expect(reset.roomToken).toBe('t')
 	})
 })
 
