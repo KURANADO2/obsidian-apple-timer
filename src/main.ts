@@ -728,6 +728,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			getConfig: () => ({
 				relayUrl: this.settings.relayUrl,
 				roomToken: this.settings.roomToken,
+				// E2E v2: wired to settings.roomKey by the settings task (Task 9);
+				// empty keeps every existing install on the plaintext v1 path
+				roomKey: '',
 				name: this.effectivePresenceName(),
 				broadcastMyPresence: this.settings.broadcastMyPresence,
 				watchPeers: this.settings.watchPeers,

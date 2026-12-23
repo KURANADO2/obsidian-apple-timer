@@ -34,7 +34,7 @@ export function randomBootId(): string {
 	return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-function aadBytes(env: SealEnvelope): Uint8Array {
+function aadBytes(env: SealEnvelope): Uint8Array<ArrayBuffer> {
 	return new TextEncoder().encode(`v2|${env.id}|${env.personId}|${env.device}`)
 }
 

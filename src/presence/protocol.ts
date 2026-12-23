@@ -568,7 +568,7 @@ export function base64UrlEncodeBytes(bytes: Uint8Array): string {
 }
 
 /** strict byte-level decode: bad charset or undecodable length → null */
-export function base64UrlDecodeBytes(s: string): Uint8Array | null {
+export function base64UrlDecodeBytes(s: string): Uint8Array<ArrayBuffer> | null {
 	if (!/^[A-Za-z0-9_-]*$/.test(s)) return null
 	try {
 		const b64 = s.replace(/-/g, '+').replace(/_/g, '/')
