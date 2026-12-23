@@ -309,6 +309,60 @@ function sanitizeSyncId(raw: unknown): string | undefined {
 	return typeof raw === 'string' && raw.length >= 1 && raw.length <= INVITE_ID_MAX ? raw : undefined
 }
 
+/**
+ * strict per-field presence sanitize — shared by the v1 room parse and the
+ * v2 post-decrypt assembly (design 2026-12-23 §6.1: the crypto layer invents
+ * no new validation, decrypted plaintext rides the v1 sanitizers verbatim).
+ */
+export function sanitizePresencePayload(p: unknown): PresencePayload | null {
+	if (!isObj(p)) return null
+	if (typeof p.name !== 'string') return null
+	if (!PHASES.includes(String(p.phase))) return null
+	if (typeof p.running !== 'boolean') return null
+	if (typeof p.remainingMs !== 'number' || !Number.isFinite(p.remainingMs)) return null
+	if (typeof p.cycleIndex !== 'number' || !Number.isFinite(p.cycleIndex)) return null
+	if (!isObj(p.today)) return null
+	if (typeof p.today.count !== 'number' || typeof p.today.minutes !== 'number') return null
+	const payload: PresencePayload = {
+		name: p.name,
+		phase: p.phase as Phase,
+		running: p.running,
+		remainingMs: p.remainingMs,
+		cycleIndex: p.cycleIndex,
+		today: { count: p.today.count, minutes: p.today.minutes },
+	}
+	// sync-focus fields (design §7): a bad invite drops the field, never the payload
+	const invite = sanitizeInvite(p.invite)
+	if (invite !== null) payload.invite = invite
+	const joined = sanitizeSyncId(p.joined)
+	if (joined !== undefined) payload.joined = joined
+	const synced = sanitizeSyncId(p.synced)
+	if (synced !== undefined) payload.synced = synced
+	return payload
+}
+
+/**
+ * strict private-entry sanitize (title/task/recs) — shared by v1 parse and v2
+ * assembly. Non-object → null; an object yields an entry (possibly empty,
+ * matching the v1 contract where member.private is set for any object).
+ * recs: per-entry validation — one bad entry is dropped, never the channel.
+ */
+export function sanitizePrivateEntry(raw: unknown): PrivateEntry | null {
+	if (!isObj(raw)) return null
+	const entry: PrivateEntry = {}
+	if (typeof raw.title === 'string') entry.title = raw.title
+	if (typeof raw.task === 'string') entry.task = raw.task
+	if (Array.isArray(raw.recs)) {
+		const clean: SettledRecordWire[] = []
+		for (const r of raw.recs.slice(0, RECS_MAX)) {
+			const w = sanitizeSettledRecord(r)
+			if (w !== null) clean.push(w)
+		}
+		if (clean.length > 0) entry.recs = clean
+	}
+	return entry
+}
+
 /** strict parse of a GET /room response — anything off-shape is null (→ backoff) */
 export function parseRoomState(text: string): RoomState | null {
 	let raw: unknown
@@ -328,56 +382,137 @@ export function parseRoomState(text: string): RoomState | null {
 		if (typeof m.id !== 'string' || typeof m.personId !== 'string') return null
 		if (!DEVICES.includes(String(m.device))) return null
 		if (typeof m.seenAt !== 'number' || !Number.isFinite(m.seenAt)) return null
-		const p = m.presence
-		if (!isObj(p)) return null
-		if (typeof p.name !== 'string') return null
-		if (!PHASES.includes(String(p.phase))) return null
-		if (typeof p.running !== 'boolean') return null
-		if (typeof p.remainingMs !== 'number' || !Number.isFinite(p.remainingMs)) return null
-		if (typeof p.cycleIndex !== 'number' || !Number.isFinite(p.cycleIndex)) return null
-		if (!isObj(p.today)) return null
-		if (typeof p.today.count !== 'number' || typeof p.today.minutes !== 'number') return null
-
+		const presence = sanitizePresencePayload(m.presence)
+		if (presence === null) return null
 		const member: RoomMember = {
 			id: m.id,
 			personId: m.personId,
 			device: m.device as DeviceKind,
 			seenAt: m.seenAt,
-			presence: {
-				name: p.name,
-				phase: p.phase as Phase,
-				running: p.running,
-				remainingMs: p.remainingMs,
-				cycleIndex: p.cycleIndex,
-				today: { count: p.today.count, minutes: p.today.minutes },
-			},
+			presence,
 		}
-		// sync-focus fields (design §7): a bad invite drops the field, never the room
-		const invite = sanitizeInvite(p.invite)
-		if (invite !== null) member.presence.invite = invite
-		const joined = sanitizeSyncId(p.joined)
-		if (joined !== undefined) member.presence.joined = joined
-		const synced = sanitizeSyncId(p.synced)
-		if (synced !== undefined) member.presence.synced = synced
-		if (isObj(m.private)) {
-			const entry: PrivateEntry = {}
-			if (typeof m.private.title === 'string') entry.title = m.private.title
-			if (typeof m.private.task === 'string') entry.task = m.private.task
-			// recs: per-entry validation — one bad entry is dropped, the room
-			// response itself must never fail because of this channel (§5.4.1)
-			if (Array.isArray(m.private.recs)) {
-				const clean: SettledRecordWire[] = []
-				for (const raw of m.private.recs.slice(0, RECS_MAX)) {
-					const w = sanitizeSettledRecord(raw)
-					if (w !== null) clean.push(w)
-				}
-				if (clean.length > 0) entry.recs = clean
-			}
-			member.private = entry
-		}
+		const priv = sanitizePrivateEntry(m.private)
+		if (priv !== null) member.private = priv
 		members.push(member)
 	}
 	return { v: 1, relayNow: raw.relayNow, members }
+}
+
+// ---- E2E v2 wire (design 2026-12-23) ----
+
+export interface V2Envelope {
+	v: 2
+	id: string
+	personId: string
+	device: DeviceKind
+}
+
+export interface PresenceMessageV2 extends V2Envelope {
+	/** base64url(nonce(12) || ciphertext || tag(16)) — opaque to the relay */
+	payload: string
+}
+
+export interface RoomMemberV2 {
+	id: string
+	personId: string
+	device: DeviceKind
+	seenAt: number
+	payload: string
+}
+
+export interface RoomStateV2 {
+	v: 2
+	relayNow: number
+	members: RoomMemberV2[]
+}
+
+/**
+ * strict parse of a GET /v2/room response — mirrors v1's all-or-nothing
+ * strictness: any off-shape member nulls the whole room (a relay that
+ * misbehaves earns backoff, not a silently partial room).
+ */
+export function parseRoomStateV2(text: string): RoomStateV2 | null {
+	let raw: unknown
+	try {
+		raw = JSON.parse(text)
+	} catch {
+		return null
+	}
+	if (!isObj(raw)) return null
+	if (raw.v !== 2) return null
+	if (typeof raw.relayNow !== 'number' || !Number.isFinite(raw.relayNow)) return null
+	if (!Array.isArray(raw.members)) return null
+	const members: RoomMemberV2[] = []
+	for (const m of raw.members) {
+		if (!isObj(m)) return null
+		if (typeof m.id !== 'string' || typeof m.personId !== 'string') return null
+		if (!DEVICES.includes(String(m.device))) return null
+		if (typeof m.seenAt !== 'number' || !Number.isFinite(m.seenAt)) return null
+		if (typeof m.payload !== 'string') return null
+		members.push({ id: m.id, personId: m.personId, device: m.device as DeviceKind, seenAt: m.seenAt, payload: m.payload })
+	}
+	return { v: 2, relayNow: raw.relayNow, members }
+}
+
+/**
+ * split a built v1 message into the routing envelope and the JSON plaintext
+ * to seal. Optional fields are omitted when absent (same wire discipline as
+ * buildPresenceMessage); boot/seq ride INSIDE the ciphertext (replay guard).
+ */
+export function splitForSealing(msg: PresenceMessage, boot: string, seq: number): { envelope: V2Envelope; plaintext: string } {
+	const envelope: V2Envelope = { v: 2, id: msg.id, personId: msg.personId, device: msg.device }
+	const pt: Record<string, unknown> = {
+		name: msg.name,
+		phase: msg.phase,
+		running: msg.running,
+		remainingMs: msg.remainingMs,
+		cycleIndex: msg.cycleIndex,
+		today: msg.today,
+	}
+	if (msg.invite !== undefined) pt.invite = msg.invite
+	if (msg.joined !== undefined) pt.joined = msg.joined
+	if (msg.synced !== undefined) pt.synced = msg.synced
+	if (msg.private !== undefined) pt.private = msg.private
+	pt.boot = boot
+	pt.seq = seq
+	return { envelope, plaintext: JSON.stringify(pt) }
+}
+
+/**
+ * decrypt-side assembly: sanitized plaintext → the canonical v1 RoomMember
+ * shape, so onRoom/UI/peerStore/syncController stay untouched. The private
+ * channel is client-enforced in v2 (single room key): only the entry addressed
+ * to mePersonId survives, everything else is dropped — per-pair opt-in among
+ * members is honor-system by design (spec §5.2, user-approved).
+ */
+export function assembleMemberV2(
+	slot: { id: string; personId: string; device: DeviceKind; seenAt: number },
+	plaintextJson: string,
+	mePersonId: string,
+): { member: RoomMember; boot: string; seq: number } | null {
+	let pt: unknown
+	try {
+		pt = JSON.parse(plaintextJson)
+	} catch {
+		return null
+	}
+	if (!isObj(pt)) return null
+	if (typeof pt.boot !== 'string' || pt.boot === '') return null
+	if (typeof pt.seq !== 'number' || !Number.isInteger(pt.seq) || pt.seq < 0) return null
+	const presence = sanitizePresencePayload(pt)
+	if (presence === null) return null
+	const member: RoomMember = {
+		id: slot.id,
+		personId: slot.personId,
+		device: slot.device,
+		seenAt: slot.seenAt,
+		presence,
+	}
+	if (isObj(pt.private)) {
+		const entry = sanitizePrivateEntry(pt.private[mePersonId])
+		if (entry !== null) member.private = entry
+	}
+	return { member, boot: pt.boot, seq: pt.seq }
 }
 
 /**
