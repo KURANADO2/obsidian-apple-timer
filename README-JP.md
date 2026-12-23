@@ -66,6 +66,8 @@ Obsidian 1.7.2 以降が必要です。[BRAT](https://github.com/TfTHacker/obsid
 
 すべての値が dataview のインラインフィールドなので、閲覧ビューでは行が均一なチップとして描画されます：`🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done focus …`。タイトルなしの行はタイトルチップを飛ばして時間チップから始まります——🍎 の後のスペースはどちらの場合も同一です。**一度だけの dataview 設定**：タイムスタンプは秒と UTC オフセット付きの ISO-8601 で、dataview はこれを日付オブジェクトとして解析します。Dataview → General → **Date + Time Format** を `yyyy-MM-dd HH:mm` に設定してください。上記の例のようなきれいなチップになります（dataview の既定フォーマットのままだと `10:00 AM - December 01, 2026` のように描画されます）。
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/log.png" alt="月次ログの閲覧ビュー：すべての集中・休施行が dataview チップとして描画され、中断理由と進捗ノートが子行として記録にぶら下がり、ピアからコピーされた行はピアの author 名を持つ" width="760">
+
 休憩行は 🍏 で始まり `(kind:: break)` を持ちます。すべての行が `kind` を書くので、全行が同じ列プレフィックスを共有し、クエリで直接フィルタできます。`kind` のない旧ビルドの行は 🍎 マーカー経由で focus として解析され、下記のスニペットは `i.kind !== "break"` でそれらをカウントし続けます。パネルの今日サマリーは **focus 行のみ**をカウントします。
 
 ```markdown

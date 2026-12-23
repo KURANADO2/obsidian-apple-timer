@@ -66,6 +66,8 @@
 
 每个值都是 dataview 内联字段，阅读视图会把整行渲染成统一的字段块：`🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done focus …`。无标题的行跳过标题块、直接以时间块开头——🍎 后的间距两种情况完全一致。**一次性 dataview 配置**：时间戳是带秒和 UTC 偏移的 ISO-8601，dataview 会解析为日期对象；请把 Dataview → General → **Date + Time Format** 配为 `yyyy-MM-dd HH:mm`，字段块才会像上例那样干净（用 dataview 默认格式会渲染成 `10:00 AM - December 01, 2026`）
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/log.png" alt="月日志文件的阅读视图：每个专注与休息行都渲染为 dataview 芯片；中断原因与进度注记以子行挂在记录下；从房间同伴抄来的行带同伴的 author 名" width="760">
+
 休息行以 🍏 开头并携带 `(kind:: break)`；每行都写 `kind`，因此所有行共享相同的列前缀，查询可直接按它过滤。旧版本写出的无 `kind` 历史行会经 🍎 标记解析为专注行，下方代码片段通过 `i.kind !== "break"` 继续将其计入。面板的今日小结**只统计专注行**
 
 ```markdown

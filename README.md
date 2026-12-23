@@ -68,6 +68,8 @@ Manual installation (alternative):
 
 Every value is a dataview inline field, so the reading view renders the row as uniform chips: `🍎 Write the design doc 2026-12-01 10:00 2026-12-01 10:25 25 done focus …`. Untitled rows skip the title chip and start with the time chip — the spacing after 🍎 stays identical either way. **One-time dataview setting:** timestamps are ISO-8601 with seconds and a UTC offset, which dataview parses as date objects; set Dataview → General → **Date + Time Format** to `yyyy-MM-dd HH:mm` once so the chips render like the example above (with dataview's default format they render as `10:00 AM - December 01, 2026`).
 
+<img src="https://raw.githubusercontent.com/KURANADO2/obsidian-apple-timer/main/docs/images/log.png" alt="Reading view of a monthly log file: every focus and break row renders as dataview chips, interruption reasons and a progress note hang as child lines under their record, and rows copied from a room peer carry the peer's author name" width="760">
+
 Break rows start with 🍏 and carry `(kind:: break)`; every row writes `kind`, so all rows share the same column prefix and queries can filter on it directly. Legacy rows without `kind` (written by older builds) parse as focus via the 🍎 marker, and the snippet below keeps counting them via `i.kind !== "break"`. The panel's today summary counts **focus rows only**.
 
 ```markdown
