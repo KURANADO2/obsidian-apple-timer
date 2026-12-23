@@ -12,7 +12,10 @@
 #   5. health-checks the live service, then prints the Relay URL + token + plugin steps
 #
 # Env overrides: RELAY_TOKEN (seed a token, e.g. when migrating), RELAY_PORT (8787),
-#                HOST (0.0.0.0), RAW_BASE (GitHub raw dir the .mjs files come from)
+#                HOST (0.0.0.0), RAW_BASE (GitHub raw dir the .mjs files come from),
+#                RELAY_MODE (plaintext default | encrypted — persisted, kept on re-run),
+#                RELAY_ROTATE=1 (force a NEW room token — the kick/rebuild half of
+#                dual rotation; old token becomes invalid immediately)
 # See relay/README.md for manual/Docker deployment and the security model.
 
 set -euo pipefail
@@ -89,20 +92,30 @@ fi
 ENV_TOKEN="${RELAY_TOKEN:-}"
 ENV_PORT="${RELAY_PORT:-}"
 ENV_HOST="${HOST:-}"
-OLD_TOKEN="" OLD_PORT="" OLD_HOST=""
+ENV_MODE="${RELAY_MODE:-}"
+OLD_TOKEN="" OLD_PORT="" OLD_HOST="" OLD_MODE=""
 if [[ -f "$ENV_FILE" ]]; then
 	OLD_TOKEN="$(sed -nE 's/^RELAY_TOKEN=(.*)$/\1/p' "$ENV_FILE" | head -n1)"
 	OLD_PORT="$(sed -nE 's/^RELAY_PORT=(.*)$/\1/p' "$ENV_FILE" | head -n1)"
 	OLD_HOST="$(sed -nE 's/^HOST=(.*)$/\1/p' "$ENV_FILE" | head -n1)"
+	OLD_MODE="$(sed -nE 's/^RELAY_MODE=(.*)$/\1/p' "$ENV_FILE" | head -n1)"
 fi
 
 TOKEN="${ENV_TOKEN:-$OLD_TOKEN}"
 if [[ -z "$TOKEN" ]]; then
 	TOKEN="$("$NODE_BIN" "$APP_DIR/apple-presence-relay.mjs" --gen-token)"
 fi
+# RELAY_ROTATE wins over both the seed and the kept token: dual rotation
+# (design 2026-12-23 §5.5) — the kicked member's old token must stop working
+if [[ "${RELAY_ROTATE:-}" == "1" ]]; then
+	TOKEN="$("$NODE_BIN" "$APP_DIR/apple-presence-relay.mjs" --gen-token)"
+	echo "==> RELAY_ROTATE=1 — generated a NEW room token (old token is now invalid)"
+fi
 [[ -n "$TOKEN" ]] || die "could not determine a room token"
 PORT="${ENV_PORT:-${OLD_PORT:-8787}}"
 BIND="${ENV_HOST:-${OLD_HOST:-0.0.0.0}}"
+MODE="${ENV_MODE:-${OLD_MODE:-plaintext}}"
+[[ "$MODE" == "plaintext" || "$MODE" == "encrypted" ]] || die "RELAY_MODE must be 'plaintext' or 'encrypted' (got '$MODE')"
 
 mkdir -p "$CONF_DIR"
 chmod 750 "$CONF_DIR"
@@ -110,6 +123,7 @@ cat > "$ENV_FILE" <<EOF
 RELAY_TOKEN=$TOKEN
 RELAY_PORT=$PORT
 HOST=$BIND
+RELAY_MODE=$MODE
 EOF
 chmod 600 "$ENV_FILE"
 
@@ -150,7 +164,11 @@ if [[ "$PROBE_HOST" == *:* ]]; then
 	# IPv6 literals must be bracketed inside a URL: http://[::1]:8787/...
 	PROBE_HOST="[$PROBE_HOST]"
 fi
-URL="http://$PROBE_HOST:$PORT/apple-presence/v1/room"
+ROOM_PATH="/apple-presence/v1/room"
+if [[ "$MODE" == "encrypted" ]]; then
+	ROOM_PATH="/apple-presence/v2/room"
+fi
+URL="http://$PROBE_HOST:$PORT$ROOM_PATH"
 echo "==> Health-checking $URL ..."
 healthy=0
 for _ in $(seq 1 10); do
@@ -184,17 +202,29 @@ if [[ -z "$IP" ]]; then
 fi
 [[ -n "$IP" ]] || IP="<server-ip>"
 
+if [[ "$MODE" == "encrypted" ]]; then
+	PLUGIN_STEP3="    3. click 'Create encrypted room' (generates the room key and copies
+       a pairing string) — send that string to your members; the token alone
+       is not enough in an encrypted room"
+else
+	PLUGIN_STEP3="    3. paste the room token"
+fi
+
 cat <<EOF
 
 ==> Apple Timer presence relay installed and running (auto-starts on boot)
 
   Relay URL    http://$IP:$PORT
   Room token   $TOKEN
+  Room mode    $MODE
 
   In Obsidian -> Settings -> Apple Timer -> Presence:
     1. enable Presence
     2. set Relay URL to the URL above
-    3. paste the room token
+$PLUGIN_STEP3
+
+  Kick/rebuild (dual rotation): re-run with RELAY_ROTATE=1 to invalidate the
+  old token, then create a new encrypted room in the plugin and re-invite everyone.
 
   Service:    systemctl status $SERVICE   |   journalctl -u $SERVICE -f
   Firewall:   if ufw is active, open the port — e.g. sudo ufw allow $PORT/tcp
