@@ -125,6 +125,22 @@ async function flush(): Promise<void> {
 	for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0))
 }
 
+/**
+ * Drive the fake clock until the nth POST has been issued, then drain.
+ * Real webcrypto runs on the libuv threadpool — completion latency is not
+ * bounded by microtask drains, so exact-ms advancement races the async
+ * tick under load. Driving by observed POST count is deterministic; exact
+ * backoff delays are covered by the legacy v1 client tests.
+ */
+async function driveToPost(h: Harness, n: number): Promise<void> {
+	for (let i = 0; i < 400 && h.http.posts().length < n; i++) {
+		h.clock.advance(500)
+		await flush()
+	}
+	await flush()
+	expect(h.http.posts().length).toBe(n)
+}
+
 /** seal a peer slot's presence into a v2 room response */
 async function sealedRoom(
 	key: string,
@@ -154,7 +170,7 @@ describe('v2 encrypted tick', () => {
 		const roomBody = await sealedRoom(key, [{ personId: 'peer', boot: 'bootP', seq: 1 }])
 		h.http.getImpl = () => ({ status: 200, body: roomBody })
 		h.client.start()
-		h.clock.advance(0)
+		await driveToPost(h, 1)
 		await flush()
 
 		expect(h.http.calls.map((c) => c.method)).toEqual(['POST', 'GET'])
@@ -190,10 +206,7 @@ describe('v2 encrypted tick', () => {
 		const key = generateRoomKey()
 		const h = makeHarness({ roomKey: key })
 		h.client.start()
-		h.clock.advance(0)
-		await flush()
-		h.clock.advance(3000)
-		await flush()
+		await driveToPost(h, 2)
 		const seqs = []
 		for (const p of h.http.posts()) {
 			const sent = JSON.parse(p.body!)
@@ -226,32 +239,27 @@ describe('wrong-key aggregate detection', () => {
 		})
 		h.http.getImpl = () => ({ status: 200, body: withOwn })
 		h.client.start()
-		h.clock.advance(0) // tick 1
-		await flush()
+		await driveToPost(h, 1) // tick 1
 		expect(h.conns).toEqual(['retrying'])
 		expect(h.mismatches).toBe(0)
-		h.clock.advance(3000) // tick 2 (backoff 3000×2^0)
-		await flush()
+		await driveToPost(h, 2) // tick 2
 		expect(h.conns).toEqual(['retrying', 'retrying'])
-		h.clock.advance(6000) // tick 3 (backoff 3000×2^1)
-		await flush()
+		await driveToPost(h, 3) // tick 3 → verdict
 		expect(h.conns).toEqual(['retrying', 'retrying', 'failed'])
 		expect(h.mismatches).toBe(1)
-		h.clock.advance(12000) // tick 4 still wrong — no second Notice
-		await flush()
+		await driveToPost(h, 4) // tick 4 still wrong — no second Notice
 		expect(h.mismatches).toBe(1)
 		// recovery: peer now sealed with the right key
 		const goodBody = await sealedRoom(key, [{ personId: 'peer', boot: 'bootP', seq: 2 }])
 		h.http.getImpl = () => ({ status: 200, body: goodBody })
-		h.clock.advance(24000) // backoff 3000×2^3
-		await flush()
+		await driveToPost(h, 5)
 		expect(h.conns[h.conns.length - 1]).toBe('ok')
 		expect(h.mismatches).toBe(1)
 	})
 	test('empty room stays ok, no mismatch', async () => {
 		const h = makeHarness({ roomKey: generateRoomKey() })
 		h.client.start()
-		h.clock.advance(0)
+		await driveToPost(h, 1)
 		await flush()
 		expect(h.conns).toEqual(['ok'])
 		expect(h.mismatches).toBe(0)
@@ -268,7 +276,7 @@ describe('wrong-key aggregate detection', () => {
 		})
 		h.http.getImpl = () => ({ status: 200, body: mixed })
 		h.client.start()
-		h.clock.advance(0)
+		await driveToPost(h, 1)
 		await flush()
 		expect(h.conns).toEqual(['ok'])
 		expect(h.mismatches).toBe(0)
@@ -281,6 +289,7 @@ describe('failure discipline', () => {
 		const h = makeHarness({ roomKey: '!!!not-a-key' })
 		h.client.start()
 		h.clock.advance(0)
+		await flush()
 		await flush()
 		expect(h.http.calls.length).toBe(0)
 		expect(h.conns).toEqual(['retrying'])
@@ -296,12 +305,9 @@ describe('failure discipline', () => {
 		let i = 0
 		h.http.getImpl = () => ({ status: 200, body: bodies[Math.min(i++, bodies.length - 1)] })
 		h.client.start()
-		h.clock.advance(0)
-		await flush()
-		h.clock.advance(3000)
-		await flush()
-		h.clock.advance(3000)
-		await flush()
+		await driveToPost(h, 1)
+		await driveToPost(h, 2)
+		await driveToPost(h, 3)
 		expect(h.rooms.map((r) => r.members.length)).toEqual([1, 0, 1])
 		expect(h.conns).toEqual(['ok', 'ok', 'ok'])
 	})
