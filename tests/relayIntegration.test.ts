@@ -359,8 +359,11 @@ describe('RELAY_MODE enforcement', () => {
 		})
 		const withMe = await (await fetch(`${encBase}/apple-presence/v2/room?me=p2`, { headers: authHeaders() })).json()
 		const withoutMe = await (await fetch(`${encBase}/apple-presence/v2/room`, { headers: authHeaders() })).json()
-		expect(withMe).toEqual(withoutMe)
+		// relayNow is the relay clock at response time — two GETs land on
+		// different milliseconds; compare the room content, not the timestamp
 		expect(withMe.v).toBe(2)
+		expect(withMe.members).toEqual(withoutMe.members)
+		expect(typeof withMe.relayNow).toBe('number')
 		const p2 = withMe.members.find((m: { id: string }) => m.id === 'p2.dev1')
 		expect(p2.payload).toBe('BBBB')
 	})
