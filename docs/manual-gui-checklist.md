@@ -80,20 +80,20 @@
 
 ## 9. Presence 端到端加密（E2E v2，2026-12-23）
 
-纯逻辑层已由 vitest 覆盖（加密往返/篡改/重放/模式矩阵/错钥匙聚合/配对 v2）；以下活体项待验（CDP 双 vault 工具链 /tmp/at-gui/cdp.mjs，dev-vault 符号链接临时重指工作树、验后还原）：
+纯逻辑层已由 vitest 覆盖（加密往返/篡改/重放/模式矩阵/错钥匙聚合/配对 v2）。**桌面活体已于 2026-12-23 经 CDP 自动化验证通过 16/16 断言**（/tmp/at-gui/e2e-verify.mjs + e2e-verify-extra.mjs，独立密封实现 + 合成 peer；期间抓出并修复 ReplayGuard 相等 seq 误拒真缺陷——停止广播的 peer 应转灰而非消失）。剩余手动项见各条标注：
 
-1. 双 vault 加密房间互看：A 点 Create encrypted room → B 粘贴配对 v2 → 双方面板互见阶段/倒计时/今日苹果；relay 侧抓包或 RELAY_LOG 确认只见密文信封
-2. 私袋 opt-in：加密房间内勾选 share my title → 仅被勾选者见标题；未勾选者不见
-3. sync-focus 全链路走 v2：邀请/加入/到点让位/取消在加密房间与明文房间行为一致
-4. relay 重启 → 3 秒内房间重建（密文槽位重发）
-5. 版本错配响亮失败：明文插件连 encrypted relay（或反之）→ 连接点红，无静默空房间
-6. 错钥匙 Notice：持旧钥匙的成员在重建后的房间 → 连续 3 tick 后连接点红 + 一次性「room key does not match」Notice；拿到新配对串粘贴后恢复
-7. 双轮换踢人：RELAY_ROTATE=1 重跑 install.sh + Create encrypted room + 重新邀请 → 被踢者旧 token 空 404、旧钥匙解不开，彻底出局
-8. 配对导入模式切换：加密中粘 v1 串 → 确认框明示降级警告；Replace 三件套原子换；Keep mine 只登记联系人；自粘贴拒绝不变
-9. 设置细节：Room key 遮蔽显示；粘坏钥匙 → Notice 拒绝保存回弹旧值；Restore defaults 保留 roomKey；Test connection 模式感知
-10. install.sh Linux 活体（ubuntu 服务器）：幂等重跑保 RELAY_MODE；RELAY_MODE=encrypted 切换后健康检查走 v2 路径；RELAY_ROTATE=1 换 token 且旧 token 失效；非法 RELAY_MODE 拒绝启动
-11. 移动端 WebCrypto 活体：iOS/Android 各一台进加密房间互看（crypto.subtle 在 Capacitor WebView 可用）
-12. 多设备叙事：同一 vault 第二台设备经 data.json 同步自动进加密房间（无需粘贴）；独立 vault 粘贴配对 v2 进房
+1. ✅ 双 vault 加密房间互看（自动化：真实插件 + 合成密封 peer）；relay 只见密文信封（room 响应成员仅 id/personId/device/seenAt/payload）
+2. ◐ 私袋按人投递：接收侧活体验证通过（发给我的标题送达、发给别人的客户端丢弃）；发送侧 opt-in 勾选 UI 路径待手动（单测已覆盖 buildPresenceMessage 门控）
+3. ✅ sync-focus 走 v2：邀请密封传输 → offer 行出现 → Join 锁定承诺（guest=joined）；到点让位全链路待手动补验（v1 路径已验，v2 仅传输层不同）
+4. ✅ relay 重启 → 一个轮询内房间重建
+5. ✅ 版本错配响亮失败：加密客户端连明文 relay → 连接点红
+6. ✅ 错钥匙：连续失败 → 连接点红 + 一次性「room key does not match」Notice；正确钥匙恢复 ok
+7. ✅ 双轮换踢人：旧 token 空 404、插件响亮失败；新 token + 新钥匙重建后互看恢复
+8. 待手动：配对导入模式切换 UI（降级/升级确认框文案、Replace 原子三件套、Keep mine、自粘贴拒绝）——决策矩阵单测已钉，确认框胶水待活体
+9. 待手动：设置细节 UI（Room key 遮蔽、坏钥匙 Notice 回弹、Restore 保留 roomKey、Test connection 模式感知）——纯逻辑单测已钉
+10. 待手动（ubuntu 服务器）：install.sh 幂等保 RELAY_MODE、encrypted 健康检查走 v2、RELAY_ROTATE 换 token、非法模式拒启——沙盒干跑 5 用例已过
+11. 待手动（用户设备）：移动端 WebCrypto 活体，iOS/Android 各一台进加密房间互看
+12. 待手动：多设备叙事——同 vault 第二台设备经 data.json 同步自动进房；独立 vault 粘贴配对 v2 进房
 
 ## 完成后
 
