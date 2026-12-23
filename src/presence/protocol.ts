@@ -109,6 +109,11 @@ export interface PairingPayload {
 	name: string
 }
 
+export interface PairingPayloadV2 extends PairingPayload {
+	/** base64url 32-byte room key — never reaches the relay */
+	key: string
+}
+
 export const NAME_MAX = 40
 export const PRIVATE_TEXT_MAX = 80
 /** settled records carried per broadcast, newest first (design §5.2) */
@@ -116,6 +121,8 @@ export const RECS_MAX = 4
 /** how long a settled record keeps riding broadcasts after settlement (design §5.2) */
 export const WINDOW_MS = 180_000
 export const PAIRING_PREFIX = 'apple-presence:v1:'
+/** pairing v2 carries the room key (design 2026-12-23 §6.4) — the only key channel */
+export const PAIRING_PREFIX_V2 = 'apple-presence:v2:'
 export const STALE_MIN_MS = 15_000
 export const REQUEST_TIMEOUT_MS = 5_000
 export const DEBOUNCE_MS = 250
@@ -618,6 +625,58 @@ export function parsePairingString(s: string): PairingPayload | null {
 	const lower = url.toLowerCase()
 	if (!lower.startsWith('http://') && !lower.startsWith('https://')) return null
 	return { url, token, personId, name: typeof name === 'string' ? name : '' }
+}
+
+export function formatPairingStringV2(p: PairingPayloadV2): string {
+	return PAIRING_PREFIX_V2 + base64UrlEncode(JSON.stringify({ url: p.url, token: p.token, personId: p.personId, name: p.name, key: p.key }))
+}
+
+/**
+ * strict v2 parse — mirrors v1 plus the key gate: missing key or a key that
+ * does not decode to exactly 32 bytes → null. The 32-byte check is inlined
+ * (protocol must not import crypto: crypto imports protocol's base64 helpers).
+ */
+export function parsePairingStringV2(s: string): PairingPayloadV2 | null {
+	if (!s.startsWith(PAIRING_PREFIX_V2)) return null
+	const json = base64UrlDecode(s.slice(PAIRING_PREFIX_V2.length))
+	if (json === null) return null
+	let raw: unknown
+	try {
+		raw = JSON.parse(json)
+	} catch {
+		return null
+	}
+	if (!isObj(raw)) return null
+	const { url, token, personId, name, key } = raw
+	if (typeof url !== 'string' || url === '') return null
+	if (typeof token !== 'string' || token === '') return null
+	if (typeof personId !== 'string' || personId === '') return null
+	if (typeof key !== 'string' || key === '') return null
+	const keyBytes = base64UrlDecodeBytes(key)
+	if (keyBytes === null || keyBytes.length !== 32) return null
+	const lower = url.toLowerCase()
+	if (!lower.startsWith('http://') && !lower.startsWith('https://')) return null
+	return { url, token, personId, name: typeof name === 'string' ? name : '', key }
+}
+
+/**
+ * pure import decision for the paste flow (design 2026-12-23 §6.4): whether
+ * the Replace/Keep-mine prompt is needed, and which mode-change warning the
+ * dialog must carry. Replace always swaps url/token/key atomically; a v1
+ * string clears the key (downgrade) — never silently.
+ */
+export function pairingImportDecision(
+	current: { relayUrl: string; roomToken: string; roomKey: string },
+	incoming: { url: string; token: string; key?: string },
+): { differs: boolean; modeChange: 'upgrade' | 'downgrade' | null } {
+	const configured = current.relayUrl !== '' || current.roomToken !== ''
+	const differs = configured
+		&& (current.relayUrl !== incoming.url || current.roomToken !== incoming.token || current.roomKey !== (incoming.key ?? ''))
+	const incomingKey = incoming.key ?? ''
+	let modeChange: 'upgrade' | 'downgrade' | null = null
+	if (incomingKey === '' && current.roomKey !== '') modeChange = 'downgrade'
+	else if (incomingKey !== '' && current.roomKey === '') modeChange = 'upgrade'
+	return { differs, modeChange }
 }
 
 /**

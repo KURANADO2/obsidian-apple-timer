@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'vitest'
 import type { TimerSnapshot } from '../src/types'
 import {
+	PAIRING_PREFIX_V2,
+	base64UrlEncode,
+	base64UrlEncodeBytes,
 	buildPresenceMessage,
+	formatPairingString,
+	formatPairingStringV2,
+	pairingImportDecision,
+	parsePairingString,
+	parsePairingStringV2,
 	parseRoomState,
 	parseRoomStateV2,
 	splitForSealing,
@@ -127,6 +135,51 @@ describe('split → seal → open → assemble', () => {
 		const result = assembleMemberV2(slot, plaintext, 'nobody')
 		expect(result).not.toBeNull()
 		expect(result!.member.private).toBeUndefined()
+	})
+})
+
+describe('pairing string v2', () => {
+	const validV2 = { url: 'https://r.example', token: 't', personId: 'p', name: 'n', key: generateRoomKey() }
+
+	test('round-trip carries the key', () => {
+		expect(parsePairingStringV2(formatPairingStringV2(validV2))).toEqual(validV2)
+	})
+	test('strict rejects: missing key, 31-byte key, javascript URL, garbage', () => {
+		const noKey = PAIRING_PREFIX_V2 + base64UrlEncode(JSON.stringify({ url: 'https://r', token: 't', personId: 'p', name: 'n' }))
+		expect(parsePairingStringV2(noKey)).toBeNull()
+		expect(parsePairingStringV2(formatPairingStringV2({ ...validV2, key: base64UrlEncodeBytes(new Uint8Array(31)) }))).toBeNull()
+		expect(parsePairingStringV2(formatPairingStringV2({ ...validV2, url: 'javascript:alert(1)' }))).toBeNull()
+		expect(parsePairingStringV2(PAIRING_PREFIX_V2 + '!!!')).toBeNull()
+		expect(parsePairingStringV2(formatPairingStringV2({ ...validV2, token: '' }))).toBeNull()
+	})
+	test('v1 parser rejects v2 prefix and vice versa', () => {
+		expect(parsePairingString(formatPairingStringV2(validV2))).toBeNull()
+		expect(parsePairingStringV2(formatPairingString({ url: 'https://r', token: 't', personId: 'p', name: 'n' }))).toBeNull()
+	})
+})
+
+describe('pairingImportDecision', () => {
+	const encrypted = { relayUrl: 'u', roomToken: 't', roomKey: 'k' }
+	const plaintext = { relayUrl: 'u', roomToken: 't', roomKey: '' }
+	const unconfigured = { relayUrl: '', roomToken: '', roomKey: '' }
+
+	test('unconfigured + v2: no diff prompt, but upgrade notice', () => {
+		expect(pairingImportDecision(unconfigured, { url: 'u', token: 't', key: 'k' })).toEqual({ differs: false, modeChange: 'upgrade' })
+	})
+	test('encrypted + v1 same url/token: differs (key cleared), downgrade', () => {
+		expect(pairingImportDecision(encrypted, { url: 'u', token: 't' })).toEqual({ differs: true, modeChange: 'downgrade' })
+	})
+	test('encrypted + identical v2: no change', () => {
+		expect(pairingImportDecision(encrypted, { url: 'u', token: 't', key: 'k' })).toEqual({ differs: false, modeChange: null })
+	})
+	test('plaintext + v2: differs and upgrade', () => {
+		expect(pairingImportDecision(plaintext, { url: 'u', token: 't', key: 'k' })).toEqual({ differs: true, modeChange: 'upgrade' })
+	})
+	test('plaintext + identical v1: no change', () => {
+		expect(pairingImportDecision(plaintext, { url: 'u', token: 't' })).toEqual({ differs: false, modeChange: null })
+	})
+	test('encrypted + v2 different key: differs, no mode change', () => {
+		expect(pairingImportDecision(encrypted, { url: 'u', token: 't', key: 'k2' })).toEqual({ differs: true, modeChange: null })
 	})
 })
 
