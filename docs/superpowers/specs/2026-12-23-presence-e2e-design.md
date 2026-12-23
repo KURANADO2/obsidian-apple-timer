@@ -56,7 +56,7 @@
 反目标（做成了也算失败）：
 
 1. 密钥以任何形式到达服务器：POST/GET 的 URL、query、body、header 均不得含 key；配对字符串是唯一钥匙通道
-2. v1 客户端在加密房间里「静默看到空房间」——必须响亮失败（连接点报错），逼出升级动作而不是让人困惑「小明去哪了」
+2. 任何客户端「静默看到空房间 + 绿点」——v1 版本错配必须响亮失败（400 → 连接点报错），v2 错钥匙必须响亮失败（聚合检测 → failed + Notice），逼出升级/重新邀请动作而不是让人困惑「小明去哪了」
 3. relay 长出内容理解能力：v2 路径上不得出现任何字段级校验/过滤/落盘
 4. 破坏现有明文房间：v1 协议字节级不变，现有安装升级 relay 后零感知
 5. 记录行格式/dataview 契约受任何影响——加密只动 presence 传输层，本地记录原样
@@ -96,6 +96,7 @@
 2. **房间单钥匙**：接受「防运营者、不防房间成员」，私袋 opt-in 在加密房间里是客户端自觉（2026-12-23）
 3. **踢人 = 重建房间**：v1 不做在线换锁，新建房间重新邀请（2026-12-23 骨架确认）
 4. **四项目顺序 1→2→3→4**；免费档 ≤2 人（商业参数，本文不实施）
+5. **踢人 = 双轮换**（2026-12-23）：重建房间 = 换钥匙 + 换 token。被踢者 token 失效（空 404）、旧钥匙解不开新密文，彻底进不来，连在线元数据也旁听不到；运营者重跑 install.sh 轮换 token，房主分发新配对 v2（url/token/key 原子替换）
 
 ## 6. 设计者判断（我的 call，用户可否决）
 
@@ -103,7 +104,7 @@
 
 - AES-256-GCM，密钥 32 字节（`crypto.getRandomValues`），每条消息独立随机 96 位 nonce；密文格式 `base64url(nonce(12) || ciphertext || tag(16))`
 - **AAD 绑定信封**：additionalData = UTF-8(`v2|<id>|<personId>|<device>`)——恶意服务器把 A 的密文挪到 B 的槽位会解密失败，信封与内容不可拆换
-- **防重放**：明文内含 `boot`（每次插件加载随机 8 字节 hex）+ `seq`（本次加载内单调递增）；接收方按槽位记录 last boot/seq，同 boot 下 seq 回退 = 重放，丢弃。服务器重放旧密文最多让槽位「看起来在线」，无法伪造新状态
+- **防重放**：明文内含 `boot`（随机 8 字节 hex，**每次 PresenceClient 实例创建时重新生成——含设置热重启**，seq 随之归零）+ `seq`（本实例内单调递增）；接收方按槽位记录 last boot/seq，同 boot 下 seq 回退 = 重放，丢弃。禁止锚定「插件加载」字面：客户端每次 saveSettings 热重启，boot 不变而 seq 归零会让对端把后续所有广播当回退丢弃，改一次设置 = 数小时静默失联。跨会话重放的固有边界见 §10.6
 - 明文 JSON = v1 的 PresencePayload 全字段 + private + boot + seq——**解密后复用现有 v1 字段 sanitize 逻辑**（sanitizeInvite / sanitizeSettledRecord 等原样上岗），加密层不新造一套校验
 
 ### 6.2 线上格式 v2
@@ -123,23 +124,26 @@ GET `/apple-presence/v2/room` 响应（**无 `?me=` 参数**——服务器看�
 - relay v2 校验只剩信封：v===2、id 以 `personId.` 开头、device 枚举、payload 为 base64url 字符串且总 body ≤64KB（现有上限不变）；坏信封 400，不碰内容
 - `relayNow` / `seenAt` 保持明文（钟差锚点与 TTL 不敏感）；TTL 驱逐、常量时间 token 比较、未认证空 404 全部照旧
 - 解密失败（tag 不过/钥匙不对）= 丢弃该成员，不沉整个房间；自己的槽位照旧由客户端过滤
+- **错钥匙聚合检测**：连续 3 个 tick「有成员但零个可解密」→ onConnection('failed') + 一次性 Notice「Room key does not match — ask for a new pairing string」。被踢/未拿到新钥匙的成员必须响亮失败，不能「空房间 + 绿点」（反目标 2 对 v2 客户端同样适用）；真空房间（无成员）不受影响，保持 ok
 
 ### 6.3 房间模式与版本错配（响亮失败）
 
 - relay 新增环境变量 `RELAY_MODE`：`plaintext`（默认）| `encrypted`。**encrypted 模式下 v1 路径返回 400，plaintext 模式下 v2 路径返回 400**（认证已通过后的 400，与未认证空 404 区分）
-- 为什么不用「首个 POST 自动锁定模式」：relay 重启后房间清空，掉队的旧客户端可能抢先 POST 把房间锁回明文，升级用户反被锁出——环境变量确定性无竞态。自建场景房间创建者通常就是服务器运营者（跑 install.sh 的人），改一个 env 符合现有心智；install.sh 已支持 env 覆盖（`RELAY_MODE=encrypted sudo -E bash install.sh`），幂等升级保留 token
+- 为什么不用「首个 POST 自动锁定模式」：relay 重启后房间清空，掉队的旧客户端可能抢先 POST 把房间锁回明文，升级用户反被锁出——环境变量确定性无竞态。自建场景房间创建者通常就是服务器运营者（跑 install.sh 的人），改一个 env 符合现有心智；install.sh 已支持 TOKEN/PORT/HOST env 覆盖，**RELAY_MODE 持久化管线需新增**（照抄 PORT/HOST 模式写入 token.env，幂等重跑保留旧值）；用法 `RELAY_MODE=encrypted sudo -E bash install.sh`
+- **token 轮换开关**：install.sh 新增 `RELAY_ROTATE=1`——生成新 token、保留 RELAY_MODE 等其余配置，是双轮换（§5.5）的服务器侧动作；不带 ROTATE 的幂等重跑保留旧 token（现有行为不变）
 - 为什么不让 v1/v2 槽位共存：parseRoomState 全有或全无（§1.3），v1 客户端见到 v2 成员会整个房间解析失败 → 退避瘫痪；按版本分流 GET 则造成「静默两个平行子房间」，比响亮失败更困惑。单模式 + 400 让错配客户端连接点直接报错，README 指路升级
 - 项目 3 托管时模式来源换成「房间创建时选定的属性」，执行逻辑不变（§12）
 
 ### 6.4 配对字符串 v2 与钥匙存储
 
 - 新前缀 `apple-presence:v2:`，JSON = {url, token, personId, name, key}，key 为 32 字节的 base64url；严格解析：缺 key、key 解码后非 32 字节、URL 非 http(s) 一律 null。旧解析器遇新前缀按现有严格逻辑拒绝（粘贴 garbage 路径已有 Notice）
-- 钥匙存 data.json 新字段 `presenceKey`（与 presenceId/roomToken 同域，随用户自己的 vault 同步——信任域与现有 roomToken 一致，README 注明）
+- 钥匙存 data.json 新字段 `presenceKey`（与 presenceId/roomToken 同域，随用户自己的 vault 同步——信任域与现有 roomToken 一致，README 注明）。**多设备叙事**：同一 vault 的设备经 data.json 同步自动拿到 url/token/key，无需粘贴；粘贴只服务独立 vault（不同 personId）。自粘贴拒绝（main.ts，2026-12-09 幻影联系人修复）不动——同 personId 的手动副本设备走 vault 同步，不为 v2 放宽自粘贴
+- **导入模式切换（Replace / Keep mine）**：Replace = url/token/key 三者原子替换——粘 v2 串整体换房间；粘 v1 串（无 key）清 presenceKey 降级明文，确认框必须明示「将离开加密房间/切换到明文房间」，禁止静默降级；Keep mine = 只登记联系人、绝不碰房间配置（现有行为延续）。现有确认框文案只提 URL/token，需扩展覆盖 key 与模式变化
 - **模式由钥匙存在性推导**：roomKey 非空 = 加密房间（走 v2），空 = 明文（走 v1），不设独立开关避免两个状态不同步
 
 ### 6.5 设置 UX
 
-- Presence 节新增「Room key」文本框（placeholder 明示「留空 = 明文房间」）+「Create encrypted room」按钮：生成钥匙 → 填入 → 复制配对 v2 字符串到剪贴板 + Notice 提示「发给房间成员；服务器须先设 RELAY_MODE=encrypted」
+- Presence 节新增「Room key」文本框（placeholder 明示「留空 = 明文房间」）+「Create encrypted room」按钮：生成钥匙 → 填入 → 复制配对 v2 字符串到剪贴板 + Notice 提示「发给房间成员；服务器须先设 RELAY_MODE=encrypted」。**重建房间（踢人）引导**：helper text 与 README 写明顺序「运营者先 `RELAY_ROTATE=1 sudo -E bash install.sh` 轮换 token → 房主点 Create encrypted room 生成新钥匙 → 分发新配对 v2，成员一次粘贴原子更新」；按钮改不了服务器 token，引导必须把服务器步骤放前面
 - 配对导入现有流程扩展识别 v2 前缀：一次粘贴配好 url/token/key + 加联系人；导入 never 改本机 Display name（现有规则延续）
 - 换钥匙 = 事实上重建房间（旧成员解不开新密文），helper text 明示；「踢人 = 新建房间重新邀请」写进 README
 - 全部用户可见文案英文（现有惯例），三语 README 同步解释
@@ -148,15 +152,16 @@ GET `/apple-presence/v2/room` 响应（**无 `?me=` 参数**——服务器看�
 
 - 发送：buildPresenceMessage（不变）→ 拆路由字段进信封 → 其余字段 + boot/seq 加密 → POST v2
 - 接收：GET v2 → 信封严格解析（新 parseRoomStateV2）→ 逐成员解密 → 解密产物走现有 v1 字段 sanitize → 组装成现有 RoomMember 形状 → onRoom/UI/peerStore/peerCopy/syncController **全部不动**（它们消费的是解密后的 PresencePayload，与明文房间同形）
-- PresenceClient 的 getConfig 增加 roomKey 字段；boot/seq 为客户端实例状态；加密失败（WebCrypto 异常）= 该 tick 失败走现有退避，不静默降级发明文
+- PresenceClient 的 getConfig 增加 roomKey 字段；boot/seq 为客户端实例状态（每次实例创建重新生成，含设置热重启，见 §6.1）；加密失败（WebCrypto 异常）= 该 tick 失败走现有退避，不静默降级发明文
 
 ## 7. 兼容与部署
 
 1. 现有明文安装：relay 升级后 RELAY_MODE 缺省 plaintext，v1 行为字节级不变，零配置变化
 2. 加密房间：运营者 `RELAY_MODE=encrypted sudo -E bash install.sh`（幂等、保留 token）→ 全员升级插件 → 房主「Create encrypted room」→ 分发配对 v2
-3. 旧插件 + 新 relay（encrypted）：v1 POST 400 → 连接点 failed，响亮失败；新插件 + 旧 relay：v2 路径 404 → 同样响亮失败。README 部署节重申「先升 relay 再升插件」
-4. 明文房间与加密房间互不通信（模式不同 = 两个世界），配对字符串前缀即模式标记，被邀请者自动配对
-5. 记录格式、dataview 契约、本地统计零影响——加密只动 presence 传输层
+3. **踢人/重建房间（双轮换）**：运营者 `RELAY_ROTATE=1 sudo -E bash install.sh`（新 token、保留 RELAY_MODE）→ 房主「Create encrypted room」生成新钥匙 → 分发配对 v2 → 成员粘贴原子更新 url/token/key；被踢者旧 token 空 404、旧钥匙解不开新密文，彻底出局
+4. 旧插件 + 新 relay（encrypted）：v1 POST 400 → 连接点 failed，响亮失败；新插件 + 旧 relay：v2 路径 404 → 同样响亮失败。README 部署节重申「先升 relay 再升插件」
+5. 明文房间与加密房间互不通信（模式不同 = 两个世界），配对字符串前缀即模式标记，被邀请者自动配对
+6. 记录格式、dataview 契约、本地统计零影响——加密只动 presence 传输层
 
 ## 8. 测试计划（TDD，纯逻辑 vitest）
 
@@ -166,11 +171,14 @@ GET `/apple-presence/v2/room` 响应（**无 `?me=` 参数**——服务器看�
 4. relayIntegration：RELAY_MODE 两态下 v1/v2 路径的 200/400 矩阵；未认证空 404 不变；64KB 上限不变
 5. client v2：fake http 驱动完整 tick（POST 密文 → GET → 解密 → onRoom 收到与明文同形的 RoomMember）；解密失败成员被丢弃不沉房间；加密异常走退避不降级明文
 6. legacy 回归：v1 全套现有用例字节级通过（recordFormat/relayCore/relayIntegration/client 既有用例不改断言）
-7. GUI 双 vault 活体：加密房间互看、私袋 opt-in、sync-focus 邀请/加入/到点让位全链路；relay 重启后 3 秒重建；错配版本连接点报错
+7. GUI 双 vault 活体：加密房间互看、私袋 opt-in、sync-focus 邀请/加入/到点让位全链路；relay 重启后 3 秒重建；错配版本连接点报错；双轮换后被踢者（旧 token 旧钥匙）响亮失败
+8. 错钥匙聚合：连续 3 tick 有成员但零可解密 → failed + 一次性 Notice；真空房间保持 ok；部分成员解密失败只丢成员不沉房间
+9. 配对导入模式切换：v2 Replace 三件套原子替换；v1 Replace 清钥匙 + 确认框文案含模式警告；Keep mine 不碰房间配置；自粘贴拒绝不变
+10. 双轮换 relayIntegration：token 轮换后旧 token 空 404、新 token 200；install.sh RELAY_MODE/RELAY_ROTATE 持久化与幂等（脚本级验证）
 
 ## 9. 文档同步
 
-1. 三语 README Presence 节：加密房间选项、威胁模型（服务器见假名在线元数据/不见内容；成员间互信；私袋 opt-in 加密房间内为客户端自觉）、配对 v2 用法、踢人 = 重建房间、钥匙存 data.json 随 vault 同步的信任域说明
+1. 三语 README Presence 节：加密房间选项、威胁模型（服务器见假名在线元数据/不见内容；成员间互信；私袋 opt-in 加密房间内为客户端自觉）、配对 v2 用法、**踢人 = 双轮换流程（先轮换 token 再换钥匙）**、多设备叙事（vault 同步自动带钥匙，粘贴服务独立 vault）、钥匙存 data.json 随 vault 同步的信任域说明、错钥匙 Notice 的含义与出路（找房主要新配对串）
 2. relay/README.md：安全模型改写（明文房间照旧「运营者可见一切」；加密房间「运营者仅见元数据」）、RELAY_MODE 配置行、install.sh 加密覆盖示例、部署顺序
 3. 收尾自查：三语各 grep 改动关键词；链接绝对 URL；用户可见字符串无 pomodoro
 
@@ -181,6 +189,7 @@ GET `/apple-presence/v2/room` 响应（**无 `?me=` 参数**——服务器看�
 3. 恶意服务器可丢包/延迟/拒绝服务（可用性攻击），E2E 保机密性不保可用性；boot+seq 挡住重放伪造
 4. 钥匙在 data.json：用户自己的 vault 同步渠道（iCloud/Syncthing 等）即钥匙信任域，与现有 roomToken 一致
 5. 成员间私袋 opt-in 是客户端自觉（单钥匙的固有代价，用户已拍板接受）
+6. 主动恶意服务器可丢活包 + 重放截获的旧密文，把槽位冻在旧状态（boot+seq 挡同会话重放；跨会话旧 boot 会被当作新会话接受）——内容仍保密，但**新鲜度不对主动恶意服务器承诺**；这是轮询架构的固有边界，README 措辞不得承诺「实时且防篡改」
 
 ## 11. 风险与缓解
 
@@ -191,7 +200,7 @@ GET `/apple-presence/v2/room` 响应（**无 `?me=` 参数**——服务器看�
 
 ## 12. 后续项目接口预约（本文不实施）
 
-1. **项目 3 托管**：房间模式来源从 RELAY_MODE 环境变量换成房间创建属性；token 认证层挂账号/配额（免费 ≤2 人、付费 ≤10 人 + 3 房间）——E2E 层与账号层正交，密文信箱逻辑原样复用
+1. **项目 3 托管**：房间模式来源从 RELAY_MODE 环境变量换成房间创建属性；token 认证层挂账号/配额（免费 ≤2 人、付费 ≤10 人 + 3 房间）——E2E 层与账号层正交，密文信箱逻辑原样复用；双轮换的服务器侧动作升级为网页一键「重建房间」（token 轮换 + 通知房主换钥匙），不再需要 SSH
 2. **项目 3 邀请链接**：https 链接 `#` 片段包配对 v2 同一 payload（浏览器铁规矩：fragment 不发服务器），落地页触发 obsidian:// 导入——钥匙通道不变，只加一层糖
 3. **项目 2 账号**：登录门控在托管 relay 认证层（Bearer token 换发/绑定账号），插件端加登录态；本地加密房间不需要账号
 4. **项目 4 收款**：Creem + 爱发电 webhook → 账号库订阅状态 → 配额执行；与本协议零耦合
