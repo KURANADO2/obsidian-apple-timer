@@ -10,6 +10,8 @@
  * Sync-focus public fields (invite/joined/synced, design 2026-12-18 §7):
  * invite.id ≤128, focusMs > 0 ≤ 24h (fractional minutes legal), startAtMs on the
  * relay clock; joined/synced strings ≤128. Bad fields drop, never sink the message.
+ * v2 (E2E, design 2026-12-23): envelope-only validation; RELAY_MAX_PAYLOAD_CHARS
+ * is a relay-side defense cap with no client mirror (clients seal whole payloads).
  */
 import { createHash, timingSafeEqual } from 'node:crypto'
 
@@ -259,4 +261,53 @@ export function renderRoom(room, relayNowMs, mePersonId) {
 		members.push(member)
 	}
 	return { v: 1, relayNow: relayNowMs, members }
+}
+
+// ---- E2E v2 (design 2026-12-23): envelope-only validation, ciphertext mailbox ----
+// The relay is content-blind in v2: no field validation, no per-me filtering,
+// no understanding of the payload. It stores opaque ciphertext per slot and
+// hands every slot's payload to every room member; decryption and the per-pair
+// opt-in live in the clients (single room key, user-approved trust model).
+
+/** base64url payload char cap — 64KB body minus envelope JSON overhead */
+export const RELAY_MAX_PAYLOAD_CHARS = 60000
+
+const PAYLOAD_CHARSET = /^[A-Za-z0-9_-]+$/
+
+/**
+ * Validate ONLY the routing envelope of a v2 POST. Mirrors v1's id/personId/
+ * device rules; the payload must be a non-empty base64url string within the
+ * cap. Anything else is a broken or hostile client → 400. Content is never
+ * inspected — that is the whole point of v2.
+ */
+export function validatePresenceMessageV2(raw) {
+	if (!isPlainObject(raw)) return bad()
+	if (raw.v !== 2) return bad()
+	if (typeof raw.id !== 'string' || raw.id.length < 3 || raw.id.length > SLOT_ID_MAX) return bad()
+	if (typeof raw.personId !== 'string' || raw.personId.length < 1 || raw.personId.length > PERSON_ID_MAX) return bad()
+	if (!raw.id.startsWith(`${raw.personId}.`)) return bad()
+	if (!DEVICES.has(raw.device)) return bad()
+	if (typeof raw.payload !== 'string' || raw.payload.length === 0 || raw.payload.length > RELAY_MAX_PAYLOAD_CHARS) return bad()
+	if (!PAYLOAD_CHARSET.test(raw.payload)) return bad()
+	return { ok: true, message: { v: 2, id: raw.id, personId: raw.personId, device: raw.device, payload: raw.payload } }
+}
+
+/** insert or replace one v2 slot — same Map and seenAt shape as v1, so eviction is shared */
+export function upsertSlotV2(room, message, seenAt) {
+	room.set(message.id, {
+		id: message.id,
+		personId: message.personId,
+		device: message.device,
+		seenAt,
+		payload: message.payload,
+	})
+}
+
+/** render the v2 room: ciphertext verbatim to everyone, no me parameter exists */
+export function renderRoomV2(room, relayNowMs) {
+	const members = []
+	for (const slot of room.values()) {
+		members.push({ id: slot.id, personId: slot.personId, device: slot.device, seenAt: slot.seenAt, payload: slot.payload })
+	}
+	return { v: 2, relayNow: relayNowMs, members }
 }

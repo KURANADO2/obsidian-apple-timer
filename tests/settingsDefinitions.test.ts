@@ -253,7 +253,7 @@ describe('presence, members, pairing, restore (task 4)', () => {
 		])
 	})
 
-	test('Presence has 7 control rows plus the masked Room token render row', () => {
+	test('Presence has 7 control rows plus the Room token / Room key / Create encrypted room render rows', () => {
 		const { tab } = makeTab()
 		const presence = tab.getSettingDefinitions().find((d: any) => d.heading === 'Presence') as any
 		const controls = presence.items.filter((d: any) => d.control)
@@ -269,15 +269,22 @@ describe('presence, members, pairing, restore (task 4)', () => {
 		const token = presence.items.find((d: any) => d.name === 'Room token')
 		expect(typeof token.render).toBe('function')
 		expect(token.control).toBeUndefined()
+		// E2E (design 2026-12-23): Room key + Create encrypted room are render rows too
+		const roomKey = presence.items.find((d: any) => d.name === 'Room key')
+		expect(typeof roomKey.render).toBe('function')
+		expect(roomKey.control).toBeUndefined()
+		const create = presence.items.find((d: any) => d.name === 'Create encrypted room')
+		expect(typeof create.render).toBe('function')
+		expect(create.control).toBeUndefined()
 	})
 
-	test('row counts: 44 fixed rows with empty roster, 45 with two members; pairing ends members group, Restore ends tab', () => {
+	test('row counts: 46 fixed rows with empty roster, 47 with two members; pairing ends members group, Restore ends tab', () => {
 		const empty = makeTab()
-		expect(fullRows(empty.tab)).toHaveLength(44)
+		expect(fullRows(empty.tab)).toHaveLength(46)
 		expect(controlDefs(empty.tab)).toHaveLength(33)
 
 		const two = makeTab([{ personId: 'p-abcd', name: 'Alice' }, { personId: 'p-wxyz', name: '' }])
-		expect(fullRows(two.tab)).toHaveLength(45)
+		expect(fullRows(two.tab)).toHaveLength(47)
 
 		const defs = two.tab.getSettingDefinitions() as any[]
 		const membersGroup = defs.find((d: any) => d.heading === 'Room members')
@@ -399,8 +406,10 @@ describe('presence, members, pairing, restore (task 4)', () => {
 			['Cycle display', "How the current cycle's progress is drawn"],
 			['Author name', 'Optional. Written as the author field in log records (for shared-vault setups)'],
 			['Enable presence', 'Show live focus status between people who connect to the same self-hosted relay. OFF = zero network requests — no packets, no timers'],
-			['Relay URL', 'Your self-hosted relay, e.g. https://relay.example.ts.net or http://100.x.y.z:8787 — run relay/apple-presence-relay.mjs on any always-on machine (see relay/README.md)'],
+			['Relay URL', 'Your self-hosted relay, e.g. https://relay.example.ts.net or http://100.x.y.z:8787 — run relay/apple-presence-relay.mjs on any always-on machine (see relay/README.md). Encrypted rooms need RELAY_MODE=encrypted on the relay'],
 			['Room token', 'Shared room token — anyone holding it can read and write the room'],
+			['Room key', 'End-to-end encryption key for this room — leave empty for a plaintext room. With a key set, the relay only ever sees ciphertext (it must run with RELAY_MODE=encrypted). To remove someone: rotate the relay token (RELAY_ROTATE=1 install.sh), then create a new encrypted room and re-invite everyone'],
+			['Create encrypted room', 'Generates a fresh room key and copies a pairing string — send it to your members. The relay must run with RELAY_MODE=encrypted; everyone pastes the pairing string to join'],
 			['Display name', 'Shown to peers. Falls back to Author name, then "Anonymous". Importing a pairing string never changes this'],
 			['Let peers see my status', 'Turn off to watch without being seen — this device stops broadcasting entirely'],
 			['Show peers in my panel', 'Turn off to be seen without watching — hides the Peers section'],
@@ -408,7 +417,7 @@ describe('presence, members, pairing, restore (task 4)', () => {
 			['Poll interval', 'How often presence is exchanged with the relay'],
 			['', 'Peers appear here after they connect, or paste a pairing string to add one'],
 			['', undefined],
-			['Restore default settings', 'Reset timers, automation, logging, stats, task linking, sound, appearance and presence switches to their defaults. Author name, display name, relay URL, room token, contacts and sharing choices are kept'],
+			['Restore default settings', 'Reset timers, automation, logging, stats, task linking, sound, appearance and presence switches to their defaults. Author name, display name, relay URL, room token, room key, contacts and sharing choices are kept'],
 		]
 		const actual = fullRows(tab).map((d: any) => [d.name, d.desc])
 		expect(actual).toEqual(expected)

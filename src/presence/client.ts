@@ -1,6 +1,11 @@
 import type { TimerSnapshot } from '../types'
-import type { ConnectionState, DeviceKind, OutboundSync, RoomState, SettledRecordWire, TodayStatsWire } from './protocol'
-import { BACKOFF_CAP_MS, DEBOUNCE_MS, RECS_MAX, REQUEST_TIMEOUT_MS, WINDOW_MS, buildPresenceMessage, parseRoomState } from './protocol'
+import type { ConnectionState, DeviceKind, OutboundSync, RoomMember, RoomState, RoomStateV2, SettledRecordWire, TodayStatsWire } from './protocol'
+import { BACKOFF_CAP_MS, DEBOUNCE_MS, RECS_MAX, REQUEST_TIMEOUT_MS, WINDOW_MS, assembleMemberV2, buildPresenceMessage, parseRoomState, parseRoomStateV2, splitForSealing } from './protocol'
+import { openPayload, randomBootId, sealPayload } from './crypto'
+import { ReplayGuard } from './replayGuard'
+
+/** consecutive undecryptable-peer ticks before the wrong-key verdict (design §6.2) */
+const WRONG_KEY_TICKS = 3
 
 /**
  * PresenceClient — the polling loop (design §8.8 / §9.4). Quasi-pure: every
@@ -35,6 +40,8 @@ export interface PresenceClock {
 export interface PresenceClientConfig {
 	relayUrl: string
 	roomToken: string
+	/** base64url 32-byte room key; empty = plaintext v1 room, non-empty = encrypted v2 (design 2026-12-23 §6.4) */
+	roomKey: string
 	name: string
 	broadcastMyPresence: boolean
 	watchPeers: boolean
@@ -59,6 +66,8 @@ export interface PresenceClientDeps {
 	device: DeviceKind
 	onRoom(room: RoomState): void
 	onConnection(state: ConnectionState): void
+	/** wrong-key aggregate fired (3 consecutive ticks with undecryptable peers) — once per episode; glue shows the Notice */
+	onKeyMismatch?: () => void
 }
 
 export class PresenceClient {
@@ -72,6 +81,14 @@ export class PresenceClient {
 	private debounceTimerId: number | null = null
 	/** carry-window buffer of settled records, oldest first (design §5.2) */
 	private settled: Array<{ rec: SettledRecordWire; atMs: number }> = []
+	// ---- E2E v2 state (design 2026-12-23 §6.1/§6.6) ----
+	/** boot regenerates per instance — settings hot restarts included; seq resets with it */
+	private boot = randomBootId()
+	private broadcastSeq = 0
+	private guard = new ReplayGuard()
+	/** consecutive ticks with peer slots present but zero decryptable (pre-guard: a replay is not a wrong key) */
+	private wrongKeyTicks = 0
+	private mismatchFired = false
 
 	constructor(deps: PresenceClientDeps) {
 		this.deps = deps
@@ -135,6 +152,30 @@ export class PresenceClient {
 
 	// ---- internals ----
 
+	/**
+	 * decrypt + assemble + replay-guard one v2 room. decryptedPeers counts
+	 * DECRYPTION successes (pre-guard): a replayed-but-decryptable peer is not
+	 * a wrong key. Undecryptable members drop silently; the aggregate wrong-key
+	 * decision is the caller's.
+	 */
+	private async decryptRoom(room: RoomStateV2, roomKey: string): Promise<{ members: RoomMember[]; peerSlots: number; decryptedPeers: number }> {
+		const members: RoomMember[] = []
+		let peerSlots = 0
+		let decryptedPeers = 0
+		for (const m of room.members) {
+			const isOwn = m.personId === this.deps.personId
+			if (!isOwn) peerSlots++
+			const plaintext = await openPayload(roomKey, m, m.payload)
+			if (plaintext === null) continue
+			const assembled = assembleMemberV2(m, plaintext, this.deps.personId)
+			if (assembled === null) continue
+			if (!isOwn) decryptedPeers++
+			if (!this.guard.accept(m.id, assembled.boot, assembled.seq)) continue
+			members.push(assembled.member)
+		}
+		return { members, peerSlots, decryptedPeers }
+	}
+
 	private isCurrent(seqLocal: number): boolean {
 		return !this.stopped && seqLocal === this.seq
 	}
@@ -158,9 +199,12 @@ export class PresenceClient {
 			return
 		}
 
+		const encrypted = cfg.roomKey.trim() !== ''
 		const base = cfg.relayUrl.replace(/\/+$/, '')
-		const postUrl = `${base}/apple-presence/v1/presence`
-		const getUrl = `${base}/apple-presence/v1/room?me=${encodeURIComponent(this.deps.personId)}`
+		const postUrl = encrypted ? `${base}/apple-presence/v2/presence` : `${base}/apple-presence/v1/presence`
+		// v2 has no me param: the relay cannot filter what it cannot read;
+		// per-pair private filtering happens client-side after decryption
+		const getUrl = encrypted ? `${base}/apple-presence/v2/room` : `${base}/apple-presence/v1/room?me=${encodeURIComponent(this.deps.personId)}`
 
 		// the request phase is fully guarded: an exception from any injected
 		// callback (onRoom → UI render, getConfig, …) must degrade to a failed
@@ -182,7 +226,17 @@ export class PresenceClient {
 					settled: this.settledForWire(nowMs),
 					sync: this.deps.getSync(),
 				})
-				const result = await this.withTimeout(this.deps.http.post(postUrl, cfg.roomToken, JSON.stringify(message)))
+				let bodyText: string
+				if (encrypted) {
+					// seal failure (bad key, WebCrypto error) throws into the tick
+					// guard below — a failed tick, NEVER a plaintext fallback
+					const { envelope, plaintext } = splitForSealing(message, this.boot, ++this.broadcastSeq)
+					const payload = await sealPayload(cfg.roomKey, envelope, plaintext)
+					bodyText = JSON.stringify({ ...envelope, payload })
+				} else {
+					bodyText = JSON.stringify(message)
+				}
+				const result = await this.withTimeout(this.deps.http.post(postUrl, cfg.roomToken, bodyText))
 				if (result.status !== 200) ok = false
 			}
 
@@ -193,6 +247,32 @@ export class PresenceClient {
 				const result = await this.withTimeout(this.deps.http.get(getUrl, cfg.roomToken))
 				if (result.status !== 200) {
 					ok = false
+				} else if (encrypted) {
+					const roomV2 = parseRoomStateV2(result.body)
+					if (roomV2 === null) {
+						// a 200 we cannot parse = relay misbehaving → treat as failure
+						ok = false
+					} else {
+						const { members, peerSlots, decryptedPeers } = await this.decryptRoom(roomV2, cfg.roomKey)
+						if (peerSlots > 0 && decryptedPeers === 0) {
+							// wrong-key aggregate (design §6.2): loud failure, not an
+							// empty room with a green dot. Own slots never count — after
+							// a room rekey my own slot still decrypts with my old key.
+							this.wrongKeyTicks++
+							ok = false
+							if (this.wrongKeyTicks >= WRONG_KEY_TICKS && !this.mismatchFired) {
+								this.mismatchFired = true
+								this.deps.onKeyMismatch?.()
+							}
+						} else {
+							this.wrongKeyTicks = 0
+							this.mismatchFired = false
+						}
+						if (this.isCurrent(seqLocal)) {
+							// canonical internal shape — downstream stays untouched
+							this.deps.onRoom({ v: 1, relayNow: roomV2.relayNow, members })
+						}
+					}
 				} else {
 					const room = parseRoomState(result.body)
 					if (room === null) {

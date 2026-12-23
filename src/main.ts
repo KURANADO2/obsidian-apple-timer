@@ -13,9 +13,13 @@ import {
 	WINDOW_MS,
 	ensureDeviceSuffix,
 	formatPairingString,
+	formatPairingStringV2,
 	mergeMemberRoster,
+	pairingImportDecision,
 	parsePairingString,
+	parsePairingStringV2,
 	parseRoomState,
+	parseRoomStateV2,
 	recordToWire,
 	slotAgeMs,
 	type ConnectionState,
@@ -728,6 +732,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			getConfig: () => ({
 				relayUrl: this.settings.relayUrl,
 				roomToken: this.settings.roomToken,
+				// E2E v2 (design 2026-12-23 §6.4): key presence derives the mode —
+				// non-empty = encrypted v2, empty = plaintext v1
+				roomKey: this.settings.roomKey,
 				name: this.effectivePresenceName(),
 				broadcastMyPresence: this.settings.broadcastMyPresence,
 				watchPeers: this.settings.watchPeers,
@@ -758,6 +765,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			onConnection: (state) => {
 				this.presenceConnection = state
 				this.refreshUI()
+			},
+			onKeyMismatch: () => {
+				new Notice('Apple Timer: room key does not match — ask for a new pairing string')
 			},
 		})
 		this.presence.start()
@@ -892,12 +902,16 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	async copyPairingString(): Promise<string | null> {
 		if (this.settings.relayUrl.trim() === '' || this.settings.roomToken.trim() === '') return null
 		this.ensurePersonId()
-		const pairing = formatPairingString({
+		const base = {
 			url: this.settings.relayUrl,
 			token: this.settings.roomToken,
 			personId: this.personId,
 			name: this.effectivePresenceName(),
-		})
+		}
+		// v2 pairing carries the room key — the only key channel (design §6.4)
+		const pairing = this.settings.roomKey !== ''
+			? formatPairingStringV2({ ...base, key: this.settings.roomKey })
+			: formatPairingString(base)
 		try {
 			await navigator.clipboard.writeText(pairing)
 		} catch {
@@ -917,7 +931,10 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			text = await promptTextModal(this.app, 'Paste pairing string')
 		}
 		if (text === null) return
-		const payload = parsePairingString(text.trim())
+		const trimmed = text.trim()
+		// v2 first (prefix-disjoint): an encrypted-room pairing carries the key
+		const v2 = parsePairingStringV2(trimmed)
+		const payload = v2 ?? parsePairingString(trimmed)
 		if (payload === null) {
 			new Notice('Invalid pairing string')
 			return
@@ -928,13 +945,16 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			new Notice('This is your own pairing string — send it to your peer instead')
 			return
 		}
-		const currentDiffers =
-			(this.settings.relayUrl !== '' || this.settings.roomToken !== '')
-			&& (this.settings.relayUrl !== payload.url || this.settings.roomToken !== payload.token)
+		const decision = pairingImportDecision(
+			{ relayUrl: this.settings.relayUrl, roomToken: this.settings.roomToken, roomKey: this.settings.roomKey },
+			{ url: payload.url, token: payload.token, key: v2?.key },
+		)
 		const apply = async (replaceRelay: boolean): Promise<void> => {
 			if (replaceRelay) {
+				// atomic three-piece swap; a v1 string clears the key (downgrade)
 				this.settings.relayUrl = payload.url
 				this.settings.roomToken = payload.token
+				this.settings.roomKey = v2?.key ?? ''
 			}
 			// register the contact — but NEVER touch our own display name (design §8.3)
 			this.settings.knownContacts[payload.personId] = payload.name
@@ -942,10 +962,16 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			const label = payload.name !== '' ? payload.name : `member ${payload.personId.slice(-4)}`
 			new Notice(`Pairing imported — ${label} added to your contacts`)
 		}
-		if (currentDiffers) {
+		if (decision.differs) {
+			let message = "Replace the current relay URL, room token and room key with this pairing string's?"
+			if (decision.modeChange === 'downgrade') {
+				message += ' This pairing string has no room key — replacing switches you to a plaintext room.'
+			} else if (decision.modeChange === 'upgrade') {
+				message += ' This pairing string carries a room key — replacing switches you to an encrypted room.'
+			}
 			new ConfirmModal(
 				this.app,
-				"Replace the current relay URL and room token with this pairing string's?",
+				message,
 				{ yes: 'Replace', no: 'Keep mine' },
 				() => { void apply(true) },
 				() => { void apply(false) }
@@ -960,7 +986,12 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		const url = this.settings.relayUrl.trim()
 		const token = this.settings.roomToken.trim()
 		if (url === '' || token === '') return 'unconfigured'
-		const getUrl = `${url.replace(/\/+$/, '')}/apple-presence/v1/room?me=${encodeURIComponent(this.personId)}`
+		const encrypted = this.settings.roomKey.trim() !== ''
+		const base = url.replace(/\/+$/, '')
+		// mode-aware probe: v2 room has no me param (the relay cannot filter ciphertext)
+		const getUrl = encrypted
+			? `${base}/apple-presence/v2/room`
+			: `${base}/apple-presence/v1/room?me=${encodeURIComponent(this.personId)}`
 		// one-shot GET with the same 5s bound as the polling loop
 		const result = await Promise.race([
 			obsidianPresenceHttp().get(getUrl, token),
@@ -968,7 +999,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				window.setTimeout(() => resolve({ status: 0, body: '' }), REQUEST_TIMEOUT_MS)
 			}),
 		])
-		return result.status === 200 && parseRoomState(result.body) !== null ? 'ok' : 'unreachable'
+		const parses = encrypted ? parseRoomStateV2(result.body) !== null : parseRoomState(result.body) !== null
+		return result.status === 200 && parses ? 'ok' : 'unreachable'
 	}
 
 	// ---- startup restore ----

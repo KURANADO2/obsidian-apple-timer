@@ -279,3 +279,100 @@ describe('sync-focus public fields end to end (design 2026-12-18 §7)', () => {
 		expect(member.presence.invite).toBeUndefined()
 	})
 })
+
+// ---- E2E v2 mode enforcement (design 2026-12-23 §6.3) ----
+
+function validV2Message(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+	return { v: 2, id: 'person1.dev1', personId: 'person1', device: 'desktop', payload: 'AAAAAAAAAAAAAAAAAAAA', ...overrides }
+}
+
+describe('RELAY_MODE enforcement', () => {
+	let plain: ChildProcess
+	let enc: ChildProcess
+	let plainBase: string
+	let encBase: string
+
+	beforeAll(async () => {
+		plain = startRelay({ RELAY_TOKEN: TOKEN, RELAY_PORT: '0', RELAY_MODE: 'plaintext' })
+		enc = startRelay({ RELAY_TOKEN: TOKEN, RELAY_PORT: '0', RELAY_MODE: 'encrypted' })
+		plainBase = await waitReady(plain)
+		encBase = await waitReady(enc)
+	})
+	afterAll(() => {
+		plain?.kill()
+		enc?.kill()
+	})
+
+	test('mode matrix: each mode serves its own version and 400s the other', async () => {
+		const v1Post = (b: string) => fetch(`${b}/apple-presence/v1/presence`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(validMessage()) })
+		const v1Get = (b: string) => fetch(`${b}/apple-presence/v1/room`, { headers: authHeaders() })
+		const v2Post = (b: string) => fetch(`${b}/apple-presence/v2/presence`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(validV2Message()) })
+		const v2Get = (b: string) => fetch(`${b}/apple-presence/v2/room`, { headers: authHeaders() })
+		expect((await v1Post(plainBase)).status).toBe(200)
+		expect((await v1Get(plainBase)).status).toBe(200)
+		expect((await v2Post(plainBase)).status).toBe(400)
+		expect((await v2Get(plainBase)).status).toBe(400)
+		expect((await v1Post(encBase)).status).toBe(400)
+		expect((await v1Get(encBase)).status).toBe(400)
+		expect((await v2Post(encBase)).status).toBe(200)
+		expect((await v2Get(encBase)).status).toBe(200)
+	})
+	test('default mode is plaintext (no RELAY_MODE env)', async () => {
+		// the suite-level relay (beforeAll at top) runs without RELAY_MODE
+		expect((await fetch(`${base}/apple-presence/v2/room`, { headers: authHeaders() })).status).toBe(400)
+		expect((await fetch(`${base}/apple-presence/v1/room`, { headers: authHeaders() })).status).toBe(200)
+	})
+	test('unauthenticated requests stay empty 404 in both modes', async () => {
+		for (const b of [plainBase, encBase]) {
+			for (const path of ['/apple-presence/v1/room', '/apple-presence/v2/room']) {
+				const res = await fetch(`${b}${path}`)
+				expect(res.status).toBe(404)
+				expect(await res.text()).toBe('')
+			}
+		}
+	})
+	test('encrypted mode: oversized body 413, bad envelope 400, relay keeps serving', async () => {
+		const big = await fetch(`${encBase}/apple-presence/v2/presence`, {
+			method: 'POST',
+			headers: authHeaders(),
+			body: 'x'.repeat(65537),
+		})
+		expect(big.status).toBe(413)
+		const bad = await fetch(`${encBase}/apple-presence/v2/presence`, {
+			method: 'POST',
+			headers: authHeaders(),
+			body: JSON.stringify(validV2Message({ payload: 'has+plus' })),
+		})
+		expect(bad.status).toBe(400)
+		const good = await fetch(`${encBase}/apple-presence/v2/presence`, {
+			method: 'POST',
+			headers: authHeaders(),
+			body: JSON.stringify(validV2Message({ id: 'survivor.dev1', personId: 'survivor' })),
+		})
+		expect(good.status).toBe(200)
+	})
+	test('v2 room ignores the me param and returns all payloads verbatim', async () => {
+		await fetch(`${encBase}/apple-presence/v2/presence`, {
+			method: 'POST',
+			headers: authHeaders(),
+			body: JSON.stringify(validV2Message({ id: 'p2.dev1', personId: 'p2', payload: 'BBBB' })),
+		})
+		const withMe = await (await fetch(`${encBase}/apple-presence/v2/room?me=p2`, { headers: authHeaders() })).json()
+		const withoutMe = await (await fetch(`${encBase}/apple-presence/v2/room`, { headers: authHeaders() })).json()
+		// relayNow is the relay clock at response time — two GETs land on
+		// different milliseconds; compare the room content, not the timestamp
+		expect(withMe.v).toBe(2)
+		expect(withMe.members).toEqual(withoutMe.members)
+		expect(typeof withMe.relayNow).toBe('number')
+		const p2 = withMe.members.find((m: { id: string }) => m.id === 'p2.dev1')
+		expect(p2.payload).toBe('BBBB')
+	})
+})
+
+describe('RELAY_MODE startup validation', () => {
+	test('invalid RELAY_MODE refuses to start', async () => {
+		const child = startRelay({ RELAY_TOKEN: TOKEN, RELAY_PORT: '0', RELAY_MODE: 'banana' })
+		const code = await new Promise<number | null>((resolve) => child.on('exit', resolve))
+		expect(code).toBe(1)
+	})
+})

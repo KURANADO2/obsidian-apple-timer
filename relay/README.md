@@ -4,7 +4,9 @@ Self-hosted relay for Apple Timer's opt-in **Presence** feature. Zero npm depend
 
 One relay process = one room per token. Everyone who should see each other uses the same URL + token.
 
-**Version compatibility:** the relay validates and forwards every presence field it knows; unknown fields are silently dropped. Plugin 1.14.0 added public focus-together coordination fields (`invite` / `joined` / `synced`) — **upgrade the relay before the plugins** (re-run `install.sh`, it is idempotent and keeps your token), otherwise an old relay strips the invite channel and focus-together invitations never reach the room. Old plugins keep working against a new relay.
+**Room modes (`RELAY_MODE`):** `plaintext` (default) serves the v1 protocol exactly as before; `encrypted` serves the E2E v2 protocol — the relay becomes a content-blind ciphertext mailbox (envelope validation only, no field inspection, no per-person filtering). One room is one mode for everyone: wrong-version requests get a loud empty 400 so mismatched clients fail visibly instead of silently seeing an empty room. See the plugin README's *Encrypted rooms* section for the full threat model and setup flow.
+
+**Version compatibility:** the relay validates and forwards every presence field it knows; unknown fields are silently dropped. Plugin 1.14.0 added public focus-together coordination fields (`invite` / `joined` / `synced`) — **upgrade the relay before the plugins** (re-run `install.sh`, it is idempotent and keeps your token), otherwise an old relay strips the invite channel and focus-together invitations never reach the room. Old plugins keep working against a new relay. The E2E v2 protocol (encrypted rooms) follows the same rule: upgrade the relay first, then ALL member plugins, then switch the room to `RELAY_MODE=encrypted` — a room is one mode for everyone, and mismatched versions fail loudly (empty 400 → red connection dot).
 
 ## Quick start
 
@@ -19,7 +21,7 @@ RELAY_TOKEN=<token> node apple-presence-relay.mjs
 #    enable it, set Relay URL to http://<host>:8787 and paste the room token
 ```
 
-This runs the relay in your terminal — fine for trying it out. To run it as an always-on service that survives reboots and restarts itself on crashes, see [Deployment](#deployment).
+This runs the relay in your terminal — fine for trying it out. To run it as an always-on service that survives reboots and restarts itself on crashes, see [Deployment](#deployment). For an **encrypted room**, add `RELAY_MODE=encrypted` to the environment and use the plugin's *Create encrypted room* flow instead of pasting the bare token (see the plugin README's *Encrypted rooms* section).
 
 ## Configuration (environment variables)
 
@@ -30,6 +32,7 @@ This runs the relay in your terminal — fine for trying it out. To run it as an
 | `HOST` | `0.0.0.0` | Bind address. On a machine with a public IP, prefer binding your tailscale/LAN IP instead of `0.0.0.0` |
 | `RELAY_SLOT_TTL_MS` | `86400000` (24 h) | Member slots silent for longer than this are dropped from memory |
 | `RELAY_LOG` | off | `'1'` logs one line per request to stdout (debugging only; off by default for privacy) |
+| `RELAY_MODE` | `plaintext` | `plaintext` = v1 protocol; `encrypted` = E2E v2 ciphertext mailbox. Any other value refuses to start. Wrong-version requests get an empty 400 |
 
 Under the systemd deployments below, these variables live in `/etc/apple-presence-relay/token.env` (root-only, chmod 600) and are injected via `EnvironmentFile=`.
 
@@ -66,6 +69,8 @@ Install-time overrides, e.g. `RELAY_PORT=9000 sudo -E bash install.sh` (`sudo -E
 | `RELAY_TOKEN` | *(generated)* | Seed a specific token — useful when migrating an existing room to a new host |
 | `RELAY_PORT` | `8787` | Listen port; persisted into `token.env` |
 | `HOST` | `0.0.0.0` | Bind address; persisted into `token.env` |
+| `RELAY_MODE` | `plaintext` | Room mode; persisted into `token.env`, kept on idempotent re-runs. Switch an existing room with `RELAY_MODE=encrypted sudo -E bash install.sh` — upgrade ALL member plugins first |
+| `RELAY_ROTATE` | off | `1` forces a NEW room token (wins over `RELAY_TOKEN` and the kept token) — the server half of dual rotation when removing someone from an encrypted room; the old token stops working immediately |
 
 Uninstall:
 
@@ -149,12 +154,25 @@ Then set `HOST=127.0.0.1` in `/etc/apple-presence-relay/token.env` and `sudo sys
 
 ## Security model (read this)
 
-- **The relay operator can see everything in the room.** Self-hosting = self-trusting. Never point the plugin at a relay you do not control.
+**Plaintext rooms (`RELAY_MODE=plaintext`, the default):**
+
+- **The relay operator can see everything in the room.** Self-hosting = self-trusting. Never point the plugin at a plaintext relay you do not control.
 - **The token is full room authority.** Anyone holding it can read the room and write presence — including claiming `?me=<someone else's personId>` to read titles shared with that person. There are no per-person credentials; rooms are for people who trust each other (household, close teammates), not adversarial environments.
-- **Token rotation** = generate a new token, restart the relay, update every member's settings.
+
+**Encrypted rooms (`RELAY_MODE=encrypted`, E2E v2):**
+
+- **The operator sees ciphertext and routing metadata only** — pseudonymous member ids, device kind, online timing and packet sizes. Never names, phases, countdowns, titles or records: the whole payload is AES-256-GCM-sealed with a room key that never reaches the relay (it travels inside the pairing string).
+- **The token is still full room authority at the routing layer** — anyone holding it can occupy slots and see who is online. Removing someone therefore takes **dual rotation**: `RELAY_ROTATE=1` re-run (new token) + a fresh *Create encrypted room* in the plugin (new key) + re-invite everyone.
+- **One key per room**: members can technically decrypt each other's per-pair entries; the opt-in is client-enforced. Rooms remain trust circles. No forward secrecy — a leaked key means rebuild the room (presence keeps no history). An actively malicious relay can drop/replay packets; content stays confidential, freshness is not guaranteed against it.
+
+**Both modes:**
+
+- **Token rotation** = generate a new token (or re-run install.sh with `RELAY_ROTATE=1`), restart the relay, update every member's settings.
 - **Transport**: plain `http://` is fine on a trusted LAN/tailnet segment; use Tailscale or an HTTPS proxy for anything crossing networks you do not trust.
 - **Privacy**: state lives only in process memory; nothing touches disk; request logging is off by default. Restarting the relay wipes the room — clients rebuild it within one poll (~3 s).
 
 ## What flows through the relay
 
 Per member device slot: display name, phase (focus/break/idle), running flag, remaining milliseconds, cycle index, today's completed count & minutes, device kind (desktop/ios/android). Session title and task text flow **only** between pairs where the sender explicitly opted in, and the relay only ever delivers them to the addressed person's `?me=` query. See the plugin README's *Presence (opt-in)* section for the full field list.
+
+In **encrypted** mode all of the above rides inside one AES-256-GCM ciphertext per slot; the relay validates only the routing envelope (`v`, `id`, `personId`, `device`, payload charset/size) and forwards payloads verbatim to every member — decryption and per-pair filtering happen in the clients.

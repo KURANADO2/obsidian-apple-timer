@@ -78,6 +78,23 @@
 10. 图表排序（2026-12-21，拖拽已移除、仅 ↑↓ 按钮）：按钮重排设置行序，笔记块序立即跟随；块间用户文字与改过参数保全；关再开插回顺序位置；笔记缺失时排序静默 no-op；首行 ↑ / 末行 ↓ 禁用；坏 statsOrder 加载净化
 11. 默认全开 + 首装物化（2026-12-21）：新装（或无 stats 字段的旧 data.json）加载后 5 开关显示开，统计笔记自动建好、含全部 5 块按默认序、不自动打开；已存在的笔记不被触碰；全关后重启不重建；删笔记后重启不补回（不对账）
 
+## 9. Presence 端到端加密（E2E v2，2026-12-23）
+
+纯逻辑层已由 vitest 覆盖（加密往返/篡改/重放/模式矩阵/错钥匙聚合/配对 v2）。**桌面活体已于 2026-12-23 经 CDP 自动化验证通过 16/16 断言**（/tmp/at-gui/e2e-verify.mjs + e2e-verify-extra.mjs，独立密封实现 + 合成 peer；期间抓出并修复 ReplayGuard 相等 seq 误拒真缺陷——停止广播的 peer 应转灰而非消失）。剩余手动项见各条标注：
+
+1. ✅ 双 vault 加密房间互看（自动化：真实插件 + 合成密封 peer）；relay 只见密文信封（room 响应成员仅 id/personId/device/seenAt/payload）
+2. ◐ 私袋按人投递：接收侧活体验证通过（发给我的标题送达、发给别人的客户端丢弃）；发送侧 opt-in 勾选 UI 路径待手动（单测已覆盖 buildPresenceMessage 门控）
+3. ✅ sync-focus 走 v2：邀请密封传输 → offer 行出现 → Join 锁定承诺（guest=joined）；到点让位全链路待手动补验（v1 路径已验，v2 仅传输层不同）
+4. ✅ relay 重启 → 一个轮询内房间重建
+5. ✅ 版本错配响亮失败：加密客户端连明文 relay → 连接点红
+6. ✅ 错钥匙：连续失败 → 连接点红 + 一次性「room key does not match」Notice；正确钥匙恢复 ok
+7. ✅ 双轮换踢人：旧 token 空 404、插件响亮失败；新 token + 新钥匙重建后互看恢复
+8. 待手动：配对导入模式切换 UI（降级/升级确认框文案、Replace 原子三件套、Keep mine、自粘贴拒绝）——决策矩阵单测已钉，确认框胶水待活体
+9. 待手动：设置细节 UI（Room key 遮蔽、坏钥匙 Notice 回弹、Restore 保留 roomKey、Test connection 模式感知）——纯逻辑单测已钉
+10. 待手动（ubuntu 服务器）：install.sh 幂等保 RELAY_MODE、encrypted 健康检查走 v2、RELAY_ROTATE 换 token、非法模式拒启——沙盒干跑 5 用例已过
+11. 待手动（用户设备）：移动端 WebCrypto 活体，iOS/Android 各一台进加密房间互看
+12. 待手动：多设备叙事——同 vault 第二台设备经 data.json 同步自动进房；独立 vault 粘贴配对 v2 进房
+
 ## 完成后
 
 把结果（通过/问题清单）反馈给会话，由会话更新登记簿「GUI 验证剩余手动项」条目；发现的新问题按登记规则另立 [open] 条目。

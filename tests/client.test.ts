@@ -111,6 +111,7 @@ function baseConfig(overrides: Partial<PresenceClientConfig> = {}): PresenceClie
 	return {
 		relayUrl: 'http://relay:8787',
 		roomToken: 'tok',
+		roomKey: '',
 		name: 'jing',
 		broadcastMyPresence: true,
 		watchPeers: true,
