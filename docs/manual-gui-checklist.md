@@ -78,6 +78,23 @@
 10. 图表排序（2026-12-21，拖拽已移除、仅 ↑↓ 按钮）：按钮重排设置行序，笔记块序立即跟随；块间用户文字与改过参数保全；关再开插回顺序位置；笔记缺失时排序静默 no-op；首行 ↑ / 末行 ↓ 禁用；坏 statsOrder 加载净化
 11. 默认全开 + 首装物化（2026-12-21）：新装（或无 stats 字段的旧 data.json）加载后 5 开关显示开，统计笔记自动建好、含全部 5 块按默认序、不自动打开；已存在的笔记不被触碰；全关后重启不重建；删笔记后重启不补回（不对账）
 
+## 9. Presence 端到端加密（E2E v2，2026-12-23）
+
+纯逻辑层已由 vitest 覆盖（加密往返/篡改/重放/模式矩阵/错钥匙聚合/配对 v2）；以下活体项待验（CDP 双 vault 工具链 /tmp/at-gui/cdp.mjs，dev-vault 符号链接临时重指工作树、验后还原）：
+
+1. 双 vault 加密房间互看：A 点 Create encrypted room → B 粘贴配对 v2 → 双方面板互见阶段/倒计时/今日苹果；relay 侧抓包或 RELAY_LOG 确认只见密文信封
+2. 私袋 opt-in：加密房间内勾选 share my title → 仅被勾选者见标题；未勾选者不见
+3. sync-focus 全链路走 v2：邀请/加入/到点让位/取消在加密房间与明文房间行为一致
+4. relay 重启 → 3 秒内房间重建（密文槽位重发）
+5. 版本错配响亮失败：明文插件连 encrypted relay（或反之）→ 连接点红，无静默空房间
+6. 错钥匙 Notice：持旧钥匙的成员在重建后的房间 → 连续 3 tick 后连接点红 + 一次性「room key does not match」Notice；拿到新配对串粘贴后恢复
+7. 双轮换踢人：RELAY_ROTATE=1 重跑 install.sh + Create encrypted room + 重新邀请 → 被踢者旧 token 空 404、旧钥匙解不开，彻底出局
+8. 配对导入模式切换：加密中粘 v1 串 → 确认框明示降级警告；Replace 三件套原子换；Keep mine 只登记联系人；自粘贴拒绝不变
+9. 设置细节：Room key 遮蔽显示；粘坏钥匙 → Notice 拒绝保存回弹旧值；Restore defaults 保留 roomKey；Test connection 模式感知
+10. install.sh Linux 活体（ubuntu 服务器）：幂等重跑保 RELAY_MODE；RELAY_MODE=encrypted 切换后健康检查走 v2 路径；RELAY_ROTATE=1 换 token 且旧 token 失效；非法 RELAY_MODE 拒绝启动
+11. 移动端 WebCrypto 活体：iOS/Android 各一台进加密房间互看（crypto.subtle 在 Capacitor WebView 可用）
+12. 多设备叙事：同一 vault 第二台设备经 data.json 同步自动进加密房间（无需粘贴）；独立 vault 粘贴配对 v2 进房
+
 ## 完成后
 
 把结果（通过/问题清单）反馈给会话，由会话更新登记簿「GUI 验证剩余手动项」条目；发现的新问题按登记规则另立 [open] 条目。
