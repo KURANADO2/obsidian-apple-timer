@@ -419,14 +419,32 @@ export function slotAgeMs(
 
 // ---- pairing string (design §8.3) ----
 
-function base64UrlEncode(text: string): string {
-	const bytes = new TextEncoder().encode(text)
+export function base64UrlEncodeBytes(bytes: Uint8Array): string {
 	let binary = ''
 	for (const byte of bytes) binary += String.fromCharCode(byte)
 	return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-function base64UrlDecode(encoded: string): string | null {
+/** strict byte-level decode: bad charset or undecodable length → null */
+export function base64UrlDecodeBytes(s: string): Uint8Array | null {
+	if (!/^[A-Za-z0-9_-]*$/.test(s)) return null
+	try {
+		const b64 = s.replace(/-/g, '+').replace(/_/g, '/')
+		const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4)
+		const binary = atob(padded)
+		return Uint8Array.from(binary, (c) => c.charCodeAt(0))
+	} catch {
+		return null
+	}
+}
+
+export function base64UrlEncode(text: string): string {
+	return base64UrlEncodeBytes(new TextEncoder().encode(text))
+}
+
+export function base64UrlDecode(encoded: string): string | null {
+	// lenient legacy contract (tests/protocol.test.ts): standard-base64 input
+	// (+ / =) must still decode — do NOT route through the strict byte helper
 	try {
 		const b64 = encoded.replace(/-/g, '+').replace(/_/g, '/')
 		const binary = atob(b64)
