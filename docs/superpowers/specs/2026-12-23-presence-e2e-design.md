@@ -104,7 +104,7 @@
 
 - AES-256-GCM，密钥 32 字节（`crypto.getRandomValues`），每条消息独立随机 96 位 nonce；密文格式 `base64url(nonce(12) || ciphertext || tag(16))`
 - **AAD 绑定信封**：additionalData = UTF-8(`v2|<id>|<personId>|<device>`)——恶意服务器把 A 的密文挪到 B 的槽位会解密失败，信封与内容不可拆换
-- **防重放**：明文内含 `boot`（随机 8 字节 hex，**每次 PresenceClient 实例创建时重新生成——含设置热重启**，seq 随之归零）+ `seq`（本实例内单调递增）；接收方按槽位记录 last boot/seq，同 boot 下 seq 回退 = 重放，丢弃。禁止锚定「插件加载」字面：客户端每次 saveSettings 热重启，boot 不变而 seq 归零会让对端把后续所有广播当回退丢弃，改一次设置 = 数小时静默失联。跨会话重放的固有边界见 §10.6
+- **防重放**：明文内含 `boot`（随机 8 字节 hex，**每次 PresenceClient 实例创建时重新生成——含设置热重启**，seq 随之归零）+ `seq`（本实例内单调递增）；接收方按槽位记录 last boot/seq，同 boot 下 seq **严格回退** = 重放，丢弃；**相等 = relay 原样重服槽位最后一条消息（幂等），接受**——停止广播的 peer（移动端后台、断网）应当在面板里变灰而不是消失，sync-focus 发起者的承诺也不能因广播暂停一拍而被释放（2026-12-23 活体闸门实证）。禁止锚定「插件加载」字面：客户端每次 saveSettings 热重启，boot 不变而 seq 归零会让对端把后续所有广播当回退丢弃，改一次设置 = 数小时静默失联。跨会话重放的固有边界见 §10.6
 - 明文 JSON = v1 的 PresencePayload 全字段 + private + boot + seq——**解密后复用现有 v1 字段 sanitize 逻辑**（sanitizeInvite / sanitizeSettledRecord 等原样上岗），加密层不新造一套校验
 
 ### 6.2 线上格式 v2

@@ -2,12 +2,19 @@ import { describe, expect, test } from 'vitest'
 import { ReplayGuard } from '../src/presence/replayGuard'
 
 describe('ReplayGuard', () => {
-	test('first sight accepts; same-boot regression and equal reject', () => {
+	test('first sight accepts; same-boot strict regression rejects', () => {
 		const g = new ReplayGuard()
 		expect(g.accept('s1', 'bootA', 5)).toBe(true)
 		expect(g.accept('s1', 'bootA', 4)).toBe(false)
-		expect(g.accept('s1', 'bootA', 5)).toBe(false)
 		expect(g.accept('s1', 'bootA', 6)).toBe(true)
+	})
+	test('equal seq accepts — the relay re-serves the last slot verbatim (static/background peer must go stale, not vanish)', () => {
+		const g = new ReplayGuard()
+		expect(g.accept('s1', 'bootA', 5)).toBe(true)
+		expect(g.accept('s1', 'bootA', 5)).toBe(true)
+		expect(g.accept('s1', 'bootA', 5)).toBe(true)
+		// a real regression after the re-serves still rejects
+		expect(g.accept('s1', 'bootA', 4)).toBe(false)
 	})
 	test('new boot accepts and resets the watermark (hot restart)', () => {
 		const g = new ReplayGuard()

@@ -294,12 +294,13 @@ describe('failure discipline', () => {
 		expect(h.http.calls.length).toBe(0)
 		expect(h.conns).toEqual(['retrying'])
 	})
-	test('replay guard integration: same-boot regression dropped, new boot accepted', async () => {
+	test('replay guard integration: same-boot regression dropped, re-served equal seq kept, new boot accepted', async () => {
 		const key = generateRoomKey()
 		const h = makeHarness({ roomKey: key })
 		const bodies = [
 			await sealedRoom(key, [{ personId: 'peer', boot: 'bootA', seq: 50 }]),
-			await sealedRoom(key, [{ personId: 'peer', boot: 'bootA', seq: 49 }]),
+			await sealedRoom(key, [{ personId: 'peer', boot: 'bootA', seq: 50 }]), // relay re-serves the last slot — must NOT vanish
+			await sealedRoom(key, [{ personId: 'peer', boot: 'bootA', seq: 49 }]), // strict regression → replay, dropped
 			await sealedRoom(key, [{ personId: 'peer', boot: 'bootB', seq: 0 }]),
 		]
 		let i = 0
@@ -308,7 +309,8 @@ describe('failure discipline', () => {
 		await driveToPost(h, 1)
 		await driveToPost(h, 2)
 		await driveToPost(h, 3)
-		expect(h.rooms.map((r) => r.members.length)).toEqual([1, 0, 1])
-		expect(h.conns).toEqual(['ok', 'ok', 'ok'])
+		await driveToPost(h, 4)
+		expect(h.rooms.map((r) => r.members.length)).toEqual([1, 1, 0, 1])
+		expect(h.conns).toEqual(['ok', 'ok', 'ok', 'ok'])
 	})
 })
