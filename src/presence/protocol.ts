@@ -669,7 +669,10 @@ export function pairingImportDecision(
 	current: { relayUrl: string; roomToken: string; roomKey: string },
 	incoming: { url: string; token: string; key?: string },
 ): { differs: boolean; modeChange: 'upgrade' | 'downgrade' | null } {
-	const configured = current.relayUrl !== '' || current.roomToken !== ''
+	// roomKey counts as configured: the key-only state (Create encrypted room
+	// before relay config) must still prompt on a v1 paste — never silently
+	// clear the key (spec §6.4 forbids silent downgrade)
+	const configured = current.relayUrl !== '' || current.roomToken !== '' || current.roomKey !== ''
 	const differs = configured
 		&& (current.relayUrl !== incoming.url || current.roomToken !== incoming.token || current.roomKey !== (incoming.key ?? ''))
 	const incomingKey = incoming.key ?? ''

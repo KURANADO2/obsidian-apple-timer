@@ -181,6 +181,11 @@ describe('pairingImportDecision', () => {
 	test('encrypted + v2 different key: differs, no mode change', () => {
 		expect(pairingImportDecision(encrypted, { url: 'u', token: 't', key: 'k2' })).toEqual({ differs: true, modeChange: null })
 	})
+	test('key-only state (Create encrypted room before relay config) + v1 paste must prompt, never silently clear the key', () => {
+		// reachable via the settings flow: Create encrypted room first, relay URL/token still empty
+		const keyOnly = { relayUrl: '', roomToken: '', roomKey: 'k' }
+		expect(pairingImportDecision(keyOnly, { url: 'u', token: 't' })).toEqual({ differs: true, modeChange: 'downgrade' })
+	})
 })
 
 describe('v1 parseRoomState byte-identical after refactor', () => {
