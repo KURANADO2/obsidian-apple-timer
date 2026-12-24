@@ -252,6 +252,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	private presenceDiscovered = new Map<string, string>()
 	/** cached owner roster (admin/seats) for the settings member list — unbound seats + bans */
 	private roomSeats: { seats: Array<{ seatId: string; personId: string | null; revoked: boolean }>; bans: string[] } = { seats: [], bans: [] }
+	/** settings tab instance, so config-clearing flows (leave/kicked) can refresh it immediately */
+	private settingTab: AppleTimerSettingTab | null = null
 	private personId = ''
 	private deviceSuffix = ''
 	private deviceKind: DeviceKind = 'desktop'
@@ -429,7 +431,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		// off = zero packets, zero timers — there is nothing to stop, it was never built)
 		this.startPresence()
 
-		this.addSettingTab(new AppleTimerSettingTab(this.app, this))
+		this.settingTab = new AppleTimerSettingTab(this.app, this)
+		this.addSettingTab(this.settingTab)
 
 		this.registerEvent(
 			this.app.workspace.on('editor-menu', (menu, editor) => {
@@ -998,12 +1001,9 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	}
 
 	async joinRoomFlow(): Promise<void> {
-		let text: string | null
-		try {
-			text = await navigator.clipboard.readText()
-		} catch {
-			text = await promptTextModal(this.app, 'Paste invite string')
-		}
+		// always an explicit input box — the user pastes the invite string themselves
+		// (no silent clipboard read), so joining is a deliberate, visible action
+		const text = await promptTextModal(this.app, 'Paste invite string')
 		if (text === null) return
 		const trimmed = text.trim()
 		if (trimmed.startsWith(SETUP_PREFIX)) {
@@ -1108,6 +1108,10 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		this.presenceDiscovered.clear()
 		this.roomSeats = { seats: [], bans: [] }
 		void this.saveSettings()
+		// refresh the settings tab now (config is already cleared synchronously) so a
+		// kicked member who re-joined with a dead invite sees Create/Join immediately,
+		// not a stale Room card until they reopen settings
+		this.settingTab?.update()
 	}
 
 	async leaveRoom(): Promise<void> {
@@ -1609,7 +1613,7 @@ class PromptTextModal extends Modal {
 		const area = this.contentEl.createEl('textarea')
 		area.rows = 4
 		area.addClass('at-modal-textarea')
-		area.placeholder = 'apple-presence:v1:…'
+		area.placeholder = 'apple-presence:v2:…'
 		const row = this.contentEl.createDiv({ cls: 'at-modal-buttons' })
 		const ok = row.createEl('button', { text: 'OK' })
 		ok.addClass('mod-cta')

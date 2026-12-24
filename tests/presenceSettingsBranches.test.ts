@@ -142,15 +142,20 @@ describe('owner roster rows (unbound seats + bans)', () => {
 })
 
 describe('member button row slimmed', () => {
-	test('no Copy pairing string; Paste invite string + Test connection remain; aliases keep pairing', () => {
+	test('only Test connection remains; no Copy/Paste button (join is the Join a room entry); aliases keep pairing', () => {
 		const { tab } = makeTab({ configured: true })
 		const pairing = rows(tab).find((d: any) => d.aliases)
 		expect(pairing.aliases).toContain('pairing')
 		const setting = new Setting({} as any)
 		pairing.render(setting, {} as any)
 		const labels = buttons(setting).map((b) => b.buttonText)
-		expect(labels).not.toContain('Copy pairing string')
-		expect(labels).toContain('Paste invite string')
-		expect(labels).toContain('Test connection')
+		expect(labels).toEqual(['Test connection'])
+	})
+	test('unconfigured button row also only Test connection', () => {
+		const { tab } = makeTab()
+		const pairing = rows(tab).find((d: any) => d.aliases)
+		const setting = new Setting({} as any)
+		pairing.render(setting, {} as any)
+		expect(buttons(setting).map((b) => b.buttonText)).toEqual(['Test connection'])
 	})
 })

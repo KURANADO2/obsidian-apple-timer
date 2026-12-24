@@ -662,11 +662,9 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 			name: '',
 			aliases: ['pairing', 'copy pairing string', 'paste pairing string', 'paste invite string', 'test connection', 'invite'],
 			render: (setting: Setting) => {
-				setting.addButton((button) =>
-					button.setButtonText('Paste invite string').onClick(() => {
-						void (async () => { await this.host.joinRoomFlow?.(); this.update() })()
-					})
-				)
+				// joining is the Presence section's "Join a room" entry (unconfigured);
+				// switching rooms = Leave room then Join a room. No separate paste button
+				// here — it would duplicate Join a room and add cognitive load (user decision).
 				setting.addButton((button) =>
 					button.setButtonText('Test connection').onClick(() => {
 						void (async () => {
