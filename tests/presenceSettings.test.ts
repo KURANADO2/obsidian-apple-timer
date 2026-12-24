@@ -24,6 +24,18 @@ describe('presence settings defaults (design §10)', () => {
 		expect(reset.relayUrl).toBe('u')
 		expect(reset.roomToken).toBe('t')
 	})
+	test('seat + owner fields default empty and survive factory reset (room-ux spec §6.1)', () => {
+		expect(DEFAULT_SETTINGS.ownerToken).toBe('')
+		expect(DEFAULT_SETTINGS.seatId).toBe('')
+		expect(DEFAULT_SETTINGS.seatSecret).toBe('')
+		expect(DEFAULT_SETTINGS.seatTicket).toBe('')
+		const current = { ...DEFAULT_SETTINGS, ownerToken: 'o', seatId: 's', seatSecret: 'ss', seatTicket: '1.m' }
+		const reset = resetToDefaults(current)
+		expect(reset.ownerToken).toBe('o')
+		expect(reset.seatId).toBe('s')
+		expect(reset.seatSecret).toBe('ss')
+		expect(reset.seatTicket).toBe('1.m')
+	})
 })
 
 describe('record settings deep-copy guard (applied in main.ts onload, Task 8)', () => {
