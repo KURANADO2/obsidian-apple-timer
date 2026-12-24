@@ -112,6 +112,19 @@ export interface PairingPayload {
 export interface PairingPayloadV2 extends PairingPayload {
 	/** base64url 32-byte room key — never reaches the relay */
 	key: string
+	/** seat credential (room-ux spec §6.1): one invite per person, revocable */
+	seatId: string
+	seatSecret: string
+	/** `${issuedAt}.${hmacHex}` — issuedAt rides inside the ticket (plan decision 1) */
+	ticket: string
+}
+
+/** owner-only setup string S (room-ux spec §6.1) — NEVER shares ownerToken with members */
+export const SETUP_PREFIX = 'apple-presence:setup:v1:'
+export interface SetupPayload {
+	url: string
+	token: string
+	ownerToken: string
 }
 
 export const NAME_MAX = 40
@@ -425,6 +438,8 @@ export interface RoomMemberV2 {
 	device: DeviceKind
 	seenAt: number
 	payload: string
+	/** pseudonymous seat metadata (room-ux spec §6.2) — required; absent = legacy no-seat relay */
+	seatId: string
 }
 
 export interface RoomStateV2 {
@@ -433,10 +448,21 @@ export interface RoomStateV2 {
 	members: RoomMemberV2[]
 }
 
+/** v2 member routing-shape check (everything except seatId) — shared by parse + legacy detector */
+function v2MemberShape(m: unknown): m is { id: string; personId: string; device: DeviceKind; seenAt: number; payload: string; seatId?: unknown } {
+	if (!isObj(m)) return false
+	if (typeof m.id !== 'string' || typeof m.personId !== 'string') return false
+	if (!DEVICES.includes(String(m.device))) return false
+	if (typeof m.seenAt !== 'number' || !Number.isFinite(m.seenAt)) return false
+	if (typeof m.payload !== 'string') return false
+	return true
+}
+
 /**
  * strict parse of a GET /v2/room response — mirrors v1's all-or-nothing
  * strictness: any off-shape member nulls the whole room (a relay that
- * misbehaves earns backoff, not a silently partial room).
+ * misbehaves earns backoff, not a silently partial room). seatId is REQUIRED
+ * (room-ux spec §6.6): a 200 whose members lack it is a legacy no-seat relay.
  */
 export function parseRoomStateV2(text: string): RoomStateV2 | null {
 	let raw: unknown
@@ -451,14 +477,44 @@ export function parseRoomStateV2(text: string): RoomStateV2 | null {
 	if (!Array.isArray(raw.members)) return null
 	const members: RoomMemberV2[] = []
 	for (const m of raw.members) {
-		if (!isObj(m)) return null
-		if (typeof m.id !== 'string' || typeof m.personId !== 'string') return null
-		if (!DEVICES.includes(String(m.device))) return null
-		if (typeof m.seenAt !== 'number' || !Number.isFinite(m.seenAt)) return null
-		if (typeof m.payload !== 'string') return null
-		members.push({ id: m.id, personId: m.personId, device: m.device as DeviceKind, seenAt: m.seenAt, payload: m.payload })
+		if (!v2MemberShape(m)) return null
+		if (typeof m.seatId !== 'string' || m.seatId === '') return null
+		members.push({ id: m.id, personId: m.personId, device: m.device, seenAt: m.seenAt, payload: m.payload, seatId: m.seatId })
 	}
 	return { v: 2, relayNow: raw.relayNow, members }
+}
+
+/**
+ * true when a 200 response is a well-formed v2 room whose members carry NO seatId
+ * (room-ux spec §6.6) — the pre-seat relay. Lets the client tell "old relay, upgrade"
+ * apart from a generic parse failure. Empty room / garbage / non-v2 → false.
+ */
+export function isLegacyV2Room(text: string): boolean {
+	let raw: unknown
+	try {
+		raw = JSON.parse(text)
+	} catch {
+		return false
+	}
+	if (!isObj(raw) || raw.v !== 2) return false
+	if (typeof raw.relayNow !== 'number' || !Number.isFinite(raw.relayNow)) return false
+	if (!Array.isArray(raw.members) || raw.members.length === 0) return false
+	return raw.members.every((m) => v2MemberShape(m) && (m.seatId === undefined || m.seatId === null))
+}
+
+/** probe verdict (room-ux spec §6.6, plan decision 6). 0 = timeout / network failure. */
+export type ProbeVerdict = 'ready' | 'legacy-v2' | 'legacy-v1' | 'bad-owner-token' | 'bad-token-or-url' | 'unreachable'
+export function probeVerdict(r: { adminSeats: number; bareV2: number; v1: number }): ProbeVerdict {
+	if (r.adminSeats === 200) return 'ready'
+	if (r.adminSeats === 0) return 'unreachable'
+	// admin/seats gave 404 (silence): could be wrong ownerToken, or an old relay.
+	if (r.bareV2 === 0) return 'unreachable'
+	if (r.bareV2 === 200) return 'legacy-v2'
+	if (r.bareV2 === 403) return 'bad-owner-token'
+	// bare v2 404: pre-E2E relay, or wrong room token / address.
+	if (r.v1 === 200) return 'legacy-v1'
+	if (r.v1 === 0) return 'unreachable'
+	return 'bad-token-or-url'
 }
 
 /**
@@ -628,13 +684,17 @@ export function parsePairingString(s: string): PairingPayload | null {
 }
 
 export function formatPairingStringV2(p: PairingPayloadV2): string {
-	return PAIRING_PREFIX_V2 + base64UrlEncode(JSON.stringify({ url: p.url, token: p.token, personId: p.personId, name: p.name, key: p.key }))
+	return PAIRING_PREFIX_V2 + base64UrlEncode(JSON.stringify({
+		url: p.url, token: p.token, personId: p.personId, name: p.name, key: p.key,
+		seatId: p.seatId, seatSecret: p.seatSecret, ticket: p.ticket,
+	}))
 }
 
 /**
- * strict v2 parse — mirrors v1 plus the key gate: missing key or a key that
- * does not decode to exactly 32 bytes → null. The 32-byte check is inlined
- * (protocol must not import crypto: crypto imports protocol's base64 helpers).
+ * strict v2 parse — mirrors v1 plus the key gate AND the seat gate (room-ux spec
+ * §6.1): missing key / non-32-byte key / missing seatId/seatSecret/ticket → null.
+ * Old no-seat v2 strings are rejected so the join flow can say "ask for a new invite".
+ * The 32-byte check is inlined (protocol must not import crypto).
  */
 export function parsePairingStringV2(s: string): PairingPayloadV2 | null {
 	if (!s.startsWith(PAIRING_PREFIX_V2)) return null
@@ -647,39 +707,62 @@ export function parsePairingStringV2(s: string): PairingPayloadV2 | null {
 		return null
 	}
 	if (!isObj(raw)) return null
-	const { url, token, personId, name, key } = raw
+	const { url, token, personId, name, key, seatId, seatSecret, ticket } = raw
 	if (typeof url !== 'string' || url === '') return null
 	if (typeof token !== 'string' || token === '') return null
 	if (typeof personId !== 'string' || personId === '') return null
 	if (typeof key !== 'string' || key === '') return null
 	const keyBytes = base64UrlDecodeBytes(key)
 	if (keyBytes === null || keyBytes.length !== 32) return null
+	if (typeof seatId !== 'string' || seatId === '') return null
+	if (typeof seatSecret !== 'string' || seatSecret === '') return null
+	if (typeof ticket !== 'string' || ticket === '') return null
 	const lower = url.toLowerCase()
 	if (!lower.startsWith('http://') && !lower.startsWith('https://')) return null
-	return { url, token, personId, name: typeof name === 'string' ? name : '', key }
+	return { url, token, personId, name: typeof name === 'string' ? name : '', key, seatId, seatSecret, ticket }
+}
+
+export function formatSetupString(p: SetupPayload): string {
+	return SETUP_PREFIX + base64UrlEncode(JSON.stringify({ url: p.url, token: p.token, ownerToken: p.ownerToken }))
+}
+
+/** strict owner setup-string parse — mirrors the pairing discipline (non-http(s)/missing field/bad encoding → null) */
+export function parseSetupString(s: string): SetupPayload | null {
+	if (!s.startsWith(SETUP_PREFIX)) return null
+	const json = base64UrlDecode(s.slice(SETUP_PREFIX.length))
+	if (json === null) return null
+	let raw: unknown
+	try {
+		raw = JSON.parse(json)
+	} catch {
+		return null
+	}
+	if (!isObj(raw)) return null
+	const { url, token, ownerToken } = raw
+	if (typeof url !== 'string' || url === '') return null
+	if (typeof token !== 'string' || token === '') return null
+	if (typeof ownerToken !== 'string' || ownerToken === '') return null
+	const lower = url.toLowerCase()
+	if (!lower.startsWith('http://') && !lower.startsWith('https://')) return null
+	return { url, token, ownerToken }
 }
 
 /**
- * pure import decision for the paste flow (design 2026-12-23 §6.4): whether
- * the Replace/Keep-mine prompt is needed, and which mode-change warning the
- * dialog must carry. Replace always swaps url/token/key atomically; a v1
- * string clears the key (downgrade) — never silently.
+ * pure import decision for the join paste flow (room-ux spec §6.6): whether the
+ * Replace/Keep-mine prompt is needed. Every invite now carries key + seat, so there
+ * is no plaintext mode change to warn about — Replace swaps url/token/key/seat atomically.
  */
 export function pairingImportDecision(
-	current: { relayUrl: string; roomToken: string; roomKey: string },
-	incoming: { url: string; token: string; key?: string },
-): { differs: boolean; modeChange: 'upgrade' | 'downgrade' | null } {
-	// roomKey counts as configured: the key-only state (Create encrypted room
-	// before relay config) must still prompt on a v1 paste — never silently
-	// clear the key (spec §6.4 forbids silent downgrade)
+	current: { relayUrl: string; roomToken: string; roomKey: string; seatId?: string },
+	incoming: { url: string; token: string; key: string; seatId: string },
+): { differs: boolean } {
 	const configured = current.relayUrl !== '' || current.roomToken !== '' || current.roomKey !== ''
 	const differs = configured
-		&& (current.relayUrl !== incoming.url || current.roomToken !== incoming.token || current.roomKey !== (incoming.key ?? ''))
-	const incomingKey = incoming.key ?? ''
-	let modeChange: 'upgrade' | 'downgrade' | null = null
-	if (incomingKey === '' && current.roomKey !== '') modeChange = 'downgrade'
-	else if (incomingKey !== '' && current.roomKey === '') modeChange = 'upgrade'
-	return { differs, modeChange }
+		&& (current.relayUrl !== incoming.url
+			|| current.roomToken !== incoming.token
+			|| current.roomKey !== incoming.key
+			|| (current.seatId ?? '') !== incoming.seatId)
+	return { differs }
 }
 
 /**
