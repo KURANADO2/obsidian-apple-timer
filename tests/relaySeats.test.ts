@@ -133,7 +133,7 @@ describe('SeatRegistry kick (model B: revoke only, no ban)', () => {
 		const reg = new SeatRegistry(memStore())
 		reg.authorize({ ...seat, ticket: goodTicket }, OWNER, NOW, 'alice')
 		const l = reg.list()
-		expect((l as any).bans).toBeUndefined()
+		expect(l.bans).toBeUndefined()
 		expect(l.seats[0]).toMatchObject({ seatId: seat.seatId, personId: 'alice', revoked: false })
 		expect(typeof l.seats[0].lastSeen).toBe('number')
 	})

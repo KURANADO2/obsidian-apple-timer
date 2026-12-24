@@ -250,8 +250,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	private presenceConnection: ConnectionState = 'retrying'
 	/** personId → latest display name, accumulated from room responses (settings roster source) */
 	private presenceDiscovered = new Map<string, string>()
-	/** cached owner roster (admin/seats) for the settings member list — unbound seats + bans */
-	private roomSeats: { seats: Array<{ seatId: string; personId: string | null; revoked: boolean }>; bans: string[] } = { seats: [], bans: [] }
+	/** cached owner roster (admin/seats) for the settings member list — unbound seats */
+	private roomSeats: { seats: Array<{ seatId: string; personId: string | null; revoked: boolean }> } = { seats: [] }
 	/** settings tab instance, so config-clearing flows (leave/kicked) can refresh it immediately */
 	private settingTab: AppleTimerSettingTab | null = null
 	private personId = ''
@@ -780,14 +780,14 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				new Notice('Apple Timer: room key does not match — ask the owner for a new invite string')
 			},
 			onRemoved: () => {
-				// kicked (revoked/banned): clean slate — clear config + forget the room's
+				// kicked (seat revoked): clean slate — clear config + forget the room's
 				// contacts so the settings show Create/Join and an empty member list
 				this.clearRoomMembership(true)
 				new Notice('Apple Timer: you have been removed from this room')
 			},
 			onInvalidSeat: () => {
 				// credential invalid/expired: disconnect (Create/Join) but keep contacts —
-				// not a ban, a fresh invite restores access
+				// not a kick, a fresh invite restores access
 				this.clearRoomMembership(false)
 				new Notice('Apple Timer: seat credential invalid — ask the room owner for a new invite')
 			},
@@ -933,22 +933,22 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		return this.settings.ownerToken !== ''
 	}
 
-	getRoomSeats(): { seats: Array<{ seatId: string; personId: string | null; revoked: boolean }>; bans: string[] } {
+	getRoomSeats(): { seats: Array<{ seatId: string; personId: string | null; revoked: boolean }> } {
 		return this.roomSeats
 	}
 
 	/** pull the owner roster (admin/seats) into the cache the settings member list reads */
 	async refreshRoomSeats(): Promise<void> {
 		if (!this.isOwner() || this.settings.relayUrl.trim() === '') {
-			this.roomSeats = { seats: [], bans: [] }
+			this.roomSeats = { seats: [] }
 			return
 		}
 		const base = this.settings.relayUrl.replace(/\/+$/, '')
 		const res = await obsidianPresenceHttp().get(`${base}/apple-presence/v2/admin/seats`, this.settings.ownerToken)
 		if (res.status === 200) {
 			try {
-				const j = JSON.parse(res.body) as { seats?: Array<{ seatId: string; personId: string | null; revoked: boolean }>; bans?: string[] }
-				this.roomSeats = { seats: j.seats ?? [], bans: j.bans ?? [] }
+				const j = JSON.parse(res.body) as { seats?: Array<{ seatId: string; personId: string | null; revoked: boolean }> }
+				this.roomSeats = { seats: j.seats ?? [] }
 			} catch {
 				/* leave the previous cache on a malformed response */
 			}
@@ -1081,7 +1081,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		}
 		const ok = await confirmAsync(
 			this.app,
-			'Rebuild the room from scratch? A new room key is generated and ALL old seats are revoked — every old invite stops working and each member must be re-invited. The ban list is kept. Use this for a suspected key leak, token rotation, or moving hosts.',
+			'Rebuild the room from scratch? A new room key is generated and ALL old seats are revoked — every old invite stops working and each member must be re-invited. Use this for a suspected key leak, token rotation, or moving hosts.',
 			{ yes: 'Rebuild', no: 'Cancel' },
 		)
 		if (!ok) return
@@ -1116,7 +1116,7 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		clearRoomSettings(this.settings, forgetContacts)
 		this.presenceSlots = []
 		this.presenceDiscovered.clear()
-		this.roomSeats = { seats: [], bans: [] }
+		this.roomSeats = { seats: [] }
 		void this.saveSettings()
 		// refresh the settings tab now (config is already cleared synchronously) so a
 		// kicked member who re-joined with a dead invite sees Create/Join immediately,
@@ -1153,11 +1153,6 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 
 	async revokeSeat(seatId: string): Promise<void> {
 		await this.adminPost('revoke', { seatId })
-		await this.refreshRoomSeats()
-	}
-
-	async unbanPerson(personId: string): Promise<void> {
-		await this.adminPost('unban', { personId })
 		await this.refreshRoomSeats()
 	}
 

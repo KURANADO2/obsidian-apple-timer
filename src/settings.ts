@@ -227,12 +227,11 @@ export interface SettingsHost extends Plugin {
 	copyInviteString?(): Promise<string | null>
 	rebuildRoomFlow?(): Promise<void>
 	leaveRoom?(): Promise<void>
-	/** owner-only seat administration (room-ux spec §6.4/§6.5) */
+	/** owner-only seat administration (room-ux spec §6.4/§6.5, kick model B) */
 	kickMember?(personId: string): Promise<void>
 	revokeSeat?(seatId: string): Promise<void>
-	unbanPerson?(personId: string): Promise<void>
-	/** cached admin/seats roster for the owner's member list (unbound seats + bans) */
-	getRoomSeats?(): { seats: Array<{ seatId: string; personId: string | null; revoked: boolean }>; bans: string[] }
+	/** cached admin/seats roster for the owner's member list (unbound seats) */
+	getRoomSeats?(): { seats: Array<{ seatId: string; personId: string | null; revoked: boolean }> }
 	isOwner?(): boolean
 	testPresenceConnection?(): Promise<'ok' | 'unreachable' | 'unconfigured'>
 }
@@ -586,12 +585,12 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 							else delete this.s.copyPeerLogFrom[member.personId]
 						})
 						if (owner) {
-							// owner ✕ = real kick (room-ux spec §6.5): revoke all seats + ban identity
+							// owner ✕ = real kick (model B): revoke all seats, no ban — a fresh invite lets them return
 							setting.addButton((button) =>
-								button.setIcon('x').setTooltip('Remove from room: revoke their seats and ban their identity').onClick(() => {
+								button.setIcon('x').setTooltip('Remove from room: revoke all their seats').onClick(() => {
 									new ConfirmModal(
 										this.app,
-										`Remove ${label} from the room? This revokes all their seats and bans their identity; other members are unaffected. Note: if you sent them more than one invite, an unused invite stays usable for 7 days — they could re-register, or watch silently via an unbound seat. Send each person only one invite, and watch the roster's unbound-seat rows (or rebuild the room).`,
+										`Remove ${label} from the room? This revokes all their seats and deletes their slots; other members are unaffected. They can rejoin if you send them a new invite. Note: an unused invite you already sent them stays usable for 7 days — send each person only one invite. To lock them out for good, rebuild the room (revokes every seat and rotates the key).`,
 										{ yes: 'Remove', no: 'Cancel' },
 										() => { void this.host.kickMember?.(member.personId).then(() => this.update()) }
 									).open()
@@ -620,9 +619,9 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 					},
 				}
 			})
-		// owner roster admin rows (room-ux spec §6.5): unbound seats + banned identities
+		// owner roster admin rows (room-ux spec §6.5, model B): unbound seats only — no ban rows
 		if (owner) {
-			const roster = this.host.getRoomSeats?.() ?? { seats: [], bans: [] }
+			const roster = this.host.getRoomSeats?.() ?? { seats: [] }
 			for (const seat of roster.seats) {
 				if (seat.personId !== null || seat.revoked) continue
 				const short = seat.seatId.slice(-4)
@@ -635,20 +634,6 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						setting.addButton((button) => button.setIcon('x').setTooltip('Revoke this seat').onClick(() => {
 							new ConfirmModal(this.app, `Revoke seat …${short}? It can no longer read or write the room.`, { yes: 'Revoke', no: 'Cancel' },
 								() => { void this.host.revokeSeat?.(seat.seatId).then(() => this.update()) }).open()
-						}))
-					},
-				})
-			}
-			for (const personId of roster.bans) {
-				const short = personId.slice(-4)
-				const name = `Banned …${short}`
-				const desc = 'Blocked from the room'
-				rows.push({
-					name, desc,
-					render: (setting: Setting) => {
-						setting.setName(name).setDesc(desc)
-						setting.addButton((button) => button.setButtonText('Allow again').setTooltip('Unban this identity so a new invite can register').onClick(() => {
-							void this.host.unbanPerson?.(personId).then(() => this.update())
 						}))
 					},
 				})

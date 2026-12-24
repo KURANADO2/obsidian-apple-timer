@@ -4,9 +4,9 @@ import { ConfirmModal, confirmAsync } from '../src/ui/confirmModal'
 
 /** capture the ConfirmModal instance confirmAsync creates, without opening real UI */
 function capture() {
-	let modal: any = null
-	const spy = vi.spyOn(ConfirmModal.prototype, 'open').mockImplementation(function (this: any) { modal = this })
-	return { get: () => modal, restore: () => spy.mockRestore() }
+	const spy = vi.spyOn(ConfirmModal.prototype, 'open').mockImplementation(() => {})
+	// mock.instances[0] is the `this` of the first open() call — the modal confirmAsync created
+	return { get: () => spy.mock.instances[0] as any, restore: () => spy.mockRestore() }
 }
 
 describe('confirmAsync (modal promise resolves on decision, not on open)', () => {

@@ -16,19 +16,19 @@ vi.mock('../src/ui/confirmModal', () => ({
 }))
 import { ConfirmModal } from '../src/ui/confirmModal'
 
-function makeTab(opts: { configured?: boolean; owner?: boolean; members?: Array<{ personId: string; name: string }>; seats?: { seats: Array<{ seatId: string; personId: string | null; revoked: boolean }>; bans: string[] } } = {}) {
+function makeTab(opts: { configured?: boolean; owner?: boolean; members?: Array<{ personId: string; name: string }>; seats?: { seats: Array<{ seatId: string; personId: string | null; revoked: boolean }> } } = {}) {
 	const settings = structuredClone(DEFAULT_SETTINGS)
 	if (opts.configured) { settings.relayUrl = 'http://relay:8787'; settings.roomToken = 'tok'; settings.roomKey = 'k'; settings.seatId = 's'; settings.seatSecret = 'ss'; settings.seatTicket = '1.m' }
 	if (opts.owner) settings.ownerToken = 'owner'
 	const spies = {
 		createRoomFlow: vi.fn(async () => {}), joinRoomFlow: vi.fn(async () => {}),
 		copyInviteString: vi.fn(async () => 'invite'), rebuildRoomFlow: vi.fn(async () => {}), leaveRoom: vi.fn(async () => {}),
-		kickMember: vi.fn(async () => {}), revokeSeat: vi.fn(async () => {}), unbanPerson: vi.fn(async () => {}),
+		kickMember: vi.fn(async () => {}), revokeSeat: vi.fn(async () => {}),
 	}
 	const host = {
 		settings, saveSettings: vi.fn(async () => {}),
 		getPresenceMembers: () => opts.members ?? [],
-		getRoomSeats: () => opts.seats ?? { seats: [], bans: [] },
+		getRoomSeats: () => opts.seats ?? { seats: [] },
 		isOwner: () => settings.ownerToken !== '',
 		...spies,
 	} as unknown as SettingsHost
@@ -101,6 +101,7 @@ describe('member X semantics: owner kicks, non-owner forgets', () => {
 		await x.clickCb()
 		const modal = (ConfirmModal as any).last
 		expect(modal.text).toContain('7 days')
+		expect(modal.text).not.toMatch(/ban/i)
 		modal.onYes()
 		expect(spies.kickMember).toHaveBeenCalledWith('p-abcd')
 	})
@@ -115,25 +116,28 @@ describe('member X semantics: owner kicks, non-owner forgets', () => {
 	})
 })
 
-describe('owner roster rows (unbound seats + bans)', () => {
-	test('unbound seat row revokes; banned row allows again', async () => {
-		const seats = { seats: [{ seatId: 'seatabcd', personId: null, revoked: false }], bans: ['banwxyz'] }
+describe('owner roster rows (unbound seats only, no ban rows)', () => {
+	test('unbound seat row revokes; no Banned row or Allow again button anywhere', async () => {
+		// legacy bans in a stale host cache must not resurrect ban rows (model B)
+		const seats = { seats: [{ seatId: 'seatabcd', personId: null, revoked: false }], bans: ['banwxyz'] } as any
 		const { tab, spies } = makeTab({ configured: true, owner: true, seats })
 		const names = rows(tab).map((d: any) => d.name)
 		expect(names.some((n: string) => n.startsWith('Unbound seat'))).toBe(true)
-		expect(names.some((n: string) => n.startsWith('Banned'))).toBe(true)
+		expect(names.some((n: string) => n.startsWith('Banned'))).toBe(false)
 		const unboundName = names.find((n: string) => n.startsWith('Unbound seat'))
 		const x = buttons(renderRow(tab, unboundName)).find((b) => b.icon === 'x')
 		await x.clickCb()
 		;(ConfirmModal as any).last.onYes()
 		expect(spies.revokeSeat).toHaveBeenCalledWith('seatabcd')
-		const bannedName = names.find((n: string) => n.startsWith('Banned'))
-		const allow = buttons(renderRow(tab, bannedName)).find((b) => b.buttonText === 'Allow again')
-		await allow.clickCb()
-		expect(spies.unbanPerson).toHaveBeenCalledWith('banwxyz')
+		for (const d of rows(tab)) {
+			if (typeof d.render !== 'function') continue
+			const setting = new Setting({} as any)
+			d.render(setting, {} as any)
+			expect(buttons(setting).some((b) => b.buttonText === 'Allow again')).toBe(false)
+		}
 	})
 	test('non-owner sees no roster admin rows', () => {
-		const seats = { seats: [{ seatId: 'seatabcd', personId: null, revoked: false }], bans: ['banwxyz'] }
+		const seats = { seats: [{ seatId: 'seatabcd', personId: null, revoked: false }] }
 		const { tab } = makeTab({ configured: true, owner: false, seats })
 		const names = rows(tab).map((d: any) => d.name)
 		expect(names.some((n: string) => n.startsWith('Unbound seat'))).toBe(false)
