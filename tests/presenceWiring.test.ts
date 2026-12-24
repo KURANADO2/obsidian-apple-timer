@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest'
-import { seatHeaders, probeRelay, makeSeatInvite, remoteKick, revokeAllSeats } from '../src/presence/roomActions'
+import { seatHeaders, probeRelay, makeSeatInvite, remoteKick, revokeAllSeats, clearRoomSettings } from '../src/presence/roomActions'
 import { parsePairingStringV2, base64UrlDecode } from '../src/presence/protocol'
 import { generateRoomKey } from '../src/presence/crypto'
+import { DEFAULT_SETTINGS } from '../src/settings'
 import type { PresenceHttp, HttpResult, SeatCredentials } from '../src/presence/client'
 
 class FakeHttp implements PresenceHttp {
@@ -86,5 +87,44 @@ describe('revokeAllSeats (rebuild must abort if revocation cannot be completed)'
 			? { status: 200, body: JSON.stringify({ seats: [{ seatId: 's1', revoked: false }] }) }
 			: { status: 0, body: '' })
 		expect(await revokeAllSeats(http, 'http://relay:8787', 'owner')).toBe(false)
+	})
+})
+
+describe('clearRoomSettings (leave / kicked clean slate)', () => {
+	function configured() {
+		const s = structuredClone(DEFAULT_SETTINGS)
+		Object.assign(s, { relayUrl: 'u', roomToken: 't', roomKey: 'k', ownerToken: 'o', seatId: 's', seatSecret: 'ss', seatTicket: '1.m' })
+		s.knownContacts = { p: 'A' }
+		s.shareTitleWith = { p: true }
+		s.shareRecordsWith = { p: true }
+		s.copyPeerLogFrom = { p: true }
+		return s
+	}
+	test('clears all room config fields', () => {
+		const s = configured()
+		clearRoomSettings(s, true)
+		expect(s.relayUrl).toBe('')
+		expect(s.roomToken).toBe('')
+		expect(s.roomKey).toBe('')
+		expect(s.ownerToken).toBe('')
+		expect(s.seatId).toBe('')
+		expect(s.seatSecret).toBe('')
+		expect(s.seatTicket).toBe('')
+	})
+	test('forgetContacts=true clears contacts and every sharing opt-in', () => {
+		const s = configured()
+		clearRoomSettings(s, true)
+		expect(s.knownContacts).toEqual({})
+		expect(s.shareTitleWith).toEqual({})
+		expect(s.shareRecordsWith).toEqual({})
+		expect(s.copyPeerLogFrom).toEqual({})
+	})
+	test('forgetContacts=false keeps contacts and opt-ins (credential-error disconnect)', () => {
+		const s = configured()
+		clearRoomSettings(s, false)
+		expect(s.relayUrl).toBe('')
+		expect(s.knownContacts).toEqual({ p: 'A' })
+		expect(s.shareTitleWith).toEqual({ p: true })
+		expect(s.copyPeerLogFrom).toEqual({ p: true })
 	})
 })
