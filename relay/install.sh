@@ -247,9 +247,11 @@ cat <<EOF
             that invite to each member (one invite per person).
     Member: enable Presence -> Join a room -> paste the invite string you received.
 
-  Removing someone: click the X next to their name (owner only) — it revokes their
-  seats and bans their identity directly, no server re-run needed. Send each person
-  only ONE invite: an unused spare invite stays usable for 7 days.
+  Removing someone: click the X next to their name (owner only) — it revokes all
+  their seats directly, no server re-run needed. To let them back in, just Copy a
+  new invite string and send it. Send each person only ONE invite: an unused spare
+  stays usable for 7 days — a removed person could use it to return on their own.
+  Rebuild the room to revoke every seat and rotate the key.
 
   BREAKING UPGRADE: this relay is encrypted-only and seat-authenticated. Upgrade the
   relay FIRST (re-run this script), then upgrade every member's plugin, then the owner
