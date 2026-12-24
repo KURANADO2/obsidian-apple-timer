@@ -253,38 +253,46 @@ describe('presence, members, pairing, restore (task 4)', () => {
 		])
 	})
 
-	test('Presence has 7 control rows plus the Room token / Room key / Create encrypted room render rows', () => {
+	test('Presence has 6 control rows plus Create a room / Join a room render rows (unconfigured)', () => {
 		const { tab } = makeTab()
 		const presence = tab.getSettingDefinitions().find((d: any) => d.heading === 'Presence') as any
 		const controls = presence.items.filter((d: any) => d.control)
 		expect(controls.map((d: any) => ({ name: d.name, type: d.control.type, key: d.control.key }))).toEqual([
 			{ name: 'Enable presence', type: 'toggle', key: 'enablePresence' },
-			{ name: 'Relay URL', type: 'text', key: 'relayUrl' },
 			{ name: 'Display name', type: 'text', key: 'presenceName' },
 			{ name: 'Let peers see my status', type: 'toggle', key: 'broadcastMyPresence' },
 			{ name: 'Show peers in my panel', type: 'toggle', key: 'watchPeers' },
 			{ name: 'Receive focus-together invites', type: 'toggle', key: 'receiveInvites' },
 			{ name: 'Poll interval', type: 'dropdown', key: 'pollIntervalSec' },
 		])
-		const token = presence.items.find((d: any) => d.name === 'Room token')
-		expect(typeof token.render).toBe('function')
-		expect(token.control).toBeUndefined()
-		// E2E (design 2026-12-23): Room key + Create encrypted room are render rows too
-		const roomKey = presence.items.find((d: any) => d.name === 'Room key')
-		expect(typeof roomKey.render).toBe('function')
-		expect(roomKey.control).toBeUndefined()
-		const create = presence.items.find((d: any) => d.name === 'Create encrypted room')
-		expect(typeof create.render).toBe('function')
-		expect(create.control).toBeUndefined()
+		// room-ux spec §6.6: unconfigured shows the create/join split, no flat token/key rows
+		for (const name of ['Create a room', 'Join a room']) {
+			const row = presence.items.find((d: any) => d.name === name)
+			expect(typeof row.render).toBe('function')
+			expect(row.control).toBeUndefined()
+		}
+		expect(presence.items.some((d: any) => d.name === 'Room token')).toBe(false)
+		expect(presence.items.some((d: any) => d.name === 'Room key')).toBe(false)
+		expect(presence.items.some((d: any) => d.name === 'Relay URL')).toBe(false)
 	})
 
-	test('row counts: 46 fixed rows with empty roster, 47 with two members; pairing ends members group, Restore ends tab', () => {
+	test('configured Presence shows a Room card render row instead of create/join', () => {
+		const { tab, host } = makeTab()
+		host.settings.relayUrl = 'http://relay:8787'
+		host.settings.roomToken = 'tok'
+		const presence = tab.getSettingDefinitions().find((d: any) => d.heading === 'Presence') as any
+		const card = presence.items.find((d: any) => d.name === 'Room')
+		expect(typeof card.render).toBe('function')
+		expect(presence.items.some((d: any) => d.name === 'Create a room')).toBe(false)
+	})
+
+	test('row counts: 44 fixed rows with empty roster, 45 with two members; pairing ends members group, Restore ends tab', () => {
 		const empty = makeTab()
-		expect(fullRows(empty.tab)).toHaveLength(46)
-		expect(controlDefs(empty.tab)).toHaveLength(33)
+		expect(fullRows(empty.tab)).toHaveLength(44)
+		expect(controlDefs(empty.tab)).toHaveLength(32)
 
 		const two = makeTab([{ personId: 'p-abcd', name: 'Alice' }, { personId: 'p-wxyz', name: '' }])
-		expect(fullRows(two.tab)).toHaveLength(47)
+		expect(fullRows(two.tab)).toHaveLength(45)
 
 		const defs = two.tab.getSettingDefinitions() as any[]
 		const membersGroup = defs.find((d: any) => d.heading === 'Room members')
@@ -304,14 +312,14 @@ describe('presence, members, pairing, restore (task 4)', () => {
 
 		const empty = makeTab()
 		const emptyState = fullRows(empty.tab).find((d: any) => d.name === '' && d.desc)
-		expect(emptyState.desc).toBe('Peers appear here after they connect, or paste a pairing string to add one')
+		expect(emptyState.desc).toBe('Peers appear here after they connect, or paste an invite string to add one')
 	})
 
 	test('pairing row has empty name with search aliases; Restore row keeps its name', () => {
 		const { tab } = makeTab()
 		const pairing = fullRows(tab).find((d: any) => d.aliases)
 		expect(pairing.name).toBe('')
-		expect(pairing.aliases).toEqual(['pairing', 'copy pairing string', 'paste pairing string', 'test connection'])
+		expect(pairing.aliases).toEqual(['pairing', 'copy pairing string', 'paste pairing string', 'paste invite string', 'test connection', 'invite'])
 		expect(fullRows(tab).some((d: any) => d.name === 'Restore default settings')).toBe(true)
 	})
 
@@ -406,18 +414,16 @@ describe('presence, members, pairing, restore (task 4)', () => {
 			['Cycle display', "How the current cycle's progress is drawn"],
 			['Author name', 'Optional. Written as the author field in log records (for shared-vault setups)'],
 			['Enable presence', 'Show live focus status between people who connect to the same self-hosted relay. OFF = zero network requests — no packets, no timers'],
-			['Relay URL', 'Your self-hosted relay, e.g. https://relay.example.ts.net or http://100.x.y.z:8787 — run relay/apple-presence-relay.mjs on any always-on machine (see relay/README.md). Encrypted rooms need RELAY_MODE=encrypted on the relay'],
-			['Room token', 'Shared room token — anyone holding it can read and write the room'],
-			['Room key', 'End-to-end encryption key for this room — leave empty for a plaintext room. With a key set, the relay only ever sees ciphertext (it must run with RELAY_MODE=encrypted). To remove someone: rotate the relay token (RELAY_ROTATE=1 install.sh), then create a new encrypted room and re-invite everyone'],
-			['Create encrypted room', 'Generates a fresh room key and copies a pairing string — send it to your members. The relay must run with RELAY_MODE=encrypted; everyone pastes the pairing string to join'],
-			['Display name', 'Shown to peers. Falls back to Author name, then "Anonymous". Importing a pairing string never changes this'],
+			['Create a room', 'Paste the setup string S printed by install.sh on your server. S is owner-only — never share it with members'],
+			['Join a room', 'Paste the invite string the room owner sent you'],
+			['Display name', 'Shown to peers. Falls back to Author name, then "Anonymous". Importing an invite string never changes this'],
 			['Let peers see my status', 'Turn off to watch without being seen — this device stops broadcasting entirely'],
 			['Show peers in my panel', 'Turn off to be seen without watching — hides the Peers section'],
 			['Receive focus-together invites', 'Show invitations to start a focus session together with the room. Requires broadcasting and watching peers to be on. Turning this off only affects new invitations — a countdown you already joined runs on; use Leave to exit'],
 			['Poll interval', 'How often presence is exchanged with the relay'],
-			['', 'Peers appear here after they connect, or paste a pairing string to add one'],
+			['', 'Peers appear here after they connect, or paste an invite string to add one'],
 			['', undefined],
-			['Restore default settings', 'Reset timers, automation, logging, stats, task linking, sound, appearance and presence switches to their defaults. Author name, display name, relay URL, room token, room key, contacts and sharing choices are kept'],
+			['Restore default settings', 'Reset timers, automation, logging, stats, task linking, sound, appearance and presence switches to their defaults. Author name, display name, relay URL, room token, room key, owner token, seat credential, contacts and sharing choices are kept'],
 		]
 		const actual = fullRows(tab).map((d: any) => [d.name, d.desc])
 		expect(actual).toEqual(expected)

@@ -1136,3 +1136,10 @@ body.theme-dark .at-twig {
 	outline: 2px solid var(--text-accent);
 	outline-offset: 2px;
 }
+
+/* room-ux setup modal: manual URL/token fallback fields stack full-width */
+.at-setup-field {
+	display: block;
+	width: 100%;
+	margin-bottom: 4px;
+}

@@ -85,10 +85,13 @@ export class DropdownComponent extends BaseComponent {
 
 export class ButtonComponent extends BaseComponent {
 	destructive = false
+	buttonText = ''
+	icon = ''
+	tooltip = ''
 	clickCb: ((evt?: MouseEvent) => any) | null = null
-	setButtonText(_t: string): this { return this }
-	setIcon(_i: string): this { return this }
-	setTooltip(_t: string): this { return this }
+	setButtonText(_t: string): this { this.buttonText = _t; return this }
+	setIcon(_i: string): this { this.icon = _i; return this }
+	setTooltip(_t: string): this { this.tooltip = _t; return this }
 	setCta(): this { return this }
 	setDestructive(): this { this.destructive = true; return this }
 	onClick(_cb: (evt?: MouseEvent) => any): this { this.clickCb = _cb; return this }

@@ -5,12 +5,8 @@ import {
 	base64UrlEncode,
 	base64UrlEncodeBytes,
 	buildPresenceMessage,
-	formatPairingString,
 	formatPairingStringV2,
-	pairingImportDecision,
-	parsePairingString,
 	parsePairingStringV2,
-	parseRoomState,
 	parseRoomStateV2,
 	splitForSealing,
 	assembleMemberV2,
@@ -58,6 +54,7 @@ function v2RoomJson(payloads: string[]): string {
 			device: 'desktop',
 			seenAt: 999_000,
 			payload,
+			seatId: `seat${i}`,
 		})),
 	}
 	return JSON.stringify(room)
@@ -70,6 +67,7 @@ describe('parseRoomStateV2', () => {
 		expect(room?.v).toBe(2)
 		expect(room?.members.length).toBe(2)
 		expect(room?.members[0].payload).toBe('AAAA')
+		expect(room?.members[0].seatId).toBe('seat0')
 	})
 	test('rejects any off-shape member entirely', () => {
 		const good = JSON.parse(v2RoomJson(['AAAA', 'BBBB'])) as RoomStateV2
@@ -114,7 +112,6 @@ describe('split → seal → open → assemble', () => {
 		expect(m.presence.invite).toEqual({ id: 'inv1', startAtMs: 500_000, focusMs: 1_500_000 })
 		expect(m.presence.joined).toBe('inv0')
 		expect(m.presence.synced).toBe('inv0')
-		// private: only the entry addressed to me survives, with title + recs
 		expect(m.private?.title).toBe('写「苹果钟」设计🍎')
 		expect(m.private?.recs?.length).toBe(1)
 		expect(JSON.stringify(m.private)).not.toContain('other')
@@ -138,95 +135,25 @@ describe('split → seal → open → assemble', () => {
 	})
 })
 
-describe('pairing string v2', () => {
-	const validV2 = { url: 'https://r.example', token: 't', personId: 'p', name: 'n', key: generateRoomKey() }
+describe('pairing string v2 (seat era)', () => {
+	const validV2 = {
+		url: 'https://r.example', token: 't', personId: 'p', name: 'n', key: generateRoomKey(),
+		seatId: 'abcd1234abcd1234', seatSecret: 'c2VjcmV0', ticket: '1766500000000.mac',
+	}
 
-	test('round-trip carries the key', () => {
+	test('round-trip carries the key and seat credential', () => {
 		expect(parsePairingStringV2(formatPairingStringV2(validV2))).toEqual(validV2)
 	})
-	test('strict rejects: missing key, 31-byte key, javascript URL, garbage', () => {
-		const noKey = PAIRING_PREFIX_V2 + base64UrlEncode(JSON.stringify({ url: 'https://r', token: 't', personId: 'p', name: 'n' }))
+	test('strict rejects: missing key, 31-byte key, javascript URL, garbage, missing seat', () => {
+		const noKey = PAIRING_PREFIX_V2 + base64UrlEncode(JSON.stringify({ url: 'https://r', token: 't', personId: 'p', name: 'n', seatId: 's', seatSecret: 'x', ticket: '1.m' }))
 		expect(parsePairingStringV2(noKey)).toBeNull()
 		expect(parsePairingStringV2(formatPairingStringV2({ ...validV2, key: base64UrlEncodeBytes(new Uint8Array(31)) }))).toBeNull()
 		expect(parsePairingStringV2(formatPairingStringV2({ ...validV2, url: 'javascript:alert(1)' }))).toBeNull()
 		expect(parsePairingStringV2(PAIRING_PREFIX_V2 + '!!!')).toBeNull()
 		expect(parsePairingStringV2(formatPairingStringV2({ ...validV2, token: '' }))).toBeNull()
+		expect(parsePairingStringV2(formatPairingStringV2({ ...validV2, seatId: '' }))).toBeNull()
 	})
-	test('v1 parser rejects v2 prefix and vice versa', () => {
-		expect(parsePairingString(formatPairingStringV2(validV2))).toBeNull()
-		expect(parsePairingStringV2(formatPairingString({ url: 'https://r', token: 't', personId: 'p', name: 'n' }))).toBeNull()
-	})
-})
-
-describe('pairingImportDecision', () => {
-	const encrypted = { relayUrl: 'u', roomToken: 't', roomKey: 'k' }
-	const plaintext = { relayUrl: 'u', roomToken: 't', roomKey: '' }
-	const unconfigured = { relayUrl: '', roomToken: '', roomKey: '' }
-
-	test('unconfigured + v2: no diff prompt, but upgrade notice', () => {
-		expect(pairingImportDecision(unconfigured, { url: 'u', token: 't', key: 'k' })).toEqual({ differs: false, modeChange: 'upgrade' })
-	})
-	test('encrypted + v1 same url/token: differs (key cleared), downgrade', () => {
-		expect(pairingImportDecision(encrypted, { url: 'u', token: 't' })).toEqual({ differs: true, modeChange: 'downgrade' })
-	})
-	test('encrypted + identical v2: no change', () => {
-		expect(pairingImportDecision(encrypted, { url: 'u', token: 't', key: 'k' })).toEqual({ differs: false, modeChange: null })
-	})
-	test('plaintext + v2: differs and upgrade', () => {
-		expect(pairingImportDecision(plaintext, { url: 'u', token: 't', key: 'k' })).toEqual({ differs: true, modeChange: 'upgrade' })
-	})
-	test('plaintext + identical v1: no change', () => {
-		expect(pairingImportDecision(plaintext, { url: 'u', token: 't' })).toEqual({ differs: false, modeChange: null })
-	})
-	test('encrypted + v2 different key: differs, no mode change', () => {
-		expect(pairingImportDecision(encrypted, { url: 'u', token: 't', key: 'k2' })).toEqual({ differs: true, modeChange: null })
-	})
-	test('key-only state (Create encrypted room before relay config) + v1 paste must prompt, never silently clear the key', () => {
-		// reachable via the settings flow: Create encrypted room first, relay URL/token still empty
-		const keyOnly = { relayUrl: '', roomToken: '', roomKey: 'k' }
-		expect(pairingImportDecision(keyOnly, { url: 'u', token: 't' })).toEqual({ differs: true, modeChange: 'downgrade' })
-	})
-})
-
-describe('v1 parseRoomState byte-identical after refactor', () => {
-	test('v1 response with private.recs parses to the same shape as before', () => {
-		const roomJson = JSON.stringify({
-			v: 1,
-			relayNow: 1_000_000,
-			members: [{
-				id: 'p.dev1',
-				personId: 'p',
-				device: 'desktop',
-				seenAt: 999_000,
-				presence: {
-					name: 'n', phase: 'focus', running: true, remainingMs: 5, cycleIndex: 0,
-					today: { count: 1, minutes: 25 },
-					invite: { id: 'i', startAtMs: 1, focusMs: 2 },
-				},
-				private: {
-					title: 't', task: 'k',
-					recs: [{ startMs: 1, endMs: 2, durMin: 25, status: 'done', kind: 'focus', title: 'rt' }],
-				},
-			}],
-		})
-		expect(parseRoomState(roomJson)).toEqual({
-			v: 1,
-			relayNow: 1_000_000,
-			members: [{
-				id: 'p.dev1',
-				personId: 'p',
-				device: 'desktop',
-				seenAt: 999_000,
-				presence: {
-					name: 'n', phase: 'focus', running: true, remainingMs: 5, cycleIndex: 0,
-					today: { count: 1, minutes: 25 },
-					invite: { id: 'i', startAtMs: 1, focusMs: 2 },
-				},
-				private: {
-					title: 't', task: 'k',
-					recs: [{ startMs: 1, endMs: 2, durMin: 25, status: 'done', kind: 'focus', title: 'rt' }],
-				},
-			}],
-		})
+	test('v2 parser rejects the v1 prefix', () => {
+		expect(parsePairingStringV2('apple-presence:v1:' + base64UrlEncode(JSON.stringify({ url: 'https://r', token: 't', personId: 'p', name: 'n' })))).toBeNull()
 	})
 })

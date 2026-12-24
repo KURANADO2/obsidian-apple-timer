@@ -2,7 +2,6 @@ import { App, Notice, Plugin, PluginSettingTab } from 'obsidian'
 import type { Setting, SettingDefinitionControl, SettingDefinitionItem, SettingDefinitionRender } from 'obsidian'
 import type { TaskAppleStyle } from './records/badges'
 import { forgetContact } from './presence/protocol'
-import { generateRoomKey, isValidRoomKey } from './presence/crypto'
 import { ConfirmModal } from './ui/confirmModal'
 import {
 	AUDIO_EXTENSIONS,
@@ -97,8 +96,15 @@ export interface Settings {
 	enablePresence: boolean
 	relayUrl: string
 	roomToken: string
-	/** E2E room key (base64url 32 bytes); empty = plaintext v1 room (design 2026-12-23 §6.4) */
+	/** E2E room key (base64url 32 bytes); encrypted-only — empty = unconfigured (room-ux spec) */
 	roomKey: string
+	/** owner credential (room-ux spec §6.1): non-empty = this vault is the room owner.
+	 *  Lives only in the owner's data.json and the setup string S — never in an invite. */
+	ownerToken: string
+	/** this vault's seat credential (room-ux spec §6.1), sent as X-Seat-* headers */
+	seatId: string
+	seatSecret: string
+	seatTicket: string
 	presenceName: string
 	broadcastMyPresence: boolean
 	watchPeers: boolean
@@ -158,6 +164,10 @@ export const DEFAULT_SETTINGS: Settings = {
 	relayUrl: '',
 	roomToken: '',
 	roomKey: '',
+	ownerToken: '',
+	seatId: '',
+	seatSecret: '',
+	seatTicket: '',
 	presenceName: '',
 	broadcastMyPresence: true,
 	watchPeers: true,
@@ -183,6 +193,10 @@ export function resetToDefaults(current: Settings): Settings {
 		relayUrl: current.relayUrl,
 		roomToken: current.roomToken,
 		roomKey: current.roomKey,
+		ownerToken: current.ownerToken,
+		seatId: current.seatId,
+		seatSecret: current.seatSecret,
+		seatTicket: current.seatTicket,
 		knownContacts: { ...current.knownContacts },
 		shareTitleWith: { ...current.shareTitleWith },
 		shareRecordsWith: { ...current.shareRecordsWith },
@@ -206,9 +220,20 @@ export interface SettingsHost extends Plugin {
 	previewSound?(phase?: SoundPhase): Promise<void>
 	/** person-level roster for the Presence member list: contacts ∪ discovered */
 	getPresenceMembers?(): Array<{ personId: string; name: string }>
-	/** returns the copied string, or null when relay URL/token are not configured */
-	copyPairingString?(): Promise<string | null>
-	pastePairingString?(): Promise<void>
+	/** room-ux spec §6.6: create from setup string S / join from invite string I */
+	createRoomFlow?(): Promise<void>
+	joinRoomFlow?(): Promise<void>
+	/** owner generates a fresh per-person invite (returns the copied string, or null when not owner/configured) */
+	copyInviteString?(): Promise<string | null>
+	rebuildRoomFlow?(): Promise<void>
+	leaveRoom?(): Promise<void>
+	/** owner-only seat administration (room-ux spec §6.4/§6.5) */
+	kickMember?(personId: string): Promise<void>
+	revokeSeat?(seatId: string): Promise<void>
+	unbanPerson?(personId: string): Promise<void>
+	/** cached admin/seats roster for the owner's member list (unbound seats + bans) */
+	getRoomSeats?(): { seats: Array<{ seatId: string; personId: string | null; revoked: boolean }>; bans: string[] }
+	isOwner?(): boolean
 	testPresenceConnection?(): Promise<'ok' | 'unreachable' | 'unconfigured'>
 }
 
@@ -448,76 +473,8 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						'Show live focus status between people who connect to the same self-hosted relay. '
 						+ 'OFF = zero network requests — no packets, no timers',
 						'enablePresence'),
-					this.textDef('Relay URL',
-						'Your self-hosted relay, e.g. https://relay.example.ts.net or http://100.x.y.z:8787 — '
-						+ 'run relay/apple-presence-relay.mjs on any always-on machine (see relay/README.md). '
-						+ 'Encrypted rooms need RELAY_MODE=encrypted on the relay',
-						'relayUrl', 'https://relay.example.ts.net'),
-					{
-						name: 'Room token',
-						desc: 'Shared room token — anyone holding it can read and write the room',
-						render: (setting: Setting) => {
-							setting.setName('Room token').setDesc('Shared room token — anyone holding it can read and write the room')
-							setting.addText((text) => {
-								text.setPlaceholder('Paste token').setValue(this.s.roomToken).onChange(async (value) => {
-									this.s.roomToken = value.trim()
-									await this.save()
-								})
-								// masked like a password (design §10)
-								text.inputEl.type = 'password'
-							})
-						},
-					},
-					{
-						name: 'Room key',
-						desc: 'End-to-end encryption key for this room — leave empty for a plaintext room. '
-							+ 'With a key set, the relay only ever sees ciphertext (it must run with RELAY_MODE=encrypted). '
-							+ 'To remove someone: rotate the relay token (RELAY_ROTATE=1 install.sh), then create a new encrypted room and re-invite everyone',
-						render: (setting: Setting) => {
-							setting.setName('Room key').setDesc(
-								'End-to-end encryption key for this room — leave empty for a plaintext room. '
-								+ 'With a key set, the relay only ever sees ciphertext (it must run with RELAY_MODE=encrypted). '
-								+ 'To remove someone: rotate the relay token (RELAY_ROTATE=1 install.sh), then create a new encrypted room and re-invite everyone'
-							)
-							setting.addText((text) => {
-								text.setPlaceholder('Leave empty for a plaintext room').setValue(this.s.roomKey).onChange(async (value) => {
-									const trimmed = value.trim()
-									if (trimmed !== '' && !isValidRoomKey(trimmed)) {
-										new Notice('Invalid room key — paste the key from a pairing string')
-										text.setValue(this.s.roomKey)
-										return
-									}
-									this.s.roomKey = trimmed
-									await this.save()
-								})
-								text.inputEl.type = 'password'
-							})
-						},
-					},
-					{
-						name: 'Create encrypted room',
-						desc: 'Generates a fresh room key and copies a pairing string — send it to your members. '
-							+ 'The relay must run with RELAY_MODE=encrypted; everyone pastes the pairing string to join',
-						render: (setting: Setting) => {
-							setting.setName('Create encrypted room').setDesc(
-								'Generates a fresh room key and copies a pairing string — send it to your members. '
-								+ 'The relay must run with RELAY_MODE=encrypted; everyone pastes the pairing string to join'
-							)
-							setting.addButton((button) =>
-								button.setButtonText('Create encrypted room').onClick(() => {
-									void (async () => {
-										this.s.roomKey = generateRoomKey()
-										await this.save()
-										const copied = await this.host.copyPairingString?.()
-										if (copied === null) new Notice('Room key created — set relay URL and room token, then copy the pairing string')
-										else new Notice('Encrypted room created — pairing string copied. Send it to your members. The relay must run with RELAY_MODE=encrypted')
-										this.update()
-									})()
-								})
-							)
-						},
-					},
-					this.textDef('Display name', 'Shown to peers. Falls back to Author name, then "Anonymous". Importing a pairing string never changes this', 'presenceName', 'Anonymous'),
+					...this.presenceRoomRows(),
+					this.textDef('Display name', 'Shown to peers. Falls back to Author name, then "Anonymous". Importing an invite string never changes this', 'presenceName', 'Anonymous'),
 					this.toggleDef('Let peers see my status', 'Turn off to watch without being seen — this device stops broadcasting entirely', 'broadcastMyPresence'),
 					this.toggleDef('Show peers in my panel', 'Turn off to be seen without watching — hides the Peers section', 'watchPeers'),
 					this.toggleDef('Receive focus-together invites', 'Show invitations to start a focus session together with the room. Requires broadcasting and watching peers to be on. Turning this off only affects new invitations — a countdown you already joined runs on; use Leave to exit', 'receiveInvites'),
@@ -534,126 +491,180 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 	}
 
 	/** person-level member rows (design §9.6): known contacts ∪ discovered peers */
+	/** Presence room rows (room-ux spec §6.6): unconfigured → Create/Join; configured → room card */
+	private presenceRoomRows(): SettingDefinitionRender[] {
+		const configured = this.s.relayUrl !== '' || this.s.roomToken !== ''
+		if (!configured) {
+			const createDesc = 'Paste the setup string S printed by install.sh on your server. S is owner-only — never share it with members'
+			const joinDesc = 'Paste the invite string the room owner sent you'
+			return [
+				{
+					name: 'Create a room',
+					desc: createDesc,
+					render: (setting: Setting) => {
+						setting.setName('Create a room').setDesc(createDesc)
+						setting.addButton((b) => b.setButtonText('Create a room').setCta().onClick(() => {
+							void this.host.createRoomFlow?.().then(() => this.update())
+						}))
+					},
+				},
+				{
+					name: 'Join a room',
+					desc: joinDesc,
+					render: (setting: Setting) => {
+						setting.setName('Join a room').setDesc(joinDesc)
+						setting.addButton((b) => b.setButtonText('Join a room').setCta().onClick(() => {
+							void this.host.joinRoomFlow?.().then(() => this.update())
+						}))
+					},
+				},
+			]
+		}
+		const owner = this.host.isOwner?.() ?? false
+		const hostLabel = this.s.relayUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '')
+		const desc = `${owner ? 'Owner' : 'Member'} · ${hostLabel}`
+		return [{
+			name: 'Room',
+			desc,
+			render: (setting: Setting) => {
+				setting.setName('Room').setDesc(desc)
+				if (owner) {
+					setting.addButton((b) => b.setButtonText('Copy invite string').setCta().onClick(() => {
+						void (async () => {
+							const copied = await this.host.copyInviteString?.()
+							if (copied === null) new Notice('Only the room owner can copy invite strings')
+							else if (copied !== undefined) new Notice('Invite copied — send it to one member. Send each person only one invite')
+						})()
+					}))
+					setting.addButton((b) => b.setButtonText('Rebuild room').onClick(() => {
+						void this.host.rebuildRoomFlow?.().then(() => this.update())
+					}))
+				}
+				setting.addButton((b) => b.setButtonText('Leave room').onClick(() => {
+					void this.host.leaveRoom?.().then(() => this.update())
+				}))
+			},
+		}]
+	}
+
 	private memberItems(): SettingDefinitionRender[] {
 		const members = this.host.getPresenceMembers?.() ?? []
-		if (members.length === 0) {
-			return [{
-				name: '',
-				desc: 'Peers appear here after they connect, or paste a pairing string to add one',
-				render: (setting: Setting) => {
-					setting.setDesc('Peers appear here after they connect, or paste a pairing string to add one')
-				},
-			}]
-		}
-		return members.map((member) => {
-			const label = member.name !== '' ? member.name : `member ${member.personId.slice(-4)}`
-			const desc = `personId …${member.personId.slice(-4)}`
-			return {
-				name: label,
-				desc,
-				render: (setting: Setting) => {
-					setting.setName(label).setDesc(desc)
-					// visible labels between the toggles: three bare switches in a row
-					// proved indistinguishable (user feedback 2026-12-09); tooltips stay
-					// as the long-form explanation. Each label+toggle lives in an
-					// inline-flex pair so the control can wrap whole pairs on narrow
-					// settings panels: Obsidian's @container (max-width:400px) stacking
-					// excludes .mod-toggle rows, so the control itself must wrap or the
-					// three pairs + reset button overflow the row.
-					setting.controlEl.addClass('at-member-control')
-					const addOptInPair = (text: string, tooltip: string, isOn: boolean, apply: (value: boolean) => void) => {
-						const pair = setting.controlEl.createSpan({ cls: 'at-toggle-pair' })
-						pair.createSpan({ text, cls: 'at-toggle-label' })
-						setting.addToggle((toggle) => {
-							toggle
-								.setTooltip(tooltip)
-								.setValue(isOn)
-								.onChange(async (value) => {
-									apply(value)
-									await this.save()
-								})
-							pair.appendChild(toggle.toggleEl)
-						})
-					}
-					addOptInPair(
-						'share my title',
-						'Share my title with them',
-						this.s.shareTitleWith[member.personId] === true,
-						(value) => {
+		const owner = this.host.isOwner?.() ?? false
+		const emptyDesc = 'Peers appear here after they connect, or paste an invite string to add one'
+		const rows: SettingDefinitionRender[] = members.length === 0
+			? [{ name: '', desc: emptyDesc, render: (setting: Setting) => { setting.setDesc(emptyDesc) } }]
+			: members.map((member) => {
+				const label = member.name !== '' ? member.name : `member ${member.personId.slice(-4)}`
+				const desc = `personId …${member.personId.slice(-4)}`
+				return {
+					name: label,
+					desc,
+					render: (setting: Setting) => {
+						setting.setName(label).setDesc(desc)
+						// visible labels between the toggles (user feedback 2026-12-09); each
+						// label+toggle lives in an inline-flex pair so the control wraps on
+						// narrow settings panels instead of overflowing the row.
+						setting.controlEl.addClass('at-member-control')
+						const addOptInPair = (text: string, tooltip: string, isOn: boolean, apply: (value: boolean) => void) => {
+							const pair = setting.controlEl.createSpan({ cls: 'at-toggle-pair' })
+							pair.createSpan({ text, cls: 'at-toggle-label' })
+							setting.addToggle((toggle) => {
+								toggle.setTooltip(tooltip).setValue(isOn).onChange(async (value) => { apply(value); await this.save() })
+								pair.appendChild(toggle.toggleEl)
+							})
+						}
+						addOptInPair('share my title', 'Share my title with them', this.s.shareTitleWith[member.personId] === true, (value) => {
 							if (value) this.s.shareTitleWith[member.personId] = true
 							else delete this.s.shareTitleWith[member.personId]
-						},
-					)
-					addOptInPair(
-						'share my records',
-						'Share my settled focus/break records with them',
-						this.s.shareRecordsWith[member.personId] === true,
-						(value) => {
+						})
+						addOptInPair('share my records', 'Share my settled focus/break records with them', this.s.shareRecordsWith[member.personId] === true, (value) => {
 							if (value) this.s.shareRecordsWith[member.personId] = true
 							else delete this.s.shareRecordsWith[member.personId]
-						},
-					)
-					addOptInPair(
-						'copy their records',
-						'Copy their settled records into my log file',
-						this.s.copyPeerLogFrom[member.personId] === true,
-						(value) => {
+						})
+						addOptInPair('copy their records', 'Copy their settled records into my log file', this.s.copyPeerLogFrom[member.personId] === true, (value) => {
 							if (value) this.s.copyPeerLogFrom[member.personId] = true
 							else delete this.s.copyPeerLogFrom[member.personId]
-						},
-					)
-					// reset button: visible only when there is something to reset (a
-					// contact registration or any opt-in). Discovered peers with no state
-					// stay button-free — there is nothing to clear. Resetting a peer who
-					// is live in the room leaves their row, fully unchecked (2026-12-10)
-					const hasState =
-						this.s.knownContacts[member.personId] !== undefined
-						|| this.s.shareTitleWith[member.personId] === true
-						|| this.s.shareRecordsWith[member.personId] === true
-						|| this.s.copyPeerLogFrom[member.personId] === true
-					if (hasState) {
-						setting.addButton((button) =>
-							button
-								.setIcon('x')
-								.setTooltip('Reset this person: drop the contact registration and turn every sharing choice off')
-								.onClick(() => {
+						})
+						if (owner) {
+							// owner ✕ = real kick (room-ux spec §6.5): revoke all seats + ban identity
+							setting.addButton((button) =>
+								button.setIcon('x').setTooltip('Remove from room: revoke their seats and ban their identity').onClick(() => {
 									new ConfirmModal(
 										this.app,
-										`Reset ${label}? The contact registration and every sharing choice with them are cleared. If they are currently in the room, their row stays with all choices off.`,
-										{ yes: 'Reset', no: 'Cancel' },
-										() => {
-											forgetContact(this.s, member.personId)
-											void this.save().then(() => this.update())
-										}
+										`Remove ${label} from the room? This revokes all their seats and bans their identity; other members are unaffected. Note: if you sent them more than one invite, an unused invite stays usable for 7 days — they could re-register, or watch silently via an unbound seat. Send each person only one invite, and watch the roster's unbound-seat rows (or rebuild the room).`,
+										{ yes: 'Remove', no: 'Cancel' },
+										() => { void this.host.kickMember?.(member.personId).then(() => this.update()) }
 									).open()
 								})
-						)
-					}
-				},
+							)
+						} else {
+							// non-owner ✕ = forget this contact locally (unchanged semantics)
+							const hasState =
+								this.s.knownContacts[member.personId] !== undefined
+								|| this.s.shareTitleWith[member.personId] === true
+								|| this.s.shareRecordsWith[member.personId] === true
+								|| this.s.copyPeerLogFrom[member.personId] === true
+							if (hasState) {
+								setting.addButton((button) =>
+									button.setIcon('x').setTooltip('Forget this contact: drop the registration and turn every sharing choice off').onClick(() => {
+										new ConfirmModal(
+											this.app,
+											`Forget ${label}? The contact registration and every sharing choice with them are cleared. If they are currently in the room, their row stays with all choices off.`,
+											{ yes: 'Forget', no: 'Cancel' },
+											() => { forgetContact(this.s, member.personId); void this.save().then(() => this.update()) }
+										).open()
+									})
+								)
+							}
+						}
+					},
+				}
+			})
+		// owner roster admin rows (room-ux spec §6.5): unbound seats + banned identities
+		if (owner) {
+			const roster = this.host.getRoomSeats?.() ?? { seats: [], bans: [] }
+			for (const seat of roster.seats) {
+				if (seat.personId !== null || seat.revoked) continue
+				const short = seat.seatId.slice(-4)
+				const name = `Unbound seat …${short}`
+				const desc = 'Registered but not yet broadcasting'
+				rows.push({
+					name, desc,
+					render: (setting: Setting) => {
+						setting.setName(name).setDesc(desc)
+						setting.addButton((button) => button.setIcon('x').setTooltip('Revoke this seat').onClick(() => {
+							new ConfirmModal(this.app, `Revoke seat …${short}? It can no longer read or write the room.`, { yes: 'Revoke', no: 'Cancel' },
+								() => { void this.host.revokeSeat?.(seat.seatId).then(() => this.update()) }).open()
+						}))
+					},
+				})
 			}
-		})
+			for (const personId of roster.bans) {
+				const short = personId.slice(-4)
+				const name = `Banned …${short}`
+				const desc = 'Blocked from the room'
+				rows.push({
+					name, desc,
+					render: (setting: Setting) => {
+						setting.setName(name).setDesc(desc)
+						setting.addButton((button) => button.setButtonText('Allow again').setTooltip('Unban this identity so a new invite can register').onClick(() => {
+							void this.host.unbanPerson?.(personId).then(() => this.update())
+						}))
+					},
+				})
+			}
+		}
+		return rows
 	}
 
 	private pairingDef(): SettingDefinitionRender {
 		return {
 			name: '',
-			aliases: ['pairing', 'copy pairing string', 'paste pairing string', 'test connection'],
+			aliases: ['pairing', 'copy pairing string', 'paste pairing string', 'paste invite string', 'test connection', 'invite'],
 			render: (setting: Setting) => {
 				setting.addButton((button) =>
-					button.setButtonText('Copy pairing string').onClick(() => {
-						void (async () => {
-							const copied = await this.host.copyPairingString?.()
-							if (copied === null) new Notice('Presence: set relay URL and room token first')
-							else if (copied !== undefined) new Notice('Pairing string copied — send it to your peer privately')
-						})()
-					})
-				)
-				setting.addButton((button) =>
-					button.setButtonText('Paste pairing string').onClick(() => {
-						void (async () => {
-							await this.host.pastePairingString?.()
-							this.update()
-						})()
+					button.setButtonText('Paste invite string').onClick(() => {
+						void (async () => { await this.host.joinRoomFlow?.(); this.update() })()
 					})
 				)
 				setting.addButton((button) =>
@@ -661,8 +672,8 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						void (async () => {
 							const result = await this.host.testPresenceConnection?.()
 							if (result === 'ok') new Notice('Presence: relay reachable')
-							else if (result === 'unreachable') new Notice('Presence: relay unreachable — check URL, token and room mode (RELAY_MODE)')
-							else new Notice('Presence: set relay URL and room token first')
+							else if (result === 'unreachable') new Notice('Presence: relay unreachable — check URL, token and seat credential')
+							else new Notice('Presence: create or join a room first')
 						})()
 					})
 				)
@@ -672,7 +683,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 
 	private restoreDef(): SettingDefinitionRender {
 		const desc = 'Reset timers, automation, logging, stats, task linking, sound, appearance and presence switches to their defaults. '
-			+ 'Author name, display name, relay URL, room token, room key, contacts and sharing choices are kept'
+			+ 'Author name, display name, relay URL, room token, room key, owner token, seat credential, contacts and sharing choices are kept'
 		return {
 			name: 'Restore default settings',
 			desc,
@@ -684,7 +695,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 						.onClick(() => {
 							new ConfirmModal(
 								this.app,
-								'Restore all behavior settings to their defaults? Identity and pairing data (names, relay URL, room token, room key, contacts, sharing choices) are not affected. Presence is turned off but its configuration is kept.',
+								'Restore all behavior settings to their defaults? Identity and room data (names, relay URL, room token, room key, owner token, seat credential, contacts, sharing choices) are not affected. Presence is turned off but its configuration is kept.',
 								{ yes: 'Restore defaults', no: 'Cancel' },
 								() => {
 									// in-place assign keeps the plugin.settings object identity

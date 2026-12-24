@@ -3,8 +3,8 @@ import {
 	FOCUS_MS_MAX,
 	INVITE_ID_MAX,
 	buildPresenceMessage,
-	parseRoomState,
 	sanitizeInvite,
+	sanitizePresencePayload,
 } from '../src/presence/protocol'
 import type { InviteWire, OutboundSync } from '../src/presence/protocol'
 import type { TimerSnapshot } from '../src/types'
@@ -143,34 +143,35 @@ describe('buildPresenceMessage sync fields', () => {
 	})
 })
 
-describe('parseRoomState sync fields', () => {
-	test('room with invite/joined/synced round-trips', () => {
-		const json = roomJson({ invite: INVITE, joined: 'p2-9', synced: 'p3-9' })
-		const room = parseRoomState(JSON.stringify(json))
-		expect(room).not.toBeNull()
-		expect(room!.members[0].presence.invite).toEqual(INVITE)
-		expect(room!.members[0].presence.joined).toBe('p2-9')
-		expect(room!.members[0].presence.synced).toBe('p3-9')
+describe('sanitizePresencePayload sync fields (v2 post-decrypt path)', () => {
+	const presenceOf = (extra: Record<string, unknown> = {}) => roomJson(extra).members[0].presence
+	test('payload with invite/joined/synced round-trips', () => {
+		const p = sanitizePresencePayload(presenceOf({ invite: INVITE, joined: 'p2-9', synced: 'p3-9' }))
+		expect(p).not.toBeNull()
+		expect(p!.invite).toEqual(INVITE)
+		expect(p!.joined).toBe('p2-9')
+		expect(p!.synced).toBe('p3-9')
 	})
-	test('malformed invite dropped, room survives (Review Focus 2)', () => {
-		const json = roomJson({ invite: { id: 'p1-123', startAtMs: 1000, focusMs: -5 }, joined: 'p2-9' })
-		const room = parseRoomState(JSON.stringify(json))
-		expect(room).not.toBeNull()
-		expect(room!.members[0].presence.invite).toBeUndefined()
-		expect(room!.members[0].presence.joined).toBe('p2-9')
+	test('malformed invite dropped, payload survives (Review Focus 2)', () => {
+		const p = sanitizePresencePayload(presenceOf({ invite: { id: 'p1-123', startAtMs: 1000, focusMs: -5 }, joined: 'p2-9' }))
+		expect(p).not.toBeNull()
+		expect(p!.invite).toBeUndefined()
+		expect(p!.joined).toBe('p2-9')
 	})
-	test('non-string joined dropped, room survives', () => {
-		const room = parseRoomState(JSON.stringify(roomJson({ joined: 42 })))
-		expect(room).not.toBeNull()
-		expect(room!.members[0].presence.joined).toBeUndefined()
+	test('non-string joined dropped, payload survives', () => {
+		const p = sanitizePresencePayload(presenceOf({ joined: 42 }))
+		expect(p).not.toBeNull()
+		expect(p!.joined).toBeUndefined()
 	})
-	test('over-length synced dropped, room survives', () => {
-		const room = parseRoomState(JSON.stringify(roomJson({ synced: 'x'.repeat(INVITE_ID_MAX + 1) })))
-		expect(room).not.toBeNull()
-		expect(room!.members[0].presence.synced).toBeUndefined()
+	test('over-length synced dropped, payload survives', () => {
+		const p = sanitizePresencePayload(presenceOf({ synced: 'x'.repeat(INVITE_ID_MAX + 1) }))
+		expect(p).not.toBeNull()
+		expect(p!.synced).toBeUndefined()
 	})
-	test('room without sync fields stays old-shape (no undefined keys added)', () => {
-		const json = roomJson()
-		expect(parseRoomState(JSON.stringify(json))).toEqual(json)
+	test('payload without sync fields stays old-shape (no undefined keys added)', () => {
+		const p = sanitizePresencePayload(presenceOf())!
+		expect('invite' in p).toBe(false)
+		expect('joined' in p).toBe(false)
+		expect('synced' in p).toBe(false)
 	})
 })

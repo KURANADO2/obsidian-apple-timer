@@ -14,19 +14,17 @@ import {
 	buildSlotId,
 	ensureDeviceSuffix,
 	forgetContact,
-	formatPairingString,
 	interpolateRemaining,
 	mergeMemberRoster,
-	parsePairingString,
-	parseRoomState,
 	recordToWire,
 	remainingAtSend,
+	sanitizePrivateEntry,
 	sanitizeSettledRecord,
 	slotAgeMs,
 	staleThresholdMs,
 	truncateText,
 } from '../src/presence/protocol'
-import type { RoomState, SettledRecordWire } from '../src/presence/protocol'
+import type { SettledRecordWire } from '../src/presence/protocol'
 import type { SessionRecord, TimerSnapshot } from '../src/types'
 
 const NOW = 1_700_000_000_000
@@ -168,46 +166,6 @@ describe('buildPresenceMessage', () => {
 	})
 })
 
-describe('parseRoomState', () => {
-	const room: RoomState = {
-		v: 1,
-		relayNow: NOW,
-		members: [
-			{
-				id: 'p1.d1',
-				personId: 'p1',
-				device: 'desktop',
-				seenAt: NOW - 1000,
-				presence: {
-					name: 'jing',
-					phase: 'focus',
-					running: true,
-					remainingMs: 754_000,
-					cycleIndex: 2,
-					today: { count: 5, minutes: 125 },
-				},
-				private: { title: 'Write design doc' },
-			},
-		],
-	}
-	test('valid JSON round-trips', () => {
-		expect(parseRoomState(JSON.stringify(room))).toEqual(room)
-	})
-	test('broken JSON → null', () => {
-		expect(parseRoomState('{bad')).toBeNull()
-	})
-	test('unknown version → null', () => {
-		expect(parseRoomState(JSON.stringify({ ...room, v: 2 }))).toBeNull()
-	})
-	test('members not an array → null', () => {
-		expect(parseRoomState(JSON.stringify({ ...room, members: 'x' }))).toBeNull()
-	})
-	test('member missing seenAt → null', () => {
-		const broken = { ...room, members: [{ ...room.members[0], seenAt: undefined }] }
-		expect(parseRoomState(JSON.stringify(broken))).toBeNull()
-	})
-})
-
 describe('interpolateRemaining', () => {
 	test('running → subtract total data age (relay leg + local leg)', () => {
 		expect(interpolateRemaining({ running: true, remainingMs: 60_000 }, 10_000)).toBe(50_000)
@@ -230,46 +188,6 @@ describe('stale math', () => {
 	})
 	test('relayNow < seenAt (impossible data) → only local elapsed, never negative', () => {
 		expect(slotAgeMs(9000, 5000, 10_000, 12_000)).toBe(2000)
-	})
-})
-
-describe('pairing string', () => {
-	test('round-trip incl. unicode name', () => {
-		const payload = { url: 'http://203.0.113.2:8787', token: 'abc123', personId: 'p-9', name: '静🍎' }
-		const formatted = formatPairingString(payload)
-		expect(formatted.startsWith(PAIRING_PREFIX)).toBe(true)
-		expect(parsePairingString(formatted)).toEqual(payload)
-	})
-	test('wrong prefix → null', () => {
-		expect(parsePairingString('banana:v1:abc')).toBeNull()
-	})
-	test('non-base64url garbage → null', () => {
-		expect(parsePairingString(`${PAIRING_PREFIX}!!!not-base64!!!`)).toBeNull()
-	})
-	test('valid base64url but not JSON → null', () => {
-		expect(parsePairingString(`${PAIRING_PREFIX}${btoa('plain text')}`)).toBeNull()
-	})
-	test('missing url/token/personId → null', () => {
-		const enc = (o: unknown) => PAIRING_PREFIX + btoa(JSON.stringify(o))
-		expect(parsePairingString(enc({ token: 't', personId: 'p', name: 'n' }))).toBeNull()
-		expect(parsePairingString(enc({ url: 'http://x', personId: 'p', name: 'n' }))).toBeNull()
-		expect(parsePairingString(enc({ url: 'http://x', token: 't', name: 'n' }))).toBeNull()
-	})
-	test('non-http(s) schemes are rejected', () => {
-		const enc = (url: string) =>
-			PAIRING_PREFIX + btoa(JSON.stringify({ url, token: 't', personId: 'p', name: 'n' }))
-		expect(parsePairingString(enc('javascript:alert(1)'))).toBeNull()
-		expect(parsePairingString(enc('ftp://x/y'))).toBeNull()
-	})
-	test('http and https accepted, scheme case-insensitive', () => {
-		const enc = (url: string) =>
-			PAIRING_PREFIX + btoa(JSON.stringify({ url, token: 't', personId: 'p', name: 'n' }))
-		expect(parsePairingString(enc('http://h:1'))?.url).toBe('http://h:1')
-		expect(parsePairingString(enc('HTTPS://h'))?.url).toBe('HTTPS://h')
-	})
-	test('missing name decodes to empty string', () => {
-		const s = PAIRING_PREFIX + btoa(JSON.stringify({ url: 'http://h', token: 't', personId: 'p' }))
-		expect(parsePairingString(s)).toEqual({ url: 'http://h', token: 't', personId: 'p', name: '' })
 	})
 })
 
@@ -449,15 +367,12 @@ describe('settled record channel (design §5.1)', () => {
 			.toMatchObject({ author: 'x'.repeat(NAME_MAX), title: 't'.repeat(PRIVATE_TEXT_MAX) })
 	})
 
-	test('parseRoomState keeps good recs and drops bad ones without nulling the room', () => {
+	test('private-entry sanitize keeps good recs and drops bad ones without nulling the entry', () => {
 		const good = wire({ startMs: 42 })
-		const presence = { name: 'n', phase: 'idle', running: false, remainingMs: 0, cycleIndex: 0, today: { count: 0, minutes: 0 } }
-		const memberJson = { id: 'p.d', personId: 'p', device: 'desktop', seenAt: 900, presence }
-		const roomJson = { v: 1, relayNow: 1000, members: [{ ...memberJson, private: { recs: [good, { startMs: -5 }, 'garbage'] } }] }
-		const room = parseRoomState(JSON.stringify(roomJson))
-		expect(room?.members[0].private?.recs).toEqual([good])
-		const room2 = parseRoomState(JSON.stringify({ ...roomJson, members: [{ ...memberJson, private: { recs: 'nope' } }] }))
-		expect(room2?.members[0].presence.name).toBe('n')
-		expect(room2?.members[0].private?.recs).toBeUndefined()
+		const entry = sanitizePrivateEntry({ recs: [good, { startMs: -5 }, 'garbage'] })
+		expect(entry?.recs).toEqual([good])
+		const entry2 = sanitizePrivateEntry({ recs: 'nope' })
+		expect(entry2).not.toBeNull()
+		expect(entry2?.recs).toBeUndefined()
 	})
 })

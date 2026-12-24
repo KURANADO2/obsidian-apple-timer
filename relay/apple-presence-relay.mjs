@@ -3,46 +3,51 @@
  * apple-presence-relay.mjs — self-hosted presence relay for Apple Timer.
  *
  * Thin `node:http` shell around relay-core.mjs (all logic lives there and is
- * unit-tested). Zero npm dependencies, zero disk writes, memory-only state —
- * restarting the relay empties the room and clients rebuild it within one poll.
+ * unit-tested). Zero npm dependencies. Encrypted-only (room-ux design 2026-12-24):
+ * the v1 plaintext protocol and RELAY_MODE are gone. Presence state is pure memory
+ * (restarting empties the room, clients rebuild within one poll); the seat roster
+ * persists to a small file so kicked members do not resurrect on restart.
  *
  * Usage:
- *   node apple-presence-relay.mjs --gen-token      print a fresh 256-bit room token
- *   RELAY_TOKEN=<token> node apple-presence-relay.mjs
+ *   node apple-presence-relay.mjs --gen-token      print a fresh 256-bit token
+ *   RELAY_TOKEN=<room> RELAY_OWNER_TOKEN=<owner> node apple-presence-relay.mjs
  *
  * Env:
- *   RELAY_TOKEN        required — room token; the process refuses to start without it
+ *   RELAY_TOKEN        required — room token (Bearer on presence/room paths)
+ *   RELAY_OWNER_TOKEN  required — owner token (Bearer on admin paths; signs seat tickets)
  *   RELAY_PORT         default 8787 (0 = OS-assigned, printed on the ready line)
- *   HOST               default 0.0.0.0 — bind a tailscale/lan IP for a smaller surface
+ *   HOST               default 0.0.0.0
  *   RELAY_SLOT_TTL_MS  default 86400000 (24h) — member-slot eviction age
+ *   RELAY_STATE_FILE   default /var/lib/apple-presence-relay/seats.json — seat roster
  *   RELAY_LOG          default off — '1' logs one line per request to stdout
- *   RELAY_MODE         'plaintext' (default) | 'encrypted' — one room, one mode;
- *                      wrong-version requests get a loud empty 400 (E2E design §6.3)
  *
  * Privacy/security model: see relay/README.md. Unauthenticated or unknown
- * requests always get an empty 404 — the relay never admits it exists.
+ * requests always get an empty 404 — the relay never admits it exists. Credential
+ * failures on authenticated room requests get a 403: revoked/banned carry a body
+ * marker, everything else is an empty 403 (silence discipline).
  */
 import http from 'node:http'
 import { randomBytes } from 'node:crypto'
 import {
 	RELAY_MAX_BODY_BYTES,
+	SeatRegistry,
+	deleteSlotsByPersonId,
+	deleteSlotsBySeatId,
 	evictStaleSlots,
-	renderRoom,
 	renderRoomV2,
 	timingSafeEqualStr,
-	upsertSlot,
 	upsertSlotV2,
-	validatePresenceMessage,
 	validatePresenceMessageV2,
 } from './relay-core.mjs'
+import { fileSeatStore } from './seat-store.mjs'
 
-const USAGE = `apple-presence-relay — self-hosted presence relay for Apple Timer
+const USAGE = `apple-presence-relay — self-hosted presence relay for Apple Timer (encrypted-only)
 
-  node apple-presence-relay.mjs --gen-token        print a fresh 256-bit room token
-  RELAY_TOKEN=<token> node apple-presence-relay.mjs
+  node apple-presence-relay.mjs --gen-token        print a fresh 256-bit token
+  RELAY_TOKEN=<room> RELAY_OWNER_TOKEN=<owner> node apple-presence-relay.mjs
 
-Env: RELAY_TOKEN (required), RELAY_PORT (8787), HOST (0.0.0.0),
-     RELAY_SLOT_TTL_MS (86400000), RELAY_LOG ('1' = one stdout line per request)
+Env: RELAY_TOKEN + RELAY_OWNER_TOKEN (required), RELAY_PORT (8787), HOST (0.0.0.0),
+     RELAY_SLOT_TTL_MS (86400000), RELAY_STATE_FILE, RELAY_LOG ('1' = per-request log)
 See relay/README.md for deployment and the security model.`
 
 if (process.argv.includes('--gen-token')) {
@@ -55,46 +60,91 @@ if (process.argv.includes('--help')) {
 }
 
 const TOKEN = process.env.RELAY_TOKEN
-if (!TOKEN) {
-	console.error('RELAY_TOKEN is required — refusing to start a wide-open room.')
-	console.error('Generate one with: node apple-presence-relay.mjs --gen-token')
+const OWNER_TOKEN = process.env.RELAY_OWNER_TOKEN
+if (!TOKEN || !OWNER_TOKEN) {
+	console.error('RELAY_TOKEN and RELAY_OWNER_TOKEN are both required — refusing to start.')
+	console.error('Generate them with: node apple-presence-relay.mjs --gen-token (run twice)')
 	process.exit(1)
 }
 
 const PORT = Number(process.env.RELAY_PORT ?? 8787)
 const HOST = process.env.HOST ?? '0.0.0.0'
 const SLOT_TTL_MS = Number(process.env.RELAY_SLOT_TTL_MS ?? 86_400_000)
+const STATE_FILE = process.env.RELAY_STATE_FILE ?? '/var/lib/apple-presence-relay/seats.json'
 const LOG = process.env.RELAY_LOG === '1'
-const ME_PARAM_MAX = 128
 
-// Room mode (design 2026-12-23 §6.3): one process = one room = one mode.
-// Deterministic env choice, never first-writer-locks: after a restart a
-// lagging old client could otherwise flip the room back to plaintext and
-// lock out upgraded members. Version mismatch is a LOUD 400 (auth already
-// passed), distinct from the empty 404 silence for unauthenticated callers.
-const MODE = process.env.RELAY_MODE ?? 'plaintext'
-if (MODE !== 'plaintext' && MODE !== 'encrypted') {
-	console.error(`RELAY_MODE must be 'plaintext' or 'encrypted' (got '${MODE}') — refusing to start.`)
-	process.exit(1)
-}
-
-/** the only state: Map<slotId, Slot>, pure memory, dies with the process */
+/** seat roster: small-file persistence, loaded once at startup (room-ux spec §6.3) */
+const registry = new SeatRegistry(fileSeatStore(STATE_FILE))
+/** presence state: Map<slotId, Slot>, pure memory, dies with the process */
 const room = new Map()
 
 function deny(res) {
-	// 404 silence: no body, no headers beyond the minimum — port scanners and
-	// wrong-token clients learn nothing, not even that a service is here
 	res.writeHead(404, { 'Content-Length': '0' })
 	res.end()
 }
-
+function emptyStatus(res, status) {
+	res.writeHead(status, { 'Content-Length': '0' })
+	res.end()
+}
 function sendJson(res, status, obj) {
 	const body = JSON.stringify(obj)
-	res.writeHead(status, {
-		'Content-Type': 'application/json',
-		'Content-Length': String(Buffer.byteLength(body)),
-	})
+	res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(body)) })
 	res.end(body)
+}
+/** 403 split (room-ux spec §6.2): revoked/banned carry a marker; other credential failures stay empty.
+ *  The marker rides BOTH the JSON body (fetch clients) and an X-Seat-Error header — Obsidian's
+ *  requestUrl throws on non-2xx and exposes headers but not the body, so the plugin reads the header. */
+function forbidden(res, error) {
+	if (error === 'revoked' || error === 'banned') {
+		const body = JSON.stringify({ error })
+		res.writeHead(403, {
+			'Content-Type': 'application/json',
+			'Content-Length': String(Buffer.byteLength(body)),
+			'X-Seat-Error': error,
+		})
+		res.end(body)
+	} else {
+		emptyStatus(res, 403)
+	}
+}
+
+function seatFromHeaders(req) {
+	return {
+		seatId: req.headers['x-seat-id'],
+		seatSecret: req.headers['x-seat-secret'],
+		ticket: req.headers['x-seat-ticket'],
+	}
+}
+
+/** read + JSON-parse a request body with the 64KB cap; calls back with parsed object or null (already responded) */
+function readJsonBody(req, res, log, cb) {
+	let size = 0
+	const chunks = []
+	req.on('data', (chunk) => {
+		if (res.writableEnded) return
+		size += chunk.length
+		if (size > RELAY_MAX_BODY_BYTES) {
+			log(413)
+			res.writeHead(413, { 'Content-Length': '0', Connection: 'close' })
+			res.end()
+			req.destroy()
+			return
+		}
+		chunks.push(chunk)
+	})
+	req.on('error', () => { /* client vanished mid-upload */ })
+	req.on('end', () => {
+		if (res.writableEnded) return
+		let parsed
+		try {
+			parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+		} catch {
+			log(400)
+			emptyStatus(res, 400)
+			return
+		}
+		cb(parsed)
+	})
 }
 
 const server = http.createServer((req, res) => {
@@ -102,9 +152,6 @@ const server = http.createServer((req, res) => {
 	try {
 		url = new URL(req.url ?? '/', 'http://relay.local')
 	} catch {
-		// a malformed request target (e.g. absolute-form with a broken IPv6
-		// literal) must not take the process down: same silence as everything
-		// else unauthorized, and the relay keeps serving the room
 		if (LOG) console.log(`${new Date().toISOString()} ${req.method} <unparseable-target> 404`)
 		deny(res)
 		return
@@ -113,125 +160,73 @@ const server = http.createServer((req, res) => {
 		if (LOG) console.log(`${new Date().toISOString()} ${req.method} ${url.pathname} ${status}`)
 	}
 
-	// auth first: wrong or missing token is indistinguishable from unknown path
+	// path-aware auth: admin paths take the ownerToken, room paths take the roomToken.
+	// Wrong/missing token is indistinguishable from an unknown path (empty 404).
+	const isAdmin = url.pathname.startsWith('/apple-presence/v2/admin/')
+	const expected = isAdmin ? OWNER_TOKEN : TOKEN
 	const auth = req.headers.authorization
-	if (
-		typeof auth !== 'string'
-		|| !auth.startsWith('Bearer ')
-		|| !timingSafeEqualStr(auth.slice('Bearer '.length), TOKEN)
-	) {
+	if (typeof auth !== 'string' || !auth.startsWith('Bearer ') || !timingSafeEqualStr(auth.slice('Bearer '.length), expected)) {
 		log(404)
 		deny(res)
 		return
 	}
 
-	if (url.pathname === '/apple-presence/v1/presence' && req.method === 'POST') {
-		if (MODE !== 'plaintext') {
-			log(400)
-			res.writeHead(400, { 'Content-Length': '0' })
-			res.end()
-			return
-		}
-		let size = 0
-		const chunks = []
-		req.on('data', (chunk) => {
-			if (res.writableEnded) return
-			size += chunk.length
-			if (size > RELAY_MAX_BODY_BYTES) {
-				log(413)
-				res.writeHead(413, { 'Content-Length': '0', Connection: 'close' })
-				res.end()
-				req.destroy()
-				return
-			}
-			chunks.push(chunk)
-		})
-		req.on('error', () => { /* client vanished mid-upload — nothing to clean up */ })
-		req.on('end', () => {
-			if (res.writableEnded) return
-			let parsed
-			try {
-				parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-			} catch {
-				log(400)
-				res.writeHead(400, { 'Content-Length': '0' })
-				res.end()
-				return
-			}
-			const result = validatePresenceMessage(parsed)
-			if (!result.ok) {
-				log(result.status)
-				res.writeHead(result.status, { 'Content-Length': '0' })
-				res.end()
-				return
-			}
-			upsertSlot(room, result.message, Date.now())
+	// ---- admin endpoints (ownerToken) ----
+	if (isAdmin) {
+		if (url.pathname === '/apple-presence/v2/admin/seats' && req.method === 'GET') {
 			log(200)
-			sendJson(res, 200, {})
-		})
-		return
-	}
-
-	if (url.pathname === '/apple-presence/v1/room' && req.method === 'GET') {
-		if (MODE !== 'plaintext') {
-			log(400)
-			res.writeHead(400, { 'Content-Length': '0' })
-			res.end()
+			sendJson(res, 200, registry.list())
 			return
 		}
-		const now = Date.now()
-		evictStaleSlots(room, now, SLOT_TTL_MS)
-		const rawMe = url.searchParams.get('me')
-		// absent or oversized `me` → null → every private entry is stripped
-		const me = rawMe !== null && rawMe.length >= 1 && rawMe.length <= ME_PARAM_MAX ? rawMe : null
-		log(200)
-		sendJson(res, 200, renderRoom(room, now, me))
-		return
-	}
-
-	// ---- v2 (E2E): ciphertext mailbox, no me param, content-blind ----
-
-	if (url.pathname === '/apple-presence/v2/presence' && req.method === 'POST') {
-		if (MODE !== 'encrypted') {
-			log(400)
-			res.writeHead(400, { 'Content-Length': '0' })
-			res.end()
-			return
-		}
-		let size = 0
-		const chunks = []
-		req.on('data', (chunk) => {
-			if (res.writableEnded) return
-			size += chunk.length
-			if (size > RELAY_MAX_BODY_BYTES) {
-				log(413)
-				res.writeHead(413, { 'Content-Length': '0', Connection: 'close' })
-				res.end()
-				req.destroy()
-				return
-			}
-			chunks.push(chunk)
-		})
-		req.on('error', () => { /* client vanished mid-upload — nothing to clean up */ })
-		req.on('end', () => {
-			if (res.writableEnded) return
-			let parsed
-			try {
-				parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-			} catch {
+		if (req.method === 'POST') {
+			readJsonBody(req, res, log, (body) => {
+				if (url.pathname === '/apple-presence/v2/admin/kick' && typeof body?.personId === 'string') {
+					registry.kick(body.personId)
+					deleteSlotsByPersonId(room, body.personId)
+					log(200)
+					sendJson(res, 200, {})
+					return
+				}
+				if (url.pathname === '/apple-presence/v2/admin/revoke' && typeof body?.seatId === 'string') {
+					registry.revokeSeat(body.seatId)
+					deleteSlotsBySeatId(room, body.seatId)
+					log(200)
+					sendJson(res, 200, {})
+					return
+				}
+				if (url.pathname === '/apple-presence/v2/admin/unban' && typeof body?.personId === 'string') {
+					registry.unbanPersonId(body.personId)
+					log(200)
+					sendJson(res, 200, {})
+					return
+				}
 				log(400)
-				res.writeHead(400, { 'Content-Length': '0' })
-				res.end()
-				return
-			}
+				emptyStatus(res, 400)
+			})
+			return
+		}
+		log(404)
+		deny(res)
+		return
+	}
+
+	// ---- room endpoints (roomToken + seat credential) ----
+	if (url.pathname === '/apple-presence/v2/presence' && req.method === 'POST') {
+		readJsonBody(req, res, log, (parsed) => {
 			const result = validatePresenceMessageV2(parsed)
 			if (!result.ok) {
 				log(result.status)
-				res.writeHead(result.status, { 'Content-Length': '0' })
-				res.end()
+				emptyStatus(res, result.status)
 				return
 			}
-			upsertSlotV2(room, result.message, Date.now())
+			const now = Date.now()
+			const verdict = registry.authorize(seatFromHeaders(req), OWNER_TOKEN, now, result.message.personId)
+			if (!verdict.ok) {
+				log(403)
+				forbidden(res, verdict.error)
+				return
+			}
+			upsertSlotV2(room, result.message, now, verdict.seatId)
 			log(200)
 			sendJson(res, 200, {})
 		})
@@ -239,13 +234,13 @@ const server = http.createServer((req, res) => {
 	}
 
 	if (url.pathname === '/apple-presence/v2/room' && req.method === 'GET') {
-		if (MODE !== 'encrypted') {
-			log(400)
-			res.writeHead(400, { 'Content-Length': '0' })
-			res.end()
+		const now = Date.now()
+		const verdict = registry.authorize(seatFromHeaders(req), OWNER_TOKEN, now)
+		if (!verdict.ok) {
+			log(403)
+			forbidden(res, verdict.error)
 			return
 		}
-		const now = Date.now()
 		evictStaleSlots(room, now, SLOT_TTL_MS)
 		log(200)
 		sendJson(res, 200, renderRoomV2(room, now))

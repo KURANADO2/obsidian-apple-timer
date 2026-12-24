@@ -78,6 +78,9 @@ function config(overrides: Partial<PresenceClientConfig> = {}): PresenceClientCo
 		relayUrl: 'http://relay:8787',
 		roomToken: 'tok',
 		roomKey: '',
+		seatId: 'seat1',
+		seatSecret: 'secret1',
+		seatTicket: '1.mac',
 		name: 'jing',
 		broadcastMyPresence: true,
 		watchPeers: true,
@@ -155,7 +158,7 @@ async function sealedRoom(
 			shareTitleWith: {}, shareRecordsWith: {},
 		})
 		const { envelope, plaintext } = splitForSealing(msg, s.boot, s.seq)
-		members.push({ id: envelope.id, personId: envelope.personId, device: envelope.device, seenAt: relayNow, payload: await sealPayload(key, envelope, plaintext) })
+		members.push({ id: envelope.id, personId: envelope.personId, device: envelope.device, seenAt: relayNow, seatId: `seat-${s.personId}`, payload: await sealPayload(key, envelope, plaintext) })
 	}
 	return JSON.stringify({ v: 2, relayNow, members })
 }
@@ -234,7 +237,7 @@ describe('wrong-key aggregate detection', () => {
 			v: 2, relayNow: 5000,
 			members: [
 				...JSON.parse(badBody).members,
-				{ id: 'p1.d1', personId: 'p1', device: 'desktop', seenAt: 5000, payload: myPayload },
+				{ id: 'p1.d1', personId: 'p1', device: 'desktop', seenAt: 5000, seatId: 'seat-p1', payload: myPayload },
 			],
 		})
 		h.http.getImpl = () => ({ status: 200, body: withOwn })
