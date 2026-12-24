@@ -248,11 +248,13 @@ export class PresenceClient {
 		// tick, never to a silently dead polling loop
 		let ok = true
 		let longBackoff = false
+		let credentialFailed = false
 		// 403 split (room-ux spec §6.2): revoked/banned → removed; empty → invalid credential.
 		// Either way back off to the cap immediately — no retry storm on a dead credential.
 		const handle403 = (body: string): void => {
 			ok = false
 			longBackoff = true
+			credentialFailed = true
 			let error: string | undefined
 			try {
 				error = (JSON.parse(body) as { error?: string }).error
@@ -339,6 +341,14 @@ export class PresenceClient {
 
 		// superseded or stopped ticks leave bookkeeping and scheduling to their successor
 		if (!this.isCurrent(seqLocal)) return
+
+		// a dead credential (revoked/banned/invalid) means we are locked out of the room:
+		// clear the room view so a removed member sees an empty Peers section, not a stale
+		// greyed-out snapshot of the last successful poll. Transient network failures (status
+		// 0) do NOT clear — peers should grey out on a blip, not vanish.
+		if (credentialFailed) {
+			this.deps.onRoom({ v: 1, relayNow: this.deps.clock.now(), members: [] })
+		}
 
 		if (ok) {
 			this.consecutiveFailures = 0
