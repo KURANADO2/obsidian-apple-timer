@@ -28,7 +28,7 @@ import {
 	type ProbeVerdict,
 } from './presence/protocol'
 import { generateRoomKey } from './presence/crypto'
-import { makeSeatInvite, probeRelay, seatHeaders } from './presence/roomActions'
+import { makeSeatInvite, probeRelay, remoteKick, revokeAllSeats, seatHeaders } from './presence/roomActions'
 import { executePlan, planCopies, pruneCopiedKeys } from './presence/peerCopy'
 import { parseRecordLines } from './records/format'
 import { RecordIndex, type IndexedRecord } from './records/index'
@@ -1070,17 +1070,12 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			() => {
 				void (async () => {
 					const http = obsidianPresenceHttp()
-					const base = url.replace(/\/+$/, '')
-					const list = await http.get(`${base}/apple-presence/v2/admin/seats`, owner)
-					if (list.status === 200) {
-						try {
-							const j = JSON.parse(list.body) as { seats?: Array<{ seatId: string; revoked: boolean }> }
-							for (const s of j.seats ?? []) {
-								if (!s.revoked) await http.post(`${base}/apple-presence/v2/admin/revoke`, owner, JSON.stringify({ seatId: s.seatId }))
-							}
-						} catch {
-							/* best-effort revocation; the new key still locks out old ciphertext */
-						}
+					// abort if revocation cannot be completed — the confirmation promises ALL
+					// old seats revoked; proceeding after a partial failure would overclaim
+					const revoked = await revokeAllSeats(http, url, owner)
+					if (!revoked) {
+						new Notice('Apple Timer: rebuild aborted — could not revoke all old seats (check connection / owner token); try again')
+						return
 					}
 					this.ensurePersonId()
 					const key = generateRoomKey()
@@ -1115,7 +1110,12 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	}
 
 	async kickMember(personId: string): Promise<void> {
-		await this.adminPost('kick', { personId })
+		const ok = await remoteKick(obsidianPresenceHttp(), this.settings.relayUrl, this.settings.ownerToken, personId)
+		if (!ok) {
+			// do NOT mutate local state on a failed kick — the person would still have access
+			new Notice('Apple Timer: kick failed — check the connection and that you are the room owner')
+			return
+		}
 		forgetContact(this.settings, personId)
 		this.presenceDiscovered.delete(personId)
 		this.presenceSlots = this.presenceSlots.filter((s) => s.personId !== personId)

@@ -109,4 +109,10 @@ describe('install.sh dry run', () => {
 		expect(res.code).toBe(0)
 		expect(envValue(sb.envFile, 'RELAY_OWNER_TOKEN')).toBe(seed)
 	})
+	test('systemd unit grants write access to the (possibly custom) state dir', async () => {
+		const sb = sandbox()
+		await runInstall(sb)
+		const unit = readFileSync(sb.paths.RELAY_UNIT_FILE, 'utf8')
+		expect(unit).toContain(`ReadWritePaths=${sb.paths.RELAY_STATE_DIR}`)
+	})
 })

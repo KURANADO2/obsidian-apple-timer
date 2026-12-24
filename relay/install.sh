@@ -156,6 +156,7 @@ ExecStart=$NODE_BIN $APP_DIR/apple-presence-relay.mjs
 Restart=on-failure
 DynamicUser=yes
 StateDirectory=$SERVICE
+ReadWritePaths=$STATE_DIR
 ProtectSystem=strict
 PrivateTmp=yes
 NoNewPrivileges=yes

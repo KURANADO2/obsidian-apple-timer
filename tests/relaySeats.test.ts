@@ -150,6 +150,19 @@ describe('SeatRegistry kick / ban / unban', () => {
 	})
 })
 
+describe('persistence failure containment (a bad disk must not kill the room)', () => {
+	test('a throwing store.save does not crash authorize; in-memory registration still succeeds', () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		const store = { load: () => ({ seats: [], bans: [] }), save: () => { throw new Error('disk full') } }
+		const reg = new SeatRegistry(store)
+		expect(reg.authorize({ ...seat, ticket: goodTicket }, OWNER, NOW, 'alice')).toEqual({ ok: true, seatId: seat.seatId })
+		expect(warn).toHaveBeenCalled()
+		// subsequent known-seat auth still works from memory
+		expect(reg.authorize({ seatId: seat.seatId, seatSecret: seat.seatSecret, ticket: 'x' }, OWNER, NOW + 1, 'alice').ok).toBe(true)
+		warn.mockRestore()
+	})
+})
+
 describe('v2 slot seatId + deletion helpers', () => {
 	test('upsertSlotV2 stores seatId; renderRoomV2 surfaces it', () => {
 		const room = new Map()

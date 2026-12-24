@@ -591,7 +591,7 @@ export class AppleTimerSettingTab extends PluginSettingTab {
 								button.setIcon('x').setTooltip('Remove from room: revoke their seats and ban their identity').onClick(() => {
 									new ConfirmModal(
 										this.app,
-										`Remove ${label} from the room? This revokes all their seats and bans their identity; other members are unaffected. Note: if you sent them more than one invite, an unused invite stays usable for 7 days — send each person only one invite.`,
+										`Remove ${label} from the room? This revokes all their seats and bans their identity; other members are unaffected. Note: if you sent them more than one invite, an unused invite stays usable for 7 days — they could re-register, or watch silently via an unbound seat. Send each person only one invite, and watch the roster's unbound-seat rows (or rebuild the room).`,
 										{ yes: 'Remove', no: 'Cancel' },
 										() => { void this.host.kickMember?.(member.personId).then(() => this.update()) }
 									).open()

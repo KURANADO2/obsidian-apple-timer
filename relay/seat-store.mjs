@@ -24,6 +24,13 @@ function cleanSeat(s) {
 	}
 }
 
+/** a seat element must be a plain object with string seatId + secretHash; anything else is corrupt */
+function isValidSeat(s) {
+	return typeof s === 'object' && s !== null && !Array.isArray(s)
+		&& typeof s.seatId === 'string' && s.seatId !== ''
+		&& typeof s.secretHash === 'string' && s.secretHash !== ''
+}
+
 export function fileSeatStore(path) {
 	return {
 		load() {
@@ -37,6 +44,12 @@ export function fileSeatStore(path) {
 			}
 			if (!raw || !Array.isArray(raw.seats) || !Array.isArray(raw.bans)) {
 				console.warn(`apple-presence-relay: seat file ${path} has an unexpected shape — starting with an empty roster`)
+				return { seats: [], bans: [] }
+			}
+			// a single bad element means the file is corrupt: degrade the WHOLE roster to
+			// empty + warn rather than crash the process at startup (spec §6.3/§10.3)
+			if (!raw.seats.every(isValidSeat)) {
+				console.warn(`apple-presence-relay: seat file ${path} has a malformed seat entry — starting with an empty roster (kicked members may need re-kicking)`)
 				return { seats: [], bans: [] }
 			}
 			return { seats: raw.seats.map(cleanSeat), bans: raw.bans.filter((b) => typeof b === 'string') }

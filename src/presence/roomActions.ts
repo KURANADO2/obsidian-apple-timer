@@ -47,3 +47,38 @@ export async function makeSeatInvite(
 	const invite = formatPairingStringV2({ ...base, key: roomKey, seatId, seatSecret, ticket })
 	return { invite, seat: { seatId, seatSecret, ticket } }
 }
+
+/**
+ * admin kick (room-ux spec §6.5). Returns true ONLY on a 200 — the caller must not
+ * mutate local state (forget contact / drop slots) on failure, or the owner would
+ * believe a person is out while the relay never revoked them.
+ */
+export async function remoteKick(http: PresenceHttp, baseUrl: string, ownerToken: string, personId: string): Promise<boolean> {
+	const base = baseUrl.replace(/\/+$/, '')
+	const r = await http.post(`${base}/apple-presence/v2/admin/kick`, ownerToken, JSON.stringify({ personId }))
+	return r.status === 200
+}
+
+/**
+ * revoke every registered seat for a rebuild (room-ux spec §6.7). Returns true only
+ * if the roster was fetched AND every non-revoked seat's revoke POST returned 200.
+ * The caller must abort the rebuild on false — the confirmation promises ALL old
+ * seats revoked, so proceeding after a partial failure would overclaim.
+ */
+export async function revokeAllSeats(http: PresenceHttp, baseUrl: string, ownerToken: string): Promise<boolean> {
+	const base = baseUrl.replace(/\/+$/, '')
+	const list = await http.get(`${base}/apple-presence/v2/admin/seats`, ownerToken)
+	if (list.status !== 200) return false
+	let seats: Array<{ seatId: string; revoked: boolean }>
+	try {
+		seats = (JSON.parse(list.body) as { seats?: Array<{ seatId: string; revoked: boolean }> }).seats ?? []
+	} catch {
+		return false
+	}
+	for (const s of seats) {
+		if (s.revoked) continue
+		const r = await http.post(`${base}/apple-presence/v2/admin/revoke`, ownerToken, JSON.stringify({ seatId: s.seatId }))
+		if (r.status !== 200) return false
+	}
+	return true
+}

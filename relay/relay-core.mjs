@@ -75,7 +75,13 @@ export class SeatRegistry {
 
 	_persist() {
 		if (!this.store) return
-		this.store.save({ seats: [...this.seats.values()], bans: [...this.bans] })
+		// a failing disk (full / permission drift / read-only custom path) must NOT take
+		// down the room: keep serving from memory and log loudly (room-ux robustness)
+		try {
+			this.store.save({ seats: [...this.seats.values()], bans: [...this.bans] })
+		} catch (e) {
+			console.warn(`apple-presence-relay: failed to persist seat roster (${e?.message ?? e}) — continuing in memory; revocations may not survive a restart`)
+		}
 	}
 
 	/**

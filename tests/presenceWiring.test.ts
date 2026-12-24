@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { seatHeaders, probeRelay, makeSeatInvite } from '../src/presence/roomActions'
+import { seatHeaders, probeRelay, makeSeatInvite, remoteKick, revokeAllSeats } from '../src/presence/roomActions'
 import { parsePairingStringV2, base64UrlDecode } from '../src/presence/protocol'
 import { generateRoomKey } from '../src/presence/crypto'
 import type { PresenceHttp, HttpResult, SeatCredentials } from '../src/presence/client'
@@ -58,5 +58,33 @@ describe('makeSeatInvite', () => {
 		const a = await makeSeatInvite(ownerToken, key, base, 1)
 		const b = await makeSeatInvite(ownerToken, key, base, 1)
 		expect(a.seat.seatId).not.toBe(b.seat.seatId)
+	})
+})
+
+describe('remoteKick (kick must not report success on a failed admin POST)', () => {
+	const kick = (status: number) => remoteKick(new FakeHttp(() => ({ status, body: '' })), 'http://relay:8787', 'owner', 'p1')
+	test('200 → true', async () => { expect(await kick(200)).toBe(true) })
+	test('404 (wrong owner token) → false', async () => { expect(await kick(404)).toBe(false) })
+	test('network failure (0) → false', async () => { expect(await kick(0)).toBe(false) })
+})
+
+describe('revokeAllSeats (rebuild must abort if revocation cannot be completed)', () => {
+	test('roster fetch non-200 → false', async () => {
+		const http = new FakeHttp(() => ({ status: 404, body: '' }))
+		expect(await revokeAllSeats(http, 'http://relay:8787', 'owner')).toBe(false)
+	})
+	test('all revokes 200 → true; empty roster → true', async () => {
+		const ok = new FakeHttp((url) => url.endsWith('/admin/seats')
+			? { status: 200, body: JSON.stringify({ seats: [{ seatId: 's1', revoked: false }, { seatId: 's2', revoked: true }] }) }
+			: { status: 200, body: '{}' })
+		expect(await revokeAllSeats(ok, 'http://relay:8787', 'owner')).toBe(true)
+		const empty = new FakeHttp((url) => url.endsWith('/admin/seats') ? { status: 200, body: '{"seats":[]}' } : { status: 200, body: '{}' })
+		expect(await revokeAllSeats(empty, 'http://relay:8787', 'owner')).toBe(true)
+	})
+	test('a revoke POST failing → false', async () => {
+		const http = new FakeHttp((url) => url.endsWith('/admin/seats')
+			? { status: 200, body: JSON.stringify({ seats: [{ seatId: 's1', revoked: false }] }) }
+			: { status: 0, body: '' })
+		expect(await revokeAllSeats(http, 'http://relay:8787', 'owner')).toBe(false)
 	})
 })

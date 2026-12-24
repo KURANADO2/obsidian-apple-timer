@@ -39,6 +39,15 @@ describe('fileSeatStore', () => {
 		expect(store.load()).toEqual({ seats: [], bans: [] })
 		expect(warn).toHaveBeenCalledTimes(1)
 	})
+	test('valid JSON with a bad seat element degrades to empty roster + warn (no crash)', () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		for (const bad of ['{"seats":[null],"bans":[]}', '{"seats":[{"seatId":123}],"bans":[]}', '{"seats":[{"seatId":"s"}],"bans":[]}']) {
+			const path = tmpFile()
+			writeFileSync(path, bad)
+			expect(fileSeatStore(path).load()).toEqual({ seats: [], bans: [] })
+		}
+		expect(warn).toHaveBeenCalled()
+	})
 	test('save is atomic: no leftover temp files in the directory', () => {
 		const path = tmpFile()
 		const store = fileSeatStore(path)
