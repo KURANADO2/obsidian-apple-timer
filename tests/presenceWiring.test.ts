@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { seatHeaders, probeRelay, makeSeatInvite, remoteKick, revokeAllSeats, clearRoomSettings } from '../src/presence/roomActions'
+import { seatHeaders, probeRelay, makeSeatInvite, remoteKick, revokeAllSeats, clearRoomSettings, checkInviteSeat } from '../src/presence/roomActions'
 import { parsePairingStringV2, base64UrlDecode } from '../src/presence/protocol'
 import { generateRoomKey } from '../src/presence/crypto'
 import { DEFAULT_SETTINGS } from '../src/settings'
@@ -127,4 +127,15 @@ describe('clearRoomSettings (leave / kicked clean slate)', () => {
 		expect(s.shareTitleWith).toEqual({ p: true })
 		expect(s.copyPeerLogFrom).toEqual({ p: true })
 	})
+})
+
+describe('checkInviteSeat (validate before joining — no conflicting import/removed notices)', () => {
+	const seat: SeatCredentials = { seatId: 's', seatSecret: 'ss', ticket: '1.m' }
+	const verdict = (status: number, body = '') => checkInviteSeat(new FakeHttp(() => ({ status, body })), 'http://relay:8787', 'tok', seat)
+	test('200 → ok', async () => { expect(await verdict(200)).toBe('ok') })
+	test('403 revoked → revoked', async () => { expect(await verdict(403, '{"error":"revoked"}')).toBe('revoked') })
+	test('403 banned → banned', async () => { expect(await verdict(403, '{"error":"banned"}')).toBe('banned') })
+	test('403 empty → invalid', async () => { expect(await verdict(403, '')).toBe('invalid') })
+	test('network failure (0) → unreachable', async () => { expect(await verdict(0)).toBe('unreachable') })
+	test('404 → bad-url', async () => { expect(await verdict(404)).toBe('bad-url') })
 })

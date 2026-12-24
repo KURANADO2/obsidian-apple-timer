@@ -106,3 +106,31 @@ export function clearRoomSettings(s: Settings, forgetContacts: boolean): void {
 		s.copyPeerLogFrom = {}
 	}
 }
+
+/** verdict of an invite's seat credential, probed before joining (room-ux: avoid the
+ *  conflicting "imported" then "removed" notices when pasting a revoked invite) */
+export type InviteVerdict = 'ok' | 'revoked' | 'banned' | 'invalid' | 'unreachable' | 'bad-url'
+
+/**
+ * Probe the invite's seat with a room GET before applying any config. A revoked/
+ * banned/invalid seat is reported up front so the join flow can refuse with one
+ * accurate notice instead of optimistically importing and then failing on poll.
+ */
+export async function checkInviteSeat(http: PresenceHttp, url: string, token: string, seat: SeatCredentials): Promise<InviteVerdict> {
+	const base = url.replace(/\/+$/, '')
+	const r = await http.get(`${base}/apple-presence/v2/room`, token, seat)
+	if (r.status === 200) return 'ok'
+	if (r.status === 403) {
+		let error: string | undefined
+		try {
+			error = (JSON.parse(r.body) as { error?: string }).error
+		} catch {
+			/* empty body */
+		}
+		if (error === 'revoked') return 'revoked'
+		if (error === 'banned') return 'banned'
+		return 'invalid'
+	}
+	if (r.status === 0) return 'unreachable'
+	return 'bad-url'
+}
