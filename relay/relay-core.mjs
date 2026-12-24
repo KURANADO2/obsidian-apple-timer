@@ -13,7 +13,7 @@
  * v2 (E2E, design 2026-12-23): envelope-only validation; RELAY_MAX_PAYLOAD_CHARS
  * is a relay-side defense cap with no client mirror (clients seal whole payloads).
  */
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 
 export const RELAY_MAX_BODY_BYTES = 65536
 
@@ -40,6 +40,127 @@ export function timingSafeEqualStr(a, b) {
 	const ha = createHash('sha256').update(String(a)).digest()
 	const hb = createHash('sha256').update(String(b)).digest()
 	return timingSafeEqual(ha, hb)
+}
+
+// ---- seat credentials (room-ux design 2026-12-24 §6.1/§6.2) ----
+// Mirrors src/presence/crypto.ts: ticket = `${issuedAt}.${hmacHex}`,
+// HMAC-SHA256 key = UTF-8(ownerToken), message = `seatId|sha256hex(seatSecret)|issuedAt`.
+
+/** 7-day registration validity, relay clock authoritative; symmetric window absorbs skew both ways */
+export const TICKET_TTL_MS = 604_800_000
+
+export function sha256Hex(text) {
+	return createHash('sha256').update(String(text)).digest('hex')
+}
+
+/** recompute the ticket HMAC and check the 7-day window; any malformed input → false */
+export function verifyTicket(ownerToken, seatId, seatSecret, ticket, nowMs) {
+	if (typeof ticket !== 'string') return false
+	const dot = ticket.indexOf('.')
+	if (dot < 1) return false
+	const issuedAt = Number(ticket.slice(0, dot))
+	const mac = ticket.slice(dot + 1)
+	if (!Number.isFinite(issuedAt) || !/^[0-9a-f]+$/.test(mac)) return false
+	if (Math.abs(nowMs - issuedAt) > TICKET_TTL_MS) return false
+	const expect = createHmac('sha256', String(ownerToken)).update(`${seatId}|${sha256Hex(seatSecret)}|${issuedAt}`).digest('hex')
+	return timingSafeEqualStr(mac, expect)
+}
+
+/**
+ * In-memory seat registry with a persistence seam (room-ux spec §6.3).
+ * store = { load(): {seats, bans}, save(state) } — optional; absent = pure memory.
+ * save fires ONLY on registration / revocation / ban / unban, never on polling.
+ * lastSeen is memory-only (admin/seats reports it; the file redline excludes it).
+ */
+export class SeatRegistry {
+	constructor(store) {
+		this.store = store ?? null
+		this.seats = new Map()
+		this.bans = new Set()
+		this.lastSeen = new Map()
+		if (this.store) {
+			const state = this.store.load()
+			for (const s of state.seats ?? []) {
+				this.seats.set(s.seatId, { seatId: s.seatId, secretHash: s.secretHash, personId: s.personId ?? null, revoked: !!s.revoked })
+			}
+			for (const p of state.bans ?? []) this.bans.add(p)
+		}
+	}
+
+	_persist() {
+		if (!this.store) return
+		this.store.save({ seats: [...this.seats.values()], bans: [...this.bans] })
+	}
+
+	/**
+	 * authorize one request. personId present (POST) → bind/enforce; absent (GET) → register only.
+	 * @returns {{ok:true, seatId:string} | {ok:false, status:403, error?:'revoked'|'banned'}}
+	 */
+	authorize({ seatId, seatSecret, ticket }, ownerToken, nowMs, personId) {
+		if (typeof seatId !== 'string' || seatId === '' || typeof seatSecret !== 'string' || seatSecret === '') {
+			return { ok: false, status: 403 }
+		}
+		const hasPerson = personId !== undefined && personId !== null
+		const secretHash = sha256Hex(seatSecret)
+		const rec = this.seats.get(seatId)
+		if (rec) {
+			// known seat: revocation outranks ban (the seat itself is dead)
+			if (rec.revoked) return { ok: false, status: 403, error: 'revoked' }
+			if (!timingSafeEqualStr(rec.secretHash, secretHash)) return { ok: false, status: 403 }
+			if (hasPerson) {
+				if (this.bans.has(personId)) return { ok: false, status: 403, error: 'banned' }
+				if (rec.personId === null) {
+					rec.personId = personId
+					this._persist()
+				} else if (rec.personId !== personId) {
+					return { ok: false, status: 403 } // seat lent to another identity
+				}
+			}
+		} else {
+			// TOFU: a banned identity cannot register a fresh seat; unknown seat needs a valid ticket
+			if (hasPerson && this.bans.has(personId)) return { ok: false, status: 403, error: 'banned' }
+			if (!verifyTicket(ownerToken, seatId, seatSecret, ticket, nowMs)) return { ok: false, status: 403 }
+			this.seats.set(seatId, { seatId, secretHash, personId: hasPerson ? personId : null, revoked: false })
+			this._persist()
+		}
+		this.lastSeen.set(seatId, nowMs)
+		return { ok: true, seatId }
+	}
+
+	revokeSeat(seatId) {
+		const rec = this.seats.get(seatId)
+		if (rec) rec.revoked = true
+		this._persist()
+	}
+
+	revokeByPersonId(personId) {
+		for (const rec of this.seats.values()) if (rec.personId === personId) rec.revoked = true
+		this._persist()
+	}
+
+	banPersonId(personId) {
+		this.bans.add(personId)
+		this._persist()
+	}
+
+	unbanPersonId(personId) {
+		this.bans.delete(personId)
+		this._persist()
+	}
+
+	/** kick = revoke every seat bound to this identity + ban the identity (one persist) */
+	kick(personId) {
+		for (const rec of this.seats.values()) if (rec.personId === personId) rec.revoked = true
+		this.bans.add(personId)
+		this._persist()
+	}
+
+	list() {
+		return {
+			seats: [...this.seats.values()].map((s) => ({ seatId: s.seatId, personId: s.personId, revoked: s.revoked, lastSeen: this.lastSeen.get(s.seatId) ?? null })),
+			bans: [...this.bans],
+		}
+	}
 }
 
 /** code-point-safe truncation (never splits a surrogate pair) */
@@ -292,22 +413,48 @@ export function validatePresenceMessageV2(raw) {
 	return { ok: true, message: { v: 2, id: raw.id, personId: raw.personId, device: raw.device, payload: raw.payload } }
 }
 
-/** insert or replace one v2 slot — same Map and seenAt shape as v1, so eviction is shared */
-export function upsertSlotV2(room, message, seenAt) {
+/** insert or replace one v2 slot — same Map and seenAt shape as v1, so eviction is shared.
+ *  seatId (room-ux spec §6.2) rides the slot so kick/revoke can delete it and GET surfaces it. */
+export function upsertSlotV2(room, message, seenAt, seatId) {
 	room.set(message.id, {
 		id: message.id,
 		personId: message.personId,
 		device: message.device,
 		seenAt,
+		seatId,
 		payload: message.payload,
 	})
 }
 
-/** render the v2 room: ciphertext verbatim to everyone, no me parameter exists */
+/** render the v2 room: ciphertext verbatim to everyone, no me parameter exists; seatId is pseudonymous metadata */
 export function renderRoomV2(room, relayNowMs) {
 	const members = []
 	for (const slot of room.values()) {
-		members.push({ id: slot.id, personId: slot.personId, device: slot.device, seenAt: slot.seenAt, payload: slot.payload })
+		members.push({ id: slot.id, personId: slot.personId, device: slot.device, seenAt: slot.seenAt, seatId: slot.seatId, payload: slot.payload })
 	}
 	return { v: 2, relayNow: relayNowMs, members }
+}
+
+/** drop every slot bound to one identity (kick) — returns how many were dropped */
+export function deleteSlotsByPersonId(room, personId) {
+	let dropped = 0
+	for (const [slotId, slot] of room) {
+		if (slot.personId === personId) {
+			room.delete(slotId)
+			dropped++
+		}
+	}
+	return dropped
+}
+
+/** drop every slot held by one seat (revoke) — returns how many were dropped */
+export function deleteSlotsBySeatId(room, seatId) {
+	let dropped = 0
+	for (const [slotId, slot] of room) {
+		if (slot.seatId === seatId) {
+			room.delete(slotId)
+			dropped++
+		}
+	}
+	return dropped
 }
