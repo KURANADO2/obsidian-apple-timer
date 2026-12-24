@@ -1,11 +1,18 @@
 import type { TimerSnapshot } from '../types'
 import type { ConnectionState, DeviceKind, OutboundSync, RoomMember, RoomState, RoomStateV2, SettledRecordWire, TodayStatsWire } from './protocol'
-import { BACKOFF_CAP_MS, DEBOUNCE_MS, RECS_MAX, REQUEST_TIMEOUT_MS, WINDOW_MS, assembleMemberV2, buildPresenceMessage, parseRoomState, parseRoomStateV2, splitForSealing } from './protocol'
+import { BACKOFF_CAP_MS, DEBOUNCE_MS, RECS_MAX, REQUEST_TIMEOUT_MS, WINDOW_MS, assembleMemberV2, buildPresenceMessage, isLegacyV2Room, parseRoomStateV2, splitForSealing } from './protocol'
 import { openPayload, randomBootId, sealPayload } from './crypto'
 import { ReplayGuard } from './replayGuard'
 
 /** consecutive undecryptable-peer ticks before the wrong-key verdict (design §6.2) */
 const WRONG_KEY_TICKS = 3
+
+/** seat credential sent as X-Seat-* headers on every room request (room-ux spec §6.2) */
+export interface SeatCredentials {
+	seatId: string
+	seatSecret: string
+	ticket: string
+}
 
 /**
  * PresenceClient — the polling loop (design §8.8 / §9.4). Quasi-pure: every
@@ -27,8 +34,8 @@ export interface HttpResult {
 }
 
 export interface PresenceHttp {
-	post(url: string, token: string, bodyText: string): Promise<HttpResult>
-	get(url: string, token: string): Promise<HttpResult>
+	post(url: string, token: string, bodyText: string, seat?: SeatCredentials): Promise<HttpResult>
+	get(url: string, token: string, seat?: SeatCredentials): Promise<HttpResult>
 }
 
 export interface PresenceClock {
@@ -40,8 +47,12 @@ export interface PresenceClock {
 export interface PresenceClientConfig {
 	relayUrl: string
 	roomToken: string
-	/** base64url 32-byte room key; empty = plaintext v1 room, non-empty = encrypted v2 (design 2026-12-23 §6.4) */
+	/** base64url 32-byte room key — required (encrypted-only, room-ux spec); empty = misconfigured */
 	roomKey: string
+	/** seat credential (room-ux spec §6.1) — sent as X-Seat-* headers */
+	seatId: string
+	seatSecret: string
+	seatTicket: string
 	name: string
 	broadcastMyPresence: boolean
 	watchPeers: boolean
@@ -68,6 +79,12 @@ export interface PresenceClientDeps {
 	onConnection(state: ConnectionState): void
 	/** wrong-key aggregate fired (3 consecutive ticks with undecryptable peers) — once per episode; glue shows the Notice */
 	onKeyMismatch?: () => void
+	/** 403 revoked/banned — kicked from the room; once per episode (room-ux spec §6.5) */
+	onRemoved?: () => void
+	/** empty 403 — seat credential invalid/expired, NOT a kick; once per episode (room-ux spec §6.2) */
+	onInvalidSeat?: () => void
+	/** 200 v2 room without seatId — pre-seat relay; once per episode (room-ux spec §6.6) */
+	onLegacyRelay?: () => void
 }
 
 export class PresenceClient {
@@ -89,6 +106,10 @@ export class PresenceClient {
 	/** consecutive ticks with peer slots present but zero decryptable (pre-guard: a replay is not a wrong key) */
 	private wrongKeyTicks = 0
 	private mismatchFired = false
+	/** once-per-episode flags for the seat-era guidance Notices (reset on a clean tick) */
+	private removedFired = false
+	private invalidSeatFired = false
+	private legacyFired = false
 
 	constructor(deps: PresenceClientDeps) {
 		this.deps = deps
@@ -192,24 +213,44 @@ export class PresenceClient {
 		const seqLocal = ++this.seq
 		const cfg = this.deps.getConfig()
 
-		if (cfg.relayUrl.trim() === '' || cfg.roomToken.trim() === '') {
-			// misconfiguration is not a network failure: report it, keep polling
+		if (cfg.relayUrl.trim() === '' || cfg.roomToken.trim() === '' || cfg.roomKey.trim() === '') {
+			// misconfiguration is not a network failure: report it, keep polling.
+			// Encrypted-only (room-ux spec): an empty roomKey is misconfigured, never plaintext.
 			this.deps.onConnection('failed')
 			this.scheduleNext(seqLocal, cfg.pollIntervalMs)
 			return
 		}
 
-		const encrypted = cfg.roomKey.trim() !== ''
 		const base = cfg.relayUrl.replace(/\/+$/, '')
-		const postUrl = encrypted ? `${base}/apple-presence/v2/presence` : `${base}/apple-presence/v1/presence`
+		const postUrl = `${base}/apple-presence/v2/presence`
 		// v2 has no me param: the relay cannot filter what it cannot read;
 		// per-pair private filtering happens client-side after decryption
-		const getUrl = encrypted ? `${base}/apple-presence/v2/room` : `${base}/apple-presence/v1/room?me=${encodeURIComponent(this.deps.personId)}`
+		const getUrl = `${base}/apple-presence/v2/room`
+		const seat: SeatCredentials = { seatId: cfg.seatId, seatSecret: cfg.seatSecret, ticket: cfg.seatTicket }
 
 		// the request phase is fully guarded: an exception from any injected
 		// callback (onRoom → UI render, getConfig, …) must degrade to a failed
 		// tick, never to a silently dead polling loop
 		let ok = true
+		let longBackoff = false
+		// 403 split (room-ux spec §6.2): revoked/banned → removed; empty → invalid credential.
+		// Either way back off to the cap immediately — no retry storm on a dead credential.
+		const handle403 = (body: string): void => {
+			ok = false
+			longBackoff = true
+			let error: string | undefined
+			try {
+				error = (JSON.parse(body) as { error?: string }).error
+			} catch {
+				/* empty body = silent credential failure */
+			}
+			if (error === 'revoked' || error === 'banned') {
+				if (!this.removedFired) { this.removedFired = true; this.deps.onRemoved?.() }
+			} else if (!this.invalidSeatFired) {
+				this.invalidSeatFired = true
+				this.deps.onInvalidSeat?.()
+			}
+		}
 		try {
 			if (cfg.broadcastMyPresence) {
 				const nowMs = this.deps.clock.now()
@@ -226,38 +267,39 @@ export class PresenceClient {
 					settled: this.settledForWire(nowMs),
 					sync: this.deps.getSync(),
 				})
-				let bodyText: string
-				if (encrypted) {
-					// seal failure (bad key, WebCrypto error) throws into the tick
-					// guard below — a failed tick, NEVER a plaintext fallback
-					const { envelope, plaintext } = splitForSealing(message, this.boot, ++this.broadcastSeq)
-					const payload = await sealPayload(cfg.roomKey, envelope, plaintext)
-					bodyText = JSON.stringify({ ...envelope, payload })
-				} else {
-					bodyText = JSON.stringify(message)
-				}
-				const result = await this.withTimeout(this.deps.http.post(postUrl, cfg.roomToken, bodyText))
-				if (result.status !== 200) ok = false
+				// seal failure (bad key, WebCrypto error) throws into the tick
+				// guard below — a failed tick, NEVER a plaintext fallback
+				const { envelope, plaintext } = splitForSealing(message, this.boot, ++this.broadcastSeq)
+				const payload = await sealPayload(cfg.roomKey, envelope, plaintext)
+				const bodyText = JSON.stringify({ ...envelope, payload })
+				const result = await this.withTimeout(this.deps.http.post(postUrl, cfg.roomToken, bodyText, seat))
+				if (result.status === 403) handle403(result.body)
+				else if (result.status !== 200) ok = false
 			}
 
 			// watch is independent of broadcast (design §8.4/§10): a failing POST
 			// must not suppress the GET, or asymmetric failures would blind the
 			// panel while the connection dot alone complains
 			if (cfg.watchPeers) {
-				const result = await this.withTimeout(this.deps.http.get(getUrl, cfg.roomToken))
-				if (result.status !== 200) {
+				const result = await this.withTimeout(this.deps.http.get(getUrl, cfg.roomToken, seat))
+				if (result.status === 403) {
+					handle403(result.body)
+				} else if (result.status !== 200) {
 					ok = false
-				} else if (encrypted) {
+				} else {
 					const roomV2 = parseRoomStateV2(result.body)
 					if (roomV2 === null) {
-						// a 200 we cannot parse = relay misbehaving → treat as failure
+						// a 200 we cannot parse: a pre-seat relay gets guidance, anything else is misbehaving
+						if (isLegacyV2Room(result.body)) {
+							longBackoff = true
+							if (!this.legacyFired) { this.legacyFired = true; this.deps.onLegacyRelay?.() }
+						}
 						ok = false
 					} else {
 						const { members, peerSlots, decryptedPeers } = await this.decryptRoom(roomV2, cfg.roomKey)
 						if (peerSlots > 0 && decryptedPeers === 0) {
 							// wrong-key aggregate (design §6.2): loud failure, not an
-							// empty room with a green dot. Own slots never count — after
-							// a room rekey my own slot still decrypts with my old key.
+							// empty room with a green dot. Own slots never count.
 							this.wrongKeyTicks++
 							ok = false
 							if (this.wrongKeyTicks >= WRONG_KEY_TICKS && !this.mismatchFired) {
@@ -273,14 +315,6 @@ export class PresenceClient {
 							this.deps.onRoom({ v: 1, relayNow: roomV2.relayNow, members })
 						}
 					}
-				} else {
-					const room = parseRoomState(result.body)
-					if (room === null) {
-						// a 200 we cannot parse = relay misbehaving → treat as failure
-						ok = false
-					} else if (this.isCurrent(seqLocal)) {
-						this.deps.onRoom(room)
-					}
 				}
 			}
 		} catch (e) {
@@ -293,12 +327,15 @@ export class PresenceClient {
 
 		if (ok) {
 			this.consecutiveFailures = 0
+			this.removedFired = false
+			this.invalidSeatFired = false
+			this.legacyFired = false
 			this.deps.onConnection('ok')
 			this.scheduleNext(seqLocal, cfg.pollIntervalMs)
 		} else {
 			this.consecutiveFailures++
-			this.deps.onConnection(this.consecutiveFailures >= 3 ? 'failed' : 'retrying')
-			const delay = Math.min(cfg.pollIntervalMs * 2 ** (this.consecutiveFailures - 1), BACKOFF_CAP_MS)
+			this.deps.onConnection(longBackoff || this.consecutiveFailures >= 3 ? 'failed' : 'retrying')
+			const delay = longBackoff ? BACKOFF_CAP_MS : Math.min(cfg.pollIntervalMs * 2 ** (this.consecutiveFailures - 1), BACKOFF_CAP_MS)
 			this.scheduleNext(seqLocal, delay)
 		}
 	}
