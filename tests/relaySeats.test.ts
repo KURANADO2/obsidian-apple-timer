@@ -19,10 +19,10 @@ function makeTicket(seatId: string, seatSecret: string, issuedAt: number, owner 
 }
 
 interface SeatRecord { seatId: string; secretHash: string; personId: string | null; revoked: boolean }
-interface SeatState { seats: SeatRecord[]; bans: string[] }
+interface SeatState { seats: SeatRecord[] }
 
 function memStore(initial?: SeatState) {
-	let state: SeatState = initial ?? { seats: [], bans: [] }
+	let state: SeatState = initial ?? { seats: [] }
 	const save = vi.fn((s: SeatState) => { state = s })
 	return { load: () => state, save, current: () => state }
 }
@@ -98,11 +98,6 @@ describe('SeatRegistry personId binding', () => {
 		expect(reg.authorize({ ...seat, ticket: goodTicket }, OWNER, NOW + 1, 'alice').ok).toBe(true)
 		expect(reg.authorize({ ...seat, ticket: goodTicket }, OWNER, NOW + 2, 'bob')).toEqual({ ok: false, status: 403 })
 	})
-	test('binding a banned personId → 403 banned', () => {
-		const reg = new SeatRegistry(memStore())
-		reg.banPersonId('alice')
-		expect(reg.authorize({ ...seat, ticket: goodTicket }, OWNER, NOW, 'alice')).toEqual({ ok: false, status: 403, error: 'banned' })
-	})
 	test('GET (no personId) registers with personId null', () => {
 		const store = memStore()
 		const reg = new SeatRegistry(store)
@@ -111,8 +106,8 @@ describe('SeatRegistry personId binding', () => {
 	})
 })
 
-describe('SeatRegistry kick / ban / unban', () => {
-	test('kick revokes all seats bound to personId + bans; idempotent', () => {
+describe('SeatRegistry kick (model B: revoke only, no ban)', () => {
+	test('kick revokes all seats bound to personId; idempotent', () => {
 		const store = memStore()
 		const reg = new SeatRegistry(store)
 		const s2 = { seatId: 'ffff0000ffff0000', seatSecret: 'c2VjcmV0Mg' }
@@ -121,39 +116,38 @@ describe('SeatRegistry kick / ban / unban', () => {
 		reg.kick('alice')
 		const seats = store.current().seats
 		expect(seats.every((s: { revoked: boolean }) => s.revoked)).toBe(true)
-		expect(store.current().bans).toContain('alice')
 		const savesAfterKick = store.save.mock.calls.length
 		reg.kick('alice')
 		expect(store.save.mock.calls.length).toBe(savesAfterKick + 1) // idempotent still persists, no throw
 		expect(reg.authorize({ ...seat, ticket: goodTicket }, OWNER, NOW + 1, 'alice')).toEqual({ ok: false, status: 403, error: 'revoked' })
 	})
-	test('unban allows a fresh seat to bind again', () => {
-		const reg = new SeatRegistry(memStore())
-		reg.banPersonId('alice')
-		reg.unbanPersonId('alice')
-		expect(reg.authorize({ ...seat, ticket: goodTicket }, OWNER, NOW, 'alice').ok).toBe(true)
-	})
-	test('list returns seats with lastSeen + bans', () => {
+	test('kick does not ban: a fresh owner-signed seat binds the same personId again', () => {
 		const reg = new SeatRegistry(memStore())
 		reg.authorize({ ...seat, ticket: goodTicket }, OWNER, NOW, 'alice')
-		reg.banPersonId('bob')
+		reg.kick('alice')
+		const s3 = { seatId: 'eeee1111eeee1111', seatSecret: 'c2VjcmV0Mw' }
+		expect(reg.authorize({ ...s3, ticket: makeTicket(s3.seatId, s3.seatSecret, NOW) }, OWNER, NOW + 1, 'alice'))
+			.toEqual({ ok: true, seatId: s3.seatId })
+	})
+	test('list returns seats with lastSeen, no bans key', () => {
+		const reg = new SeatRegistry(memStore())
+		reg.authorize({ ...seat, ticket: goodTicket }, OWNER, NOW, 'alice')
 		const l = reg.list()
-		expect(l.bans).toEqual(['bob'])
+		expect((l as any).bans).toBeUndefined()
 		expect(l.seats[0]).toMatchObject({ seatId: seat.seatId, personId: 'alice', revoked: false })
 		expect(typeof l.seats[0].lastSeen).toBe('number')
 	})
-	test('loads persisted seats and bans on construction', () => {
-		const store = memStore({ seats: [{ seatId: seat.seatId, secretHash: sha256Hex(seat.seatSecret), personId: 'alice', revoked: false }], bans: ['bob'] })
+	test('loads persisted seats on construction; a legacy bans field is ignored', () => {
+		const store = { load: () => ({ seats: [{ seatId: seat.seatId, secretHash: sha256Hex(seat.seatSecret), personId: 'alice', revoked: false }], bans: ['alice'] }), save: vi.fn() }
 		const reg = new SeatRegistry(store)
 		expect(reg.authorize({ seatId: seat.seatId, seatSecret: seat.seatSecret, ticket: 'x' }, OWNER, NOW, 'alice').ok).toBe(true)
-		expect(reg.authorize({ ...seat, ticket: goodTicket }, OWNER, NOW, 'bob')).toEqual({ ok: false, status: 403, error: 'banned' })
 	})
 })
 
 describe('persistence failure containment (a bad disk must not kill the room)', () => {
 	test('a throwing store.save does not crash authorize; in-memory registration still succeeds', () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-		const store = { load: () => ({ seats: [], bans: [] }), save: () => { throw new Error('disk full') } }
+		const store = { load: () => ({ seats: [] }), save: () => { throw new Error('disk full') } }
 		const reg = new SeatRegistry(store)
 		expect(reg.authorize({ ...seat, ticket: goodTicket }, OWNER, NOW, 'alice')).toEqual({ ok: true, seatId: seat.seatId })
 		expect(warn).toHaveBeenCalled()

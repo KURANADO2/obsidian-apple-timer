@@ -54,22 +54,24 @@ export function verifyTicket(ownerToken, seatId, seatSecret, ticket, nowMs) {
 
 /**
  * In-memory seat registry with a persistence seam (room-ux spec §6.3).
- * store = { load(): {seats, bans}, save(state) } — optional; absent = pure memory.
- * save fires ONLY on registration / revocation / ban / unban, never on polling.
+ * store = { load(): {seats}, save(state) } — optional; absent = pure memory.
+ * save fires ONLY on registration / revocation / personId binding, never on polling.
  * lastSeen is memory-only (admin/seats reports it; the file redline excludes it).
+ * Kick model B (user decision 2026-12-24): kick revokes seats only — no identity
+ * ban. A fresh owner-signed invite lets a removed person return; locking someone
+ * out for good is a room rebuild (revoke every seat + rotate the key).
  */
 export class SeatRegistry {
 	constructor(store) {
 		this.store = store ?? null
 		this.seats = new Map()
-		this.bans = new Set()
 		this.lastSeen = new Map()
 		if (this.store) {
 			const state = this.store.load()
 			for (const s of state.seats ?? []) {
 				this.seats.set(s.seatId, { seatId: s.seatId, secretHash: s.secretHash, personId: s.personId ?? null, revoked: !!s.revoked })
 			}
-			for (const p of state.bans ?? []) this.bans.add(p)
+			// legacy model-A files may carry a bans array — ignored (model B has no bans)
 		}
 	}
 
@@ -78,7 +80,7 @@ export class SeatRegistry {
 		// a failing disk (full / permission drift / read-only custom path) must NOT take
 		// down the room: keep serving from memory and log loudly (room-ux robustness)
 		try {
-			this.store.save({ seats: [...this.seats.values()], bans: [...this.bans] })
+			this.store.save({ seats: [...this.seats.values()] })
 		} catch (e) {
 			console.warn(`apple-presence-relay: failed to persist seat roster (${e?.message ?? e}) — continuing in memory; revocations may not survive a restart`)
 		}
@@ -86,7 +88,7 @@ export class SeatRegistry {
 
 	/**
 	 * authorize one request. personId present (POST) → bind/enforce; absent (GET) → register only.
-	 * @returns {{ok:true, seatId:string} | {ok:false, status:403, error?:'revoked'|'banned'}}
+	 * @returns {{ok:true, seatId:string} | {ok:false, status:403, error?:'revoked'}}
 	 */
 	authorize({ seatId, seatSecret, ticket }, ownerToken, nowMs, personId) {
 		if (typeof seatId !== 'string' || seatId === '' || typeof seatSecret !== 'string' || seatSecret === '') {
@@ -96,11 +98,10 @@ export class SeatRegistry {
 		const secretHash = sha256Hex(seatSecret)
 		const rec = this.seats.get(seatId)
 		if (rec) {
-			// known seat: revocation outranks ban (the seat itself is dead)
+			// known seat: a revoked seat is dead
 			if (rec.revoked) return { ok: false, status: 403, error: 'revoked' }
 			if (!timingSafeEqualStr(rec.secretHash, secretHash)) return { ok: false, status: 403 }
 			if (hasPerson) {
-				if (this.bans.has(personId)) return { ok: false, status: 403, error: 'banned' }
 				if (rec.personId === null) {
 					rec.personId = personId
 					this._persist()
@@ -110,10 +111,8 @@ export class SeatRegistry {
 			}
 		} else {
 			// TOFU: verify the owner-signed ticket FIRST — a forger without a valid ticket
-			// gets an empty 403 and learns nothing (silence discipline); only a holder of a
-			// valid invite then discovers a ban. A banned identity cannot register a fresh seat.
+			// gets an empty 403 and learns nothing (silence discipline).
 			if (!verifyTicket(ownerToken, seatId, seatSecret, ticket, nowMs)) return { ok: false, status: 403 }
-			if (hasPerson && this.bans.has(personId)) return { ok: false, status: 403, error: 'banned' }
 			this.seats.set(seatId, { seatId, secretHash, personId: hasPerson ? personId : null, revoked: false })
 			this._persist()
 		}
@@ -132,27 +131,16 @@ export class SeatRegistry {
 		this._persist()
 	}
 
-	banPersonId(personId) {
-		this.bans.add(personId)
-		this._persist()
-	}
-
-	unbanPersonId(personId) {
-		this.bans.delete(personId)
-		this._persist()
-	}
-
-	/** kick = revoke every seat bound to this identity + ban the identity (one persist) */
+	/** kick = revoke every seat bound to this identity (model B: no ban — a fresh
+	 *  owner-signed invite lets them return); one persist */
 	kick(personId) {
 		for (const rec of this.seats.values()) if (rec.personId === personId) rec.revoked = true
-		this.bans.add(personId)
 		this._persist()
 	}
 
 	list() {
 		return {
 			seats: [...this.seats.values()].map((s) => ({ seatId: s.seatId, personId: s.personId, revoked: s.revoked, lastSeen: this.lastSeen.get(s.seatId) ?? null })),
-			bans: [...this.bans],
 		}
 	}
 }
