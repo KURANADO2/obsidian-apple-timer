@@ -1,160 +1,205 @@
-# Presence 房间 UX 改造（创建/加入二分 + 配置串 + 自动加密）设计
+# Presence 房间 UX + 席位凭证（只留加密）设计
 
 日期：2026-12-24
 状态：待用户批准
-范围：设置页 Presence 交互重构 + install.sh 配置串与新装默认加密。协议层（v1/v2 线上格式、加密构造、relay 模式执行）零改动；账号/托管/收款（后续项目）不做
+范围：设置页创建/加入二分、install.sh 配置串、席位凭证（一人一券）与直接踢人、relay 名册与小文件持久化、**明文全面退场**。取代 2026-12-23 E2E spec 的部分条款（清单见 §12）；账号/托管/收款仍为后续项目
 
 ## 1. 意图与背景
 
-E2E v2 落地后（2026-12-23 合入 main），用户审视设置页提出四条交互批评，全部成立：
+E2E v2 合入后用户审视交互，提出四条批评（按钮语义危险、模式错配困惑、钥匙输入框多余、pairing 术语）与三条新指令：
 
-1. **按钮语义危险**：「Create encrypted room」每点一次生成新钥匙，在已运行的房间里点它等于全员踢出；「创建」与「重建」混在一个按钮
-2. **模式错配困惑**：服务器侧 RELAY_MODE 与插件侧加密按钮是两处必须人工对齐的状态，对不齐就红点，用户不知为何。实证：用户本人在阐述流程时把 RELAY_ROTATE（踢人轮换）记成了加密开关——认真读过文档的人尚且如此
-3. **Room key 输入框多余**：钥匙系统生成、只经配对串流转，手输场景不存在；可编辑框暗示「要填什么」，位置还在按钮上方，认知顺序颠倒
-4. **copy/paste 是实现词汇**：用户词汇应是「邀请」
+1. **自建版与收费版操作逻辑保持同构**
+2. **踢人必须直接**——重跑 install.sh 换锁太麻烦，「只是为了踢个人而已」
+3. **不再支持明文，只留加密**——现存用户升级插件后须对应升级中继（用户明确接受此破坏性变更）
 
-改造目标形态（用户提出、双方确认）：打开 enable presence 后只见**创建房间 / 加入房间**两个动作；创建 = 粘贴 install.sh 打印的**房间配置串**（或手动 URL/token 兜底），插件探测 relay 模式**自动决定加密**（用户已拍板：不给加密选择）；加入 = 一个粘贴框粘**邀请串**，其余字段全部隐身。付费托管上线后「创建」只是换配置串来源，交互壳不变
+关键事实：E2E v2 **尚未发版**（main 已合、无 tag），v2 协议可在发布前原地修订，无外部 v2 兼容负担；v1 是已发布协议，其退场是本次唯一的对外破坏面
 
-现有底子（已核实）：设置页为声明式框架（2026-12-19 spec），definitions 经 update() 重建，memberItems() 已是动态行；配对 v1/v2 格式与导入决策（pairingImportDecision）已存在；testPresenceConnection 已模式感知；install.sh 已有 MODE/ROTATE 持久化与模式感知健康检查
+席位方案（用户已拍板「方案乙」）：邀请按人签发，relay 记名册，踢人 = 吊销席位，换身份无效、他人无感。自建版席位由房主插件签发，收费版由官方服务器签发——**同一协议、同一踢人按钮，只换签发方**，这是两版同构的落点
 
 ## 2. 目标 / 非目标 / 反目标
 
 目标：
 
-1. 未配置房间时：创建房间 / 加入房间两个入口，加入侧只有一个粘贴框
-2. install.sh 打印房间配置串（URL + token + 模式，**不含钥匙**）；新装默认加密，重跑保留旧模式
-3. 创建时一次性探测 relay 模式，自动决定生成钥匙与否；钥匙不可手输、不需要露脸
-4. 配置完成后显示房间卡片：模式徽章 + 连接状态 + 复制邀请串 / 重建房间（带警告）/ 离开房间；明文房附可复制的升级命令
-5. 邀请串沿用 pairing v1/v2 格式，UI 措辞改「邀请串」；已发出的串不作废
-6. 已配置用户零惊扰迁移：直接见房间卡片，现有明文房行为不变
+1. 未配置时只见创建房间 / 加入房间；加入侧单粘贴框，内部字段全隐身
+2. install.sh 打印配置串 S（URL + roomToken + ownerToken）；创建 = 粘 S（手动 URL/token 兜底）；邀请串 I 按人签发（含席位凭证）
+3. 房主成员行 ✕ = 真踢人：吊销席位，被踢者无法再进（换身份无效），其他成员无感；被踢者看到明确的「已被移出房间」而非干红点
+4. 只留加密：钥匙无条件生成，模式选择/探测分支/明文徽章/升级指引全部消失
+5. 名册落小文件（仅假名 + 哈希），重启不复活被踢者；存储留接口接缝，收费版换适配器
+6. 智能重建：重探测 + 可选粘新配置串 + 换房间钥匙（席位不变）+ 警告 + 复制新邀请
+7. 已配置用户迁移直见房间卡片；老 relay 得到指路错误而非干红点
 
 非目标：
 
-1. 协议/加密/relay 模式执行逻辑改动——纯 UX + install.sh 层
-2. 多房间（一库一房不变，换房 = Replace）
-3. 持续探测（探测只在建房时一次性跑）
-4. 成员 opt-in 列表、显示名、广播/观看开关、轮询间隔等既有控件的行为改动
-5. 账号/托管/收款；钥匙恢复体系
-6. 明文房间强制升级——升级是卡片上的可选指引
+1. 账号/官网/托管/收款（后续项目）；多房间（一库一房）
+2. 持续探测（探测仅建房/重建时显式跑）
+3. 成员 opt-in、显示名、广播/观看、轮询间隔等控件行为改动
+4. 席位级端到端加密（房间钥匙仍一房一把；席位凭证只解决「可吊销的身份」，成员间互信模型不变）
+5. 收费版存储实现（只留接口）
 
 反目标（做成了也算失败）：
 
-1. 钥匙到达服务器（配置串不含钥匙，探测请求不带钥匙）
-2. 加入者看到 URL/token/钥匙/模式任何内部字段
-3. 静默模式降级（Replace 确认框的模式警告语义保留）
-4. 无警告的重建（重建必弹确认，明示「现有成员需重新邀请」）
-5. 破坏已配置用户与已分发的配对串
-6. enablePresence 关闭时发出任何网络请求（探测是启用后用户显式动作）
+1. ownerToken 出现在邀请串 I 或任何发给成员的物料里——配置串 S 只给房主自己
+2. 被踢者凭旧 roomToken + roomKey 自造新席位复活（ticket 机制必须挡住）
+3. 无确认的踢人/重建；被踢者静默绿点或只有通用网络错误
+4. 名册文件出现任何内容数据（标题/阶段/时刻统计）——只有假名 id、凭证哈希、吊销标志、绑定 personId
+5. 轮询路径碰磁盘（名册读写只在注册/吊销时落盘）
+6. enablePresence 关闭时发出任何网络请求
+7. 明文兜底：任何路径都不得降级发明文
 
 ## 3. 约束
 
-1. 纯逻辑零 obsidian import、vitest TDD；设置胶水层走 GUI 活体验证
-2. install.sh 保持零额外依赖（配置串用已依赖的 node 一行生成）；bash 语法检查 + 沙盒干跑验证
-3. 品牌规则：用户可见字符串禁 pomodoro；新文案英文（现有惯例）；三语 README 同步、链接绝对 URL
-4. 配对 v1/v2 线上格式字节级不变（legacy 测试守卫）；设置行数/文案冻结基线随本次 intentional 更新
-5. 发版三处版本号同步留到发布时；本改造不发版
-6. 部署顺序铁律不变：先升 relay 再升插件
+1. 纯逻辑零 obsidian import、vitest TDD；relay 核心保持纯函数可测；胶水层 GUI 活体
+2. relay 零 npm 依赖（HMAC/哈希用 node:crypto）；小文件原子写（temp + rename）
+3. 品牌规则、新文案英文、三语 README 同步、链接绝对 URL
+4. 席位 HMAC 用 WebCrypto（客户端）/ node:crypto（relay），不引第三方库；HMAC-SHA256 全平台可用（含移动端 WebView）
+5. 设置冻结基线 intentional 更新；发版三处版本号留到发布时
+6. 破坏性变更须双端指路：新插件 + 老 relay、老插件 + 新 relay 都要有可操作的错误信息（README 升级节重写）
 
 ## 4. 方案对比
 
-**A. 配置串 + 探测自动模式（选定，用户已拍板）**：install.sh 打印配置串 → 创建时粘贴 → 插件探测 relay 模式 → 自动加密。两处人工对齐（服务器 env ↔ 插件选择）被消掉：模式跟着服务器事实走，用户零选择。代价：老版 install.sh 无配置串 → 手动 URL/token 兜底路径保留；探测是一次性快照，之后服务器模式被改仍会响亮失败（既有语义）
+**踢人：甲 封禁 personId vs 乙 一人一券（选定乙）**：甲便宜但 personId 自报——换 id 复活、不广播仍可 GET 密文，两洞皆因「没有可吊销的凭证」。乙签发席位凭证 + ticket 防伪，踢人彻底；代价是 relay 长名册与持久化。用户拍板乙，且乙与收费版账号体系同构（甲会让收费版重做踢人）
 
-**B. 保留显式加密勾选 + 生成对应安装命令**：用户勾选后插件给出带 RELAY_MODE 的命令让用户去服务器跑。仍是两处人工对齐，只是把错配概率降低，没消掉。否决（用户已选自动）
+**持久化：小文件 vs 数据库**：自建一房 ≤10 人、名册写入只在加入/踢人时发生，小文件零性能问题；收费版经存储接口换 SQLite/Postgres 适配器，核心不动。用户已确认
 
-**C. relay 自动协商/双模式共存**：E2E 设计已否决——重启后首写锁定有竞态，按版本分流是静默平行子房间。本次不翻案
+**加密：只留 vs 双模式**：只留消掉两处人工对齐（RELAY_MODE ↔ 插件选择）与全部模式分支；代价是破坏性升级，用户明确接受
+
+**席位防伪：在线审批 vs HMAC ticket（选定 ticket）**：新席位若仅凭 roomToken 即可注册，被踢者自造席位即复活。ticket = HMAC(ownerToken, seatId|hash(seatSecret))，relay 用自己的 ownerToken 验证——被踢者无 ownerToken 造不出票，加入无需房主在线审批。非对称签名（Ed25519）被否：移动端 WebCrypto 支持参差，HMAC 全平台稳
 
 ## 5. 用户已拍板的行为
 
-1. 创建/加入二分；加入侧单粘贴框、内部字段全隐身（2026-12-24）
-2. 加密自动决定、不给用户选择（2026-12-24）
-3. 钥匙系统生成、不可人为修改，无需可编辑输入框（2026-12-24）
-4. install.sh 部署完直接给一段字符串，创建也像加入一样粘贴（2026-12-24）
-5. 付费版复用同一创建/加入壳（2026-12-24）
-6. 房间卡片三动作（复制邀请/重建/离开）与明文升级指引为设计者提案，用户整体确认「没问题」（2026-12-24）
+1. 创建/加入二分、加入单框、内部字段隐身（2026-12-24）
+2. 加密自动、无选择；进一步：**明文全面退场**（2026-12-24）
+3. 钥匙系统生成不可手输（2026-12-24）
+4. install.sh 给配置串，创建像加入一样粘贴（2026-12-24）
+5. 踢人方案乙（一人一券）+ 吊销落小文件 + 存储接口接缝（2026-12-24）
+6. 智能重建弹窗（重探测 + 可选新配置串 + 换钥匙 + 警告 + 复制邀请）（2026-12-24）
+7. 两版操作逻辑同构（2026-12-24）
 
 ## 6. 设计者判断（我的 call，用户可否决）
 
-### 6.1 配置串格式
+### 6.1 凭证与两种串
 
-- 前缀 `apple-presence:setup:v1:`，base64url(JSON {url, token, mode})，mode ∈ 'plaintext' | 'encrypted'
-- 严格解析镜像配对串：坏前缀/坏编码/非 JSON/url 非 http(s)/token 空/mode 非法 → null
-- **无 personId/name/key**——配置串是「服务器 → 房主」的建房材料，不是身份也不是邀请
-- install.sh 用 node 一行生成并打印在 summary（与 Relay URL/token 并列）；RELAY_ROTATE 重跑同样打印（新 token 的配置串）
+- **ownerToken**：install.sh 生成（256 位 hex），存 token.env，**只进配置串 S**；房主插件存 data.json（settings.ownerToken）。持有 ownerToken = 房主（UI 踢人按钮的可见性判据）
+- **配置串 S**：前缀 `apple-presence:setup:v1:`，base64url(JSON {url, token, ownerToken})。严格解析镜像配对串。**S 是房主私物**，UI 明示「勿分享给成员」
+- **席位**：seatId（随机 id）+ seatSecret（32 字节 base64url），房主插件每点「复制邀请串」生成一套
+- **ticket**：HMAC-SHA256(ownerToken, `seatId|sha256(seatSecret)`)，hex。房主插件计算（WebCrypto），relay 用自己的 ownerToken 复核
+- **邀请串 I**：前缀沿用 `apple-presence:v2:`，JSON 扩展为 {url, token, key, seatId, seatSecret, ticket, personId, name}。**不含 ownerToken**。旧 v2 串（无席位字段）解析拒绝并提示「请向房主要新邀请」；v1 串同样拒绝指路
+- 房主自己的席位：创建房间时自动生成并自用（房主也是成员）
 
-### 6.2 模式探测（一次性，建房时）
+### 6.2 注册与请求认证
 
-- 带 Bearer token GET `{url}/apple-presence/v2/room`，5s 超时（复用现有 REQUEST_TIMEOUT_MS 与 http 适配）
-- 判定：200 且 v2 可解析 → encrypted；400 → plaintext（认证已过、模式门拒绝）；404 → token 错或地址错；网络失败/超时 → unreachable
-- 纯函数 `probeVerdict(status, bodyParses): 'encrypted' | 'plaintext' | 'bad-token' | 'unreachable'` 承载判定，vitest 钉死矩阵
-- 探测失败不保存任何配置，给对应文案（bad-token：检查 token；unreachable：检查地址/网络）；encrypted → generateRoomKey() 本地生成；plaintext → key 留空
-- 探测只在用户显式建房动作时跑（粘贴配置串后自动 / 手动填写后点连接），enablePresence 关闭时 UI 不可达，零网络反目标守住
+- 请求头：`X-Seat-Id`、`X-Seat-Secret`、`X-Seat-Ticket`（POST 与 GET 都带；roomToken 的 Bearer 认证照旧叠加）
+- **首次使用注册（TOFU + ticket）**：relay 见未知 seatId → 用自身 ownerToken 复核 ticket → 通过则注册 {seatId, secretHash, personId: null, revoked: false}；ticket 无效 → 403。已注册席位忽略 ticket、常量时间比较 secretHash
+- **personId 绑定**：首次 POST 时把 body 的 personId 绑到席位；此后 POST 的 personId 必须匹配（防席位转借他人身份；同 vault 多设备 personId 相同不受影响，独立 vault 须另发邀请）
+- **吊销席位**：任何请求 → 403（区别于未认证空 404），客户端据此显示「已被移出房间」
+- GET 响应成员信封附 seatId（假名元数据），供房主客户端把成员行映射到席位
+- 只看不广播的成员：首次 GET 即注册（personId 待首次 POST 绑定），踢人同样生效
 
-### 6.3 创建房间流程
+### 6.3 名册与存储接缝
 
-1. 粘贴框接受配置串；粘成邀请串（pairing 前缀）→ 指路 Notice「这是邀请串，请走加入房间」
-2. 「手动填写」折叠项：URL + token 两框 + 连接按钮（兜底老版 install.sh/自定义部署），走同一探测路径
-3. 探测成功 → 保存 url/token/key → update() 切到房间卡片 → 自动复制邀请串 + Notice「邀请串已复制，发给成员」
-4. 手动路径探出 plaintext 时卡片照常显示明文徽章——不强迫升级
+- 核心只认接口：`loadSeats() / saveSeat(seat) / revokeSeat(seatId)`（纯逻辑定义，vitest 可测）
+- 自建适配器 = 小文件：env `RELAY_STATE_FILE`（默认 /var/lib/apple-presence-relay/seats.json，install.sh 建目录）；JSON {seats:[{seatId, secretHash, personId, revoked}]}；原子写（temp + rename）；启动加载
+- **写入时机仅注册/吊销**；轮询读内存 Map，零磁盘
+- 文件内容红线：只有假名 id、哈希、吊销标志、绑定 personId——无名称、无内容、无时间统计
+- 收费版换 SQLite/Postgres 适配器实现同接口（本次不实现）
 
-### 6.4 加入房间流程
+### 6.4 管理端点（房主凭证认证）
 
-1. 单粘贴框，接受 pairing v1/v2；语义完全沿用现有 pastePairingString（自粘贴拒绝、Replace/Keep 确认、模式变化警告、登记联系人、不改本机显示名）
-2. 粘成配置串 → 指路 Notice「这是建房配置串，请走创建房间」
-3. 加入成功 → 房间卡片
+- `POST /apple-presence/v2/admin/revoke` body {seatId}；`GET /apple-presence/v2/admin/seats` 返回名册（seatId/personId/revoked/lastSeen）
+- 认证：Bearer ownerToken（与房间 token 分离）；错误/缺失 → 空 404（沿用沉默纪律）
+- 吊销幂等：重复 revoke 已吊销席位 → 200
 
-### 6.5 房间卡片（url+token 已配置时取代入口）
+### 6.5 踢人 UX
 
-- 徽章：key 非空 = 「End-to-end encrypted」，空 = 「Plaintext」；连接点沿用 presenceConnection
-- **复制邀请串**：现有 copyPairingString（v2 含 key / v1 不含），措辞 Invite string
-- **重建房间**：加密房 → 确认框「生成新钥匙，现有成员全部需要新邀请串；要彻底踢人还需轮换服务器 token」+ 可复制 RELAY_ROTATE 命令；确认后 generateRoomKey → 保存 → 复制新邀请串。明文房 → 确认框只给 RELAY_ROTATE 指引（无钥匙可换）
-- **离开房间**：确认框 → 清 url/token/key；**保留联系人与 opt-in 表**（身份数据，重进同房即恢复）
-- 明文卡片附可复制升级命令 `RELAY_MODE=encrypted sudo -E bash install.sh` + 一句说明（重跑后需重建房间并重新邀请）
-- 卡片下方：显示名、广播/观看、接收邀请、轮询间隔、成员列表照旧
+- 房主（settings.ownerToken 非空）：成员行 ✕ → 确认框「踢出后对方无法再进入，除非你重新邀请；其他成员不受影响」→ admin revoke → 行移除
+- 非房主：✕ 维持现状「忘记此联系人」（本地语义），文案区分清楚
+- 被踢者客户端：403 → 连接状态 failed + 一次性 Notice「You have been removed from this room」；不自动重试风暴（403 走长退避）
+- 重新邀请 = 房主再点「复制邀请串」生成新席位发给对方
 
-### 6.6 删除与迁移
+### 6.6 创建 / 加入 / 探测
 
-- 删除：Room key 输入框、Create encrypted room 按钮、平铺的 Relay URL/Room token 控件（移入创建手动折叠项）
-- 已配置用户： definitions 按「url+token 是否已配置」分支，直接见卡片，无重新引导
-- 设置冻结基线（行数/文案）intentional 更新，其余冻结行不动
+- 创建：粘 S → 保存 url/token/ownerToken → 探测 → 生成房间钥匙 + 房主席位 → 房间卡片 + 复制邀请串。手动兜底（URL + token + ownerToken 三框，折叠）服务老脚本/自定义部署
+- 加入：粘 I → 沿用 Replace/Keep 确认（已配置时）与联系人登记；粘 S → 指路「这是建房配置串，请走创建房间」；创建框粘 I → 反向指路
+- **探测只剩版本/可达性判定**（无模式分支）：带 token GET v2 room → 200 = 就绪；404 → 追加 GET v1 room：200 = 「中继版本过旧，请重跑 install.sh」+ 可复制命令；404 = token/地址错；超时 = 不可达。纯函数 probeVerdict 钉矩阵
+- 探测失败不保存半成品配置
 
-### 6.7 install.sh 默认值变更
+### 6.7 智能重建（席位时代的语义）
 
-- **新装**（无 token.env 旧值）：MODE 默认 encrypted（原 plaintext）
-- **重跑**：保留旧 MODE（幂等语义不变）——老用户升级零惊扰，明文房继续明文
-- summary 打印配置串 + 创建/加入两步指引；健康检查已模式感知，不动
+- 弹窗：重探测 → 显示就绪/过旧/不可达 → 可选粘贴新配置串（换 token/搬家；**ownerToken 随新 S 更新**）→ 生成新房间钥匙（**席位名册不动**）→ 警告「所有成员需重新邀请（席位保留，粘贴新邀请即可）」→ 确认 → 保存 → 复制新邀请串（新房主席位）
+- 踢人不再需要重建；重建用于钥匙疑似泄露、token 轮换、迁移主机
+- 成员粘新邀请：url/token/key 更新、席位凭证不变 → 无需重新注册
 
-## 7. 兼容
+### 6.8 明文退场删除清单
 
-1. 老版 install.sh（无配置串）→ 手动填写兜底
-2. 新插件 + 老 relay（plaintext）→ 探测判 plaintext → 明文房，行为同今天
-3. 已分发 pairing 串 → 加入框照常接受
-4. 老插件 + 新 relay：新装默认 encrypted 只影响**新**部署；老部署重跑保留 plaintext，老插件照常。全新部署配老插件 = 版本错配响亮失败（既有语义，README 部署顺序覆盖）
+- relay：RELAY_MODE env、v1 路由与校验/渲染（relay-core v1 函数及测试移除或改写）、模式矩阵
+- 插件：roomKey 空 = 明文的推导、v1 发送/解析分支、pairing v1 格式（解析拒绝指路）、模式升降警告、明文徽章与升级指引
+- 设置：Room key 输入框、Create encrypted room 按钮、平铺 URL/token（移入创建折叠项）
+- E2E spec 的 RELAY_MODE/双协议/踢人双轮换叙事由本 spec 取代（§12）
+
+### 6.9 install.sh
+
+- 恒加密；生成 roomToken + ownerToken；重跑保留两者（幂等）；`RELAY_ROTATE=1` 只轮换 roomToken（**ownerToken 不动**——席位 ticket 验证依赖它）
+- 建 RELAY_STATE_FILE 目录（权限 750，文件 600）；健康检查改用 admin/seats（ownerToken 认证）
+- summary 打印配置串 S + 「S 只给自己用」警告 + 创建/加入指引
+
+### 6.10 成员列表按钮行（我的 call）
+
+瘦身保留：删 Copy（卡片已有「复制邀请串」），保留 Paste（措辞 Paste invite string，承担换房间）与 Test connection；搜索别名保留 pairing 等旧词。冻结基线 intentional 更新
+
+### 6.11 迁移与兼容矩阵
+
+| 组合 | 行为 |
+|---|---|
+| 新插件 + 新 relay | 正常 |
+| 新插件 + 老 relay（v1 或无席位 v2） | 探测判过旧 → 指路 Notice + 可复制 install.sh 命令，不保存配置 |
+| 老插件 + 新 relay | v1 路由已删 → 404 → 老插件显示连接失败；README 升级节明示「两端一起升」 |
+| 已配置老用户（明文房） | 升级后卡片显示连接失败 + 指路；重跑 install.sh 后走智能重建生成钥匙与席位、重新邀请 |
+| 旧邀请串（v1/无席位 v2） | 加入框拒绝 + 「请向房主要新邀请」 |
+
+用户自己的两个 vault 属第 4 行，登记簿 relay 迁移待办一并处理
+
+## 7. 部署顺序
+
+本次为破坏性升级：**先重跑 install.sh（relay 恒加密 + 名册），再全员升级插件，房主重建房间并重新邀请**。README 三语升级节按此重写；install.sh 输出同步提示
 
 ## 8. 测试计划（TDD）
 
-1. 配置串 format/parse round-trip + 严格拒绝矩阵（protocolV2.test.ts 追加或新文件）
-2. probeVerdict 判定矩阵（200/400/404/0 × 可解析与否）
-3. 创建/加入串类型路由纯逻辑（setup vs pairing 前缀判定 + 指路分支）
-4. 离开房间清三件套、保留联系人/opt-in 的纯逻辑
-5. settingsDefinitions：新分支行数/文案基线 intentional 更新；卡片三动作 render 存在性
-6. install.sh 沙盒干跑：新装默认 encrypted、重跑保留、配置串打印且可被 parseSetupString 解析、ROTATE 后配置串含新 token
-7. GUI 活体（CDP）：配置串建房（加密/明文两态）、邀请串加入、重建警告与新钥匙生效、离开、已配置迁移直见卡片、粘错串指路
-8. legacy 全量回归零改动
+1. 凭证纯逻辑：ticket 计算/复核（WebCrypto vs node:crypto 跨实现一致性）、席位生成、S/I format/parse 严格矩阵、旧串拒绝指路
+2. 注册状态机：TOFU + ticket 无效 403、personId 绑定与转借拒绝、吊销 403、重复吊销幂等、只看不广播注册
+3. 存储适配器：小文件原子写/加载/损坏文件降级（空名册 + 告警，不崩）、内容红线断言（无内容字段）
+4. relay 集成：席位认证矩阵（缺头/错 secret/错 ticket/吊销）、admin 认证沉默 404、v1 路由已删、轮询零磁盘（文件 mtime 断言）
+5. probeVerdict 矩阵（200/404+v1 200/404+v1 404/超时）
+6. 踢人闭环集成：注册 → 吊销 → 被踢者 403 → 自造新席位（无 ticket/错 ticket）403 → 他人不受影响
+7. 设置：创建/加入/卡片分支、冻结基线更新、房主判据（ownerToken 有无）控制 ✕ 语义
+8. install.sh 沙盒干跑：双 token 生成/保留、ROTATE 只换 roomToken、S 打印可解析、状态目录权限
+9. GUI 活体：配置串建房、邀请加入、踢人（被踢者 Notice）、重建换钥匙席位保留、老 relay 指路、已配置迁移
+10. legacy：v1 相关测试移除/改写清单随任务列明，其余全量回归
 
 ## 9. 文档同步
 
-1. 三语 README：Presence 上手节按「install.sh → 粘配置串建房 → 发邀请串 / 粘邀请串加入」重写；加密自动决定、卡片动作、踢人双轮换叙事更新；旧「3 步建房 + Create encrypted room」叙述移除
-2. relay/README：配置串说明、新装默认 encrypted、升级指引
-3. manual-gui-checklist 追加本次活体项
+1. 三语 README：上手节重写（install.sh → 粘 S 建房 → 发 I / 粘 I 加入）、踢人新叙事（✕ 直接踢）、破坏性升级节、隐私节（名册小文件：假名 + 哈希、永不存内容；运营者仍见路由元数据）
+2. relay/README：安全模型重写（席位认证、ownerToken、名册文件）、配置表（RELAY_STATE_FILE）、install.sh 输出说明
+3. manual-gui-checklist 追加；E2E spec 标注被取代条款
 
 ## 10. 风险
 
-1. 探测一次性快照：建房后服务器模式被改 → 响亮失败（既有语义），卡片连接点 + Test connection 指路；不做持续探测（非目标）
-2. 探测时 relay 恰好宕机 → unreachable 文案，用户重试即可，不保存半成品配置
-3. 设置重构面较大：声明式框架分支渲染 + 冻结基线更新，靠 settingsDefinitions 测试与 GUI 活体兜底
-4. 新装默认 encrypted 改变「默认行为」：仅影响全新部署，README 与 install.sh 输出明示；老部署零变化
+1. **ownerToken 泄露 = 房主权限泄露**（可伪造席位、踢任何人）：S 只给房主、data.json 信任域与现有一致、UI 明示勿分享；泄露处置 = 重跑 install.sh 换 ownerToken（ROTATE 语义扩展或手动 seed，文档写明）+ 重建
+2. 席位转借：personId 绑定挡身份转借，但同 personId 的设备间共享席位凭证无法区分（同 vault 多设备本就是合法场景）——信任圈模型内接受
+3. 小文件损坏：降级为空名册 + 启动告警，全员重新注册（ticket 仍有效），被踢者可能复活——文档披露「名册文件损坏需重踢」；原子写把概率压到极低
+4. 移动端 HMAC：WebCrypto HMAC-SHA256 全平台可用，GUI 活体含移动端项
+5. 破坏面大：v1 删除 + 席位层一次到位，靠集成矩阵与活体兜底；未发版窗口是做完它的最佳时机
 
-## 11. 后续项目接口
+## 11. 收费版接口（本次不实现）
 
-1. 托管版「创建房间」= 服务器签发配置串（或直接邀请串），同一粘贴壳；账号登录态挂在创建动作前
-2. 邀请链接（https + #fragment）上线后，加入框升级为「粘链接或串」，格式内核不变
+1. 同一 relay 核心 + 存储接口；签发方换官方服务器（登录 + 订阅校验后发席位），ownerToken 对应账号凭证
+2. 存储适配器换 SQLite（早期）/Postgres（多实例）；名册写入稀疏（加入/踢人），轮询不落库
+3. 创建房间 = 网页一键（服务端签发 S 或直接 I）；踢人按钮同一协议；配额在认证层执行
+
+## 12. 取代 E2E spec（2026-12-23）的条款
+
+1. §6.3 RELAY_MODE 双模式与 400 矩阵 → 恒加密、v1 删除
+2. §6.4 配对 v2 无席位格式 → 扩展席位字段；v1 兼容 → 拒绝指路
+3. §5.5/§6.5 踢人双轮换叙事 → 席位吊销直接踢人；双轮换降级为「钥匙泄露/迁移」处置
+4. §6.2 无 me 的 GET → 席位认证 GET（seatId 进成员信封）
+5. §10 诚实清单增补：名册小文件披露；「token 即全部权限」改为「roomToken + 有效席位」
+6. 其余（加密构造、AAD、boot/seq 防重放、响亮失败纪律、纯内存状态）继续有效；状态纯内存条款修订为「presence 状态纯内存，名册落小文件」
