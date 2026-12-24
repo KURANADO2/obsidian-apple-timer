@@ -409,7 +409,7 @@ view: calibration
 
 **重建房间（房主）：** 用于钥匙疑似泄露、token 轮换或迁移主机——**不是**用来踢单个人（踢人用 ✕）。**Rebuild room** 会重探测中继、生成新房间钥匙、吊销**全部**旧席位（封禁名单保留），并复制一条新房主邀请。所有旧邀请作废，**每位成员都需重新邀请**。若你的 owner token 为空（例如从旧明文配置迁移来的房间），重建会强制你先粘贴新配置串 S——否则签不出房主席位
 
-**钥匙对不上时**（有人重建了房间）：连接点变红并提示 *room key does not match — ask the owner for a new invite string*。席位凭证无效或过期时提示 *seat credential invalid — ask the room owner for a new invite*；中继过旧时提示 *relay version too old — re-run install.sh*。三者都响亮失败，而非「空房间 + 绿点」
+**钥匙对不上时**（有人重建了房间）：连接点变红并提示 *room key does not match — ask the owner for a new invite string*。席位凭证无效或过期时提示 *seat credential invalid — ask the room owner for a new invite*；中继过旧时提示 *relay version too old — re-run install.sh*。三者都响亮失败，而非「空房间 + 绿点」。**被移除**（吊销/封禁）或**离开**会清掉房间及其联系人——设置页重新显示 *Create a room* / *Join a room*、Peers 清空；用房主的新邀请重新加入
 
 **诚实的边界：** 一房一钥匙意味着成员技术上能解密彼此的按对条目——opt-in 由客户端而非服务器执行，房间仍然只适合彼此信任的人。没有前向保密：钥匙泄露后未来消息可被解密，直到重建房间（presence 不存历史，过去没有任何数据可丢）。主动恶意的中继可以丢包或重放（能把槽位冻在旧状态）；内容仍保密，但新鲜度不对它承诺。名册是一个小文件，只含假名 id、凭证哈希、吊销标志与封禁名单——绝无名称、内容或时间统计；该文件损坏时中继以空名册启动（被踢者可能需要重踢）。请保持系统时钟正常：席位 ticket 以中继时钟为准有效期 7 天
 

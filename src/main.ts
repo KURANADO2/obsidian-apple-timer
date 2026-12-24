@@ -28,7 +28,7 @@ import {
 	type ProbeVerdict,
 } from './presence/protocol'
 import { generateRoomKey } from './presence/crypto'
-import { makeSeatInvite, probeRelay, remoteKick, revokeAllSeats, seatHeaders } from './presence/roomActions'
+import { clearRoomSettings, makeSeatInvite, probeRelay, remoteKick, revokeAllSeats, seatHeaders } from './presence/roomActions'
 import { executePlan, planCopies, pruneCopiedKeys } from './presence/peerCopy'
 import { parseRecordLines } from './records/format'
 import { RecordIndex, type IndexedRecord } from './records/index'
@@ -777,14 +777,15 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				new Notice('Apple Timer: room key does not match — ask the owner for a new invite string')
 			},
 			onRemoved: () => {
-				// locked out of the room: drop room-observed names so the settings roster
-				// does not keep listing members we can no longer see (the client emits an
-				// empty room to clear the panel; registered contacts are kept)
-				this.presenceDiscovered.clear()
+				// kicked (revoked/banned): clean slate — clear config + forget the room's
+				// contacts so the settings show Create/Join and an empty member list
+				this.clearRoomMembership(true)
 				new Notice('Apple Timer: you have been removed from this room')
 			},
 			onInvalidSeat: () => {
-				this.presenceDiscovered.clear()
+				// credential invalid/expired: disconnect (Create/Join) but keep contacts —
+				// not a ban, a fresh invite restores access
+				this.clearRoomMembership(false)
 				new Notice('Apple Timer: seat credential invalid — ask the room owner for a new invite')
 			},
 			onLegacyRelay: () => {
@@ -1095,18 +1096,30 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		new Notice('Apple Timer: room rebuilt — send the new invite string to every member')
 	}
 
+	/**
+	 * Clear the room view + config when we are out of the room (leave / kicked /
+	 * credential error). forgetContacts also drops the room's contacts and opt-ins
+	 * (user decision 2026-12-24). Clears the panel slots and discovered names so the
+	 * Peers section and settings roster empty immediately, then hot-restarts presence.
+	 */
+	private clearRoomMembership(forgetContacts: boolean): void {
+		clearRoomSettings(this.settings, forgetContacts)
+		this.presenceSlots = []
+		this.presenceDiscovered.clear()
+		this.roomSeats = { seats: [], bans: [] }
+		void this.saveSettings()
+	}
+
 	async leaveRoom(): Promise<void> {
 		// await the decision so the settings tab's `.then(() => update())` refreshes
 		// AFTER the config is cleared, not when the modal merely opens
 		const ok = await confirmAsync(
 			this.app,
-			'Leave this room? Your relay URL, room key, owner token and seat credential are cleared. Contacts and sharing choices are kept.',
+			'Leave this room? Your relay URL, room key, owner token and seat credential are cleared, along with this room\'s contacts and sharing choices.',
 			{ yes: 'Leave', no: 'Cancel' },
 		)
 		if (!ok) return
-		Object.assign(this.settings, { relayUrl: '', roomToken: '', roomKey: '', ownerToken: '', seatId: '', seatSecret: '', seatTicket: '' })
-		this.roomSeats = { seats: [], bans: [] }
-		await this.saveSettings()
+		this.clearRoomMembership(true)
 		new Notice('Apple Timer: left the room')
 	}
 

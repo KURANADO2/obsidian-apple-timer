@@ -7,6 +7,7 @@
 import { probeVerdict, formatPairingStringV2, type ProbeVerdict } from './protocol'
 import { generateSeat, computeTicket } from './crypto'
 import type { PresenceHttp, SeatCredentials } from './client'
+import type { Settings } from '../settings'
 
 /** the three seat headers added to every authenticated room request (spec §6.2) */
 export function seatHeaders(seat: SeatCredentials): Record<string, string> {
@@ -81,4 +82,27 @@ export async function revokeAllSeats(http: PresenceHttp, baseUrl: string, ownerT
 		if (r.status !== 200) return false
 	}
 	return true
+}
+
+/**
+ * Clear the room configuration (room-ux: leaving or being removed means you are
+ * out). With forgetContacts, also drop the room's contacts and every per-pair
+ * sharing opt-in — a clean slate (user decision 2026-12-24: leave/kick forget the
+ * room's people; rejoining via a fresh invite re-registers them). Without it,
+ * contacts are kept (a credential-error disconnect is not a ban).
+ */
+export function clearRoomSettings(s: Settings, forgetContacts: boolean): void {
+	s.relayUrl = ''
+	s.roomToken = ''
+	s.roomKey = ''
+	s.ownerToken = ''
+	s.seatId = ''
+	s.seatSecret = ''
+	s.seatTicket = ''
+	if (forgetContacts) {
+		s.knownContacts = {}
+		s.shareTitleWith = {}
+		s.shareRecordsWith = {}
+		s.copyPeerLogFrom = {}
+	}
 }
