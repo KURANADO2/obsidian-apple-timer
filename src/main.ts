@@ -777,9 +777,14 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				new Notice('Apple Timer: room key does not match — ask the owner for a new invite string')
 			},
 			onRemoved: () => {
+				// locked out of the room: drop room-observed names so the settings roster
+				// does not keep listing members we can no longer see (the client emits an
+				// empty room to clear the panel; registered contacts are kept)
+				this.presenceDiscovered.clear()
 				new Notice('Apple Timer: you have been removed from this room')
 			},
 			onInvalidSeat: () => {
+				this.presenceDiscovered.clear()
 				new Notice('Apple Timer: seat credential invalid — ask the room owner for a new invite')
 			},
 			onLegacyRelay: () => {

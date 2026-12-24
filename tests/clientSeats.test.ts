@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest'
 import { PresenceClient, type PresenceClientConfig, type PresenceClientDeps, type HttpResult, type PresenceHttp, type SeatCredentials, httpResultFromError } from '../src/presence/client'
 import { type ConnectionState } from '../src/presence/protocol'
-import { generateRoomKey } from '../src/presence/crypto'
+import { buildPresenceMessage, splitForSealing } from '../src/presence/protocol'
+import { generateRoomKey, sealPayload } from '../src/presence/crypto'
 import type { TimerSnapshot } from '../src/types'
 
 class FakeClock {
@@ -45,11 +46,12 @@ function config(over: Partial<PresenceClientConfig> = {}): PresenceClientConfig 
 function makeHarness(cfgOver: Partial<PresenceClientConfig> = {}) {
 	const clock = new FakeClock(), http = new FakeHttp()
 	const conns: ConnectionState[] = []
-	const h = { clock, http, conns, removed: 0, invalid: 0, legacy: 0, cfg: config(cfgOver), client: null as unknown as PresenceClient }
+	const rooms: Array<{ members: unknown[] }> = []
+	const h = { clock, http, conns, rooms, removed: 0, invalid: 0, legacy: 0, cfg: config(cfgOver), client: null as unknown as PresenceClient }
 	const deps: PresenceClientDeps = {
 		http, clock, getSnapshot: () => IDLE, getToday: () => ({ count: 0, minutes: 0 }),
 		getConfig: () => h.cfg, getSync: () => ({}), personId: 'p1', deviceSuffix: 'd1', device: 'desktop',
-		onRoom: () => {}, onConnection: (s) => conns.push(s),
+		onRoom: (room) => { rooms.push({ members: room.members }) }, onConnection: (s) => conns.push(s),
 		onRemoved: () => { h.removed++ }, onInvalidSeat: () => { h.invalid++ }, onLegacyRelay: () => { h.legacy++ },
 	}
 	h.client = new PresenceClient(deps)
@@ -163,5 +165,41 @@ describe('httpResultFromError (requestUrl throws on non-2xx, body unavailable)',
 		expect(httpResultFromError({ status: 404, headers: {} })).toEqual({ status: 404, body: '' })
 		expect(httpResultFromError(new Error('network down'))).toEqual({ status: 0, body: '' })
 		expect(httpResultFromError(null)).toEqual({ status: 0, body: '' })
+	})
+})
+
+describe('credential 403 clears the room view (a removed member must not see stale peers)', () => {
+	async function peerRoom(key: string): Promise<string> {
+		const msg = buildPresenceMessage({ personId: 'peer', deviceSuffix: 'd1', device: 'desktop', name: 'Peer', snapshot: IDLE, nowMs: 0, today: { count: 0, minutes: 0 }, shareTitleWith: {} })
+		const { envelope, plaintext } = splitForSealing(msg, 'bootPeer', 1)
+		const payload = await sealPayload(key, envelope, plaintext)
+		return JSON.stringify({ v: 2, relayNow: 5000, members: [{ id: 'peer.d1', personId: 'peer', device: 'desktop', seenAt: 5000, seatId: 'seat-peer', payload }] })
+	}
+
+	test('403 revoked emits an empty room so the panel clears', async () => {
+		const h = makeHarness()
+		h.http.postImpl = () => ({ status: 403, body: '{"error":"revoked"}' })
+		h.http.getImpl = () => ({ status: 403, body: '{"error":"revoked"}' })
+		h.client.start()
+		await driveToPost(h, 1)
+		expect(h.rooms.some((r) => r.members.length === 0)).toBe(true)
+	})
+	test('empty 403 (invalid credential) also clears the room', async () => {
+		const h = makeHarness()
+		h.http.postImpl = () => ({ status: 403, body: '' })
+		h.http.getImpl = () => ({ status: 403, body: '' })
+		h.client.start()
+		await driveToPost(h, 1)
+		expect(h.rooms.some((r) => r.members.length === 0)).toBe(true)
+	})
+	test('transient network failure does NOT clear the room (peers grey out, not vanish)', async () => {
+		const h = makeHarness()
+		const body = await peerRoom(h.cfg.roomKey)
+		let n = 0
+		h.http.getImpl = () => (++n <= 1 ? { status: 200, body } : { status: 0, body: '' })
+		h.client.start()
+		await driveToPost(h, 2)
+		expect(h.rooms.length).toBe(1)
+		expect(h.rooms[0].members.length).toBe(1)
 	})
 })
