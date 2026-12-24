@@ -22,7 +22,7 @@ E2E v2 合入后用户审视交互，提出四条批评（按钮语义危险、�
 
 1. 未配置时只见创建房间 / 加入房间；加入侧单粘贴框，内部字段全隐身
 2. install.sh 打印配置串 S（URL + roomToken + ownerToken）；创建 = 粘 S（手动 URL/token 兜底）；邀请串 I 按人签发（含席位凭证）
-3. 房主成员行 ✕ = 真踢人：吊销席位，被踢者无法再进（换身份无效），其他成员无感；被踢者看到明确的「已被移出房间」而非干红点
+3. 房主成员行 ✕ = 真踢人：批量吊销该身份全部席位 + 封禁 personId + 立即删槽位，其他成员无感；被踢者看到明确的「已被移出房间」而非干红点；邀请 ticket 7 天有效期压缩备用券复活窗口（残余边界如实披露）
 4. 只留加密：钥匙无条件生成，模式选择/探测分支/明文徽章/升级指引全部消失
 5. 名册落小文件（仅假名 + 哈希），重启不复活被踢者；存储留接口接缝，收费版换适配器
 6. 智能重建：重探测 + 可选粘新配置串 + 换房间钥匙（席位不变）+ 警告 + 复制新邀请
@@ -74,6 +74,8 @@ E2E v2 合入后用户审视交互，提出四条批评（按钮语义危险、�
 5. 踢人方案乙（一人一券）+ 吊销落小文件 + 存储接口接缝（2026-12-24）
 6. 智能重建弹窗（重探测 + 可选新配置串 + 换钥匙 + 警告 + 复制邀请）（2026-12-24）
 7. 两版操作逻辑同构（2026-12-24）
+8. **重建 = 彻底重来**：换钥匙 + 吊销全部旧席位 + 全员重新邀请（新席位），不做席位保留、不建房主席位密库（2026-12-24）
+9. **踢人务实档**：按 personId 批量吊销 + 封禁 personId + ticket 7 天有效期；残余洞（多发未用邀请 7 天内可用）如实写进文案，指引每人只发一张邀请（2026-12-24）
 
 ## 6. 设计者判断（我的 call，用户可否决）
 
@@ -82,52 +84,55 @@ E2E v2 合入后用户审视交互，提出四条批评（按钮语义危险、�
 - **ownerToken**：install.sh 生成（256 位 hex），存 token.env，**只进配置串 S**；房主插件存 data.json（settings.ownerToken）。持有 ownerToken = 房主（UI 踢人按钮的可见性判据）
 - **配置串 S**：前缀 `apple-presence:setup:v1:`，base64url(JSON {url, token, ownerToken})。严格解析镜像配对串。**S 是房主私物**，UI 明示「勿分享给成员」
 - **席位**：seatId（随机 id）+ seatSecret（32 字节 base64url），房主插件每点「复制邀请串」生成一套
-- **ticket**：HMAC-SHA256(ownerToken, `seatId|sha256(seatSecret)`)，hex。房主插件计算（WebCrypto），relay 用自己的 ownerToken 复核
+- **ticket**：HMAC-SHA256(ownerToken, `seatId|sha256(seatSecret)|issuedAt`)，hex；issuedAt = 签发时刻 epoch ms。房主插件计算（WebCrypto），relay 用自己的 ownerToken 复核；**注册时校验有效期 7 天**（relay 时钟为准，窗口足以吸收钟差），过期未用邀请注册即拒——已注册席位不受有效期影响
 - **邀请串 I**：前缀沿用 `apple-presence:v2:`，JSON 扩展为 {url, token, key, seatId, seatSecret, ticket, personId, name}。**不含 ownerToken**。旧 v2 串（无席位字段）解析拒绝并提示「请向房主要新邀请」；v1 串同样拒绝指路
 - 房主自己的席位：创建房间时自动生成并自用（房主也是成员）
 
 ### 6.2 注册与请求认证
 
 - 请求头：`X-Seat-Id`、`X-Seat-Secret`、`X-Seat-Ticket`（POST 与 GET 都带；roomToken 的 Bearer 认证照旧叠加）
-- **首次使用注册（TOFU + ticket）**：relay 见未知 seatId → 用自身 ownerToken 复核 ticket → 通过则注册 {seatId, secretHash, personId: null, revoked: false}；ticket 无效 → 403。已注册席位忽略 ticket、常量时间比较 secretHash
-- **personId 绑定**：首次 POST 时把 body 的 personId 绑到席位；此后 POST 的 personId 必须匹配（防席位转借他人身份；同 vault 多设备 personId 相同不受影响，独立 vault 须另发邀请）
-- **吊销席位**：任何请求 → 403（区别于未认证空 404），客户端据此显示「已被移出房间」
+- **首次使用注册（TOFU + ticket）**：relay 见未知 seatId → 复核 ticket（无效/过期 → 403）→ 注册 {seatId, secretHash, personId: null, revoked: false}。已注册席位忽略 ticket、常量时间比较 secretHash。**开放邀请的残余边界**：邀请不绑定收件人，被踢者持多发未用邀请可在 7 天内换 personId 注册——文案如实披露（§6.5），收费版账号体系根治
+- **personId 绑定**：首次 POST 时把 body 的 personId 绑到席位；此后 POST 的 personId 必须匹配（防席位转借他人身份；同 vault 多设备 personId 相同不受影响，独立 vault 须另发邀请）；绑定时若 personId 在封禁名单 → 403 banned
+- **403 线上契约（分形）**：吊销席位 → 403 + body {"error":"revoked"}；封禁 personId → 403 + {"error":"banned"}；客户端据此显示「已被移出房间」。其余凭证失败（缺头/错 secret/错 ticket/过期）→ **空 403**（沉默纪律），客户端显示「席位凭证无效，请向房主要新邀请」——不把凭证损坏误报成被踢
 - GET 响应成员信封附 seatId（假名元数据），供房主客户端把成员行映射到席位
 - 只看不广播的成员：首次 GET 即注册（personId 待首次 POST 绑定），踢人同样生效
 
 ### 6.3 名册与存储接缝
 
-- 核心只认接口：`loadSeats() / saveSeat(seat) / revokeSeat(seatId)`（纯逻辑定义，vitest 可测）
-- 自建适配器 = 小文件：env `RELAY_STATE_FILE`（默认 /var/lib/apple-presence-relay/seats.json，install.sh 建目录）；JSON {seats:[{seatId, secretHash, personId, revoked}]}；原子写（temp + rename）；启动加载
+- 核心只认接口：`loadSeats() / saveSeat(seat) / revokeSeat(seatId) / revokeByPersonId(personId) / banPersonId(personId) / unbanPersonId(personId)`（纯逻辑定义，vitest 可测）
+- 自建适配器 = 小文件：env `RELAY_STATE_FILE`（默认 /var/lib/apple-presence-relay/seats.json，install.sh 建目录）；JSON {seats:[{seatId, secretHash, personId, revoked}], bans:[personId]}；原子写（temp + rename）；启动加载
 - **写入时机仅注册/吊销**；轮询读内存 Map，零磁盘
 - 文件内容红线：只有假名 id、哈希、吊销标志、绑定 personId——无名称、无内容、无时间统计
 - 收费版换 SQLite/Postgres 适配器实现同接口（本次不实现）
 
 ### 6.4 管理端点（房主凭证认证）
 
-- `POST /apple-presence/v2/admin/revoke` body {seatId}；`GET /apple-presence/v2/admin/seats` 返回名册（seatId/personId/revoked/lastSeen）
+- `POST /apple-presence/v2/admin/kick` body {personId}：**批量吊销该 personId 绑定的全部席位 + 封禁 personId + 立即删除其全部槽位**；`POST /apple-presence/v2/admin/revoke` body {seatId}：吊销单个席位（含未绑定席位）+ 删其槽位；`POST /apple-presence/v2/admin/unban` body {personId}：解除封禁（重新邀请的前置）；`GET /apple-presence/v2/admin/seats` 返回名册（seatId/personId/revoked/lastSeen）+ 封禁名单
 - 认证：Bearer ownerToken（与房间 token 分离）；错误/缺失 → 空 404（沿用沉默纪律）
-- 吊销幂等：重复 revoke 已吊销席位 → 200
+- 幂等：重复 kick/revoke/unban → 200
+- **吊销连带删槽位**：被踢者不在其他成员面板挂灰行（slot 结构增 seatId 字段）
 
 ### 6.5 踢人 UX
 
-- 房主（settings.ownerToken 非空）：成员行 ✕ → 确认框「踢出后对方无法再进入，除非你重新邀请；其他成员不受影响」→ admin revoke → 行移除
+- 房主（settings.ownerToken 非空）：成员行 ✕ → 确认框「踢出将吊销此人的全部席位并封禁其身份，其他成员不受影响。注意：若你曾多发邀请给此人，未使用的邀请 7 天内仍可能被使用——请每人只发一张」→ admin kick → 行移除
+- 房主成员列表并入名册行（消费 admin/seats）：未绑定席位显示「未绑定席位 …abcd」可踢；封禁的 personId 显示为已封禁行，附「重新允许」（unban）动作
 - 非房主：✕ 维持现状「忘记此联系人」（本地语义），文案区分清楚
-- 被踢者客户端：403 → 连接状态 failed + 一次性 Notice「You have been removed from this room」；不自动重试风暴（403 走长退避）
-- 重新邀请 = 房主再点「复制邀请串」生成新席位发给对方
+- 被踢者客户端：403 revoked/banned → 连接状态 failed + 一次性 Notice「You have been removed from this room」；403 走长退避不重试风暴
+- 重新邀请 = 先「重新允许」解除封禁，再点「复制邀请串」生成新席位发给对方
 
 ### 6.6 创建 / 加入 / 探测
 
 - 创建：粘 S → 保存 url/token/ownerToken → 探测 → 生成房间钥匙 + 房主席位 → 房间卡片 + 复制邀请串。手动兜底（URL + token + ownerToken 三框，折叠）服务老脚本/自定义部署
 - 加入：粘 I → 沿用 Replace/Keep 确认（已配置时）与联系人登记；粘 S → 指路「这是建房配置串，请走创建房间」；创建框粘 I → 反向指路
-- **探测只剩版本/可达性判定**（无模式分支）：带 token GET v2 room → 200 = 就绪；404 → 追加 GET v1 room：200 = 「中继版本过旧，请重跑 install.sh」+ 可复制命令；404 = token/地址错；超时 = 不可达。纯函数 probeVerdict 钉矩阵
+- **探测矩阵（无模式分支，解鸡生蛋）**：粘 S 后已有 ownerToken，先 `GET admin/seats`（Bearer ownerToken）→ 200 = 新 relay 就绪；404 → 带 roomToken 裸 GET v2 room（无席位头）：200 = 无席位老 v2 relay（指路升级）；403 = 新 relay 但 ownerToken 错（指路检查 S）；404 → 追加 GET v1 room：200 = E2E 前的老 relay（指路升级）；404 = token/地址错；超时 = 不可达。纯函数 probeVerdict 钉全矩阵
+- **轮询路径也拒老 relay**：parseRoomStateV2 强制成员信封含 seatId；200 但无 seatId = 无席位老 v2 → 指路 Notice「中继版本过旧」+ failed，不假装正常
 - 探测失败不保存半成品配置
 
 ### 6.7 智能重建（席位时代的语义）
 
-- 弹窗：重探测 → 显示就绪/过旧/不可达 → 可选粘贴新配置串（换 token/搬家；**ownerToken 随新 S 更新**）→ 生成新房间钥匙（**席位名册不动**）→ 警告「所有成员需重新邀请（席位保留，粘贴新邀请即可）」→ 确认 → 保存 → 复制新邀请串（新房主席位）
+- 弹窗：重探测 → 显示就绪/过旧/不可达 → 粘贴新配置串（换 token/搬家时；**ownerToken 为空时必填**——否则签不出房主席位，全员 403 卡死）→ 生成新房间钥匙 + **吊销全部旧席位**（admin 批量；封禁名单保留）→ 警告「彻底重来：所有旧邀请作废，每位成员都需重新邀请」→ 确认 → 保存 → 复制新邀请串（新房主席位）
 - 踢人不再需要重建；重建用于钥匙疑似泄露、token 轮换、迁移主机
-- 成员粘新邀请：url/token/key 更新、席位凭证不变 → 无需重新注册
+- 成员粘新邀请 = 注册新席位（与首次加入同流程）；旧邀请串全部作废
 
 ### 6.8 明文退场删除清单
 
@@ -153,7 +158,7 @@ E2E v2 合入后用户审视交互，提出四条批评（按钮语义危险、�
 | 新插件 + 新 relay | 正常 |
 | 新插件 + 老 relay（v1 或无席位 v2） | 探测判过旧 → 指路 Notice + 可复制 install.sh 命令，不保存配置 |
 | 老插件 + 新 relay | v1 路由已删 → 404 → 老插件显示连接失败；README 升级节明示「两端一起升」 |
-| 已配置老用户（明文房） | 升级后卡片显示连接失败 + 指路；重跑 install.sh 后走智能重建生成钥匙与席位、重新邀请 |
+| 已配置老用户（明文房） | 升级后卡片显示连接失败 + 指路；重跑 install.sh 后走智能重建（**强制粘新 S**，ownerToken 为空）生成钥匙与席位、重新邀请 |
 | 旧邀请串（v1/无席位 v2） | 加入框拒绝 + 「请向房主要新邀请」 |
 
 用户自己的两个 vault 属第 4 行，登记簿 relay 迁移待办一并处理
@@ -169,7 +174,7 @@ E2E v2 合入后用户审视交互，提出四条批评（按钮语义危险、�
 3. 存储适配器：小文件原子写/加载/损坏文件降级（空名册 + 告警，不崩）、内容红线断言（无内容字段）
 4. relay 集成：席位认证矩阵（缺头/错 secret/错 ticket/吊销）、admin 认证沉默 404、v1 路由已删、轮询零磁盘（文件 mtime 断言）
 5. probeVerdict 矩阵（200/404+v1 200/404+v1 404/超时）
-6. 踢人闭环集成：注册 → 吊销 → 被踢者 403 → 自造新席位（无 ticket/错 ticket）403 → 他人不受影响
+6. 踢人闭环集成：注册 → kick 批量吊销 + 封禁 + 删槽位 → 被踢者 403 revoked/banned → 自造新席位（无 ticket/错 ticket）403 → 同 personId 备用券注册被 ban 拒 → 他人不受影响；ticket 过期注册拒；unban 后可重新注册；403 分形（revoked/banned 带标记、其余空体）；重建吊销全部席位后旧邀请注册拒
 7. 设置：创建/加入/卡片分支、冻结基线更新、房主判据（ownerToken 有无）控制 ✕ 语义
 8. install.sh 沙盒干跑：双 token 生成/保留、ROTATE 只换 roomToken、S 打印可解析、状态目录权限
 9. GUI 活体：配置串建房、邀请加入、踢人（被踢者 Notice）、重建换钥匙席位保留、老 relay 指路、已配置迁移
@@ -188,6 +193,8 @@ E2E v2 合入后用户审视交互，提出四条批评（按钮语义危险、�
 3. 小文件损坏：降级为空名册 + 启动告警，全员重新注册（ticket 仍有效），被踢者可能复活——文档披露「名册文件损坏需重踢」；原子写把概率压到极低
 4. 移动端 HMAC：WebCrypto HMAC-SHA256 全平台可用，GUI 活体含移动端项
 5. 破坏面大：v1 删除 + 席位层一次到位，靠集成矩阵与活体兜底；未发版窗口是做完它的最佳时机
+6. **备用券残余洞（务实档代价）**：多发给同一人的未使用邀请 7 天内可换身份注册——确认框与三语 README 如实披露 + 「每人只发一张」指引；收费版账号体系根治
+7. ticket 有效期以 relay 时钟为准，7 天窗口吸收钟差；房主设备时钟严重漂移可能签出「已过期」票——文档提示保持系统时间正常
 
 ## 11. 收费版接口（本次不实现）
 
