@@ -379,7 +379,7 @@ The verdict counts **checked tasks that carry an estimate**: actual = all your o
 | Presence | Let peers see my status / Show peers in my panel | on / on — independent switches |
 | Presence | Receive focus-together invites | on — show room invitations to start together (needs both switches above) |
 | Presence | Poll interval | 3 s (2/3/5/10) |
-| Presence | Room members | per-peer opt-ins (labeled `share my title` / `share my records` / `copy their records`): share title, share settled records, copy their settled records; ✕ on a row resets that person (drops the contact registration and turns every opt-in off); Copy/Paste pairing string; Test connection |
+| Presence | Room members | per-peer opt-ins (labeled `share my title` / `share my records` / `copy their records`): share title, share settled records, copy their settled records; ✕ on a row — owner removes that person from the room (kick), member forgets the contact; Test connection |
 
 Duration changes apply to subsequent phases — a running session keeps its schedule.
 

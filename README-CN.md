@@ -379,7 +379,7 @@ view: calibration
 | Presence | Let peers see my status / Show peers in my panel | 开 / 开——两个独立开关 |
 | Presence | Receive focus-together invites | 开——显示房间内一起开始的邀请（需上面两个开关都开） |
 | Presence | Poll interval | 3 秒（2/3/5/10） |
-| Presence | Room members | 按人 opt-in（标签 `share my title` / `share my records` / `copy their records`）：共享标题、共享结算记录、抄收对方结算记录；行上 ✕ = 重置该人（清登记 + 全部 opt-in 关）；复制/粘贴配对串；测试连接 |
+| Presence | Room members | 按人 opt-in（标签 `share my title` / `share my records` / `copy their records`）：共享标题、共享结算记录、抄收对方结算记录；行上 ✕——房主=把此人踢出房间，成员=忘记该联系人；测试连接 |
 
 时长修改对后续阶段生效——运行中的时段保持原计划
 

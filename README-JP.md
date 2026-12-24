@@ -379,7 +379,7 @@ view: calibration
 | Presence | Let peers see my status / Show peers in my panel | オン / オン——独立スイッチ |
 | Presence | Receive focus-together invites | オン——セッションを一緒に始める部屋招待を表示（上の 2 つのスイッチがオンである必要あり） |
 | Presence | Poll interval | 3 秒（2/3/5/10） |
-| Presence | Room members | ピアごとのオプトイン（ラベル `share my title` / `share my records` / `copy their records`）：タイトル共有・精算記録の共有・相手の精算記録のコピー。行の ✕ = その人をリセット（コンタクト登録を削除し全オプトインをオフ）。ペアリング文字列のコピー/ペースト。接続テスト |
+| Presence | Room members | ピアごとのオプトイン（ラベル `share my title` / `share my records` / `copy their records`）：タイトル共有・精算記録の共有・相手の精算記録のコピー。行の ✕——オーナー=その人をルームから削除（キック）、メンバー=コンタクトを忘れる。接続テスト |
 
 時間の変更は以降のフェーズに適用されます——実行中のセッションは元のスケジュールを保ちます。
 
