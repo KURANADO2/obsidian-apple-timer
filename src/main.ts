@@ -28,7 +28,7 @@ import {
 	type ProbeVerdict,
 } from './presence/protocol'
 import { generateRoomKey } from './presence/crypto'
-import { clearRoomSettings, makeSeatInvite, probeRelay, remoteKick, revokeAllSeats, seatHeaders } from './presence/roomActions'
+import { checkInviteSeat, clearRoomSettings, makeSeatInvite, probeRelay, remoteKick, revokeAllSeats, seatHeaders, type InviteVerdict } from './presence/roomActions'
 import { executePlan, planCopies, pruneCopiedKeys } from './presence/peerCopy'
 import { parseRecordLines } from './records/format'
 import { RecordIndex, type IndexedRecord } from './records/index'
@@ -1023,6 +1023,16 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			new Notice('Apple Timer: this is your own invite string — send it to your peer instead')
 			return
 		}
+		// validate the seat BEFORE applying config or registering the contact, so a revoked
+		// invite gets one accurate "no longer valid" notice — not "imported" then "removed"
+		const verdict = await checkInviteSeat(
+			obsidianPresenceHttp(), payload.url, payload.token,
+			{ seatId: payload.seatId, seatSecret: payload.seatSecret, ticket: payload.ticket },
+		)
+		if (verdict !== 'ok') {
+			new Notice(`Apple Timer: ${inviteVerdictGuidance(verdict)}`)
+			return
+		}
 		const decision = pairingImportDecision(
 			{ relayUrl: this.settings.relayUrl, roomToken: this.settings.roomToken, roomKey: this.settings.roomKey, seatId: this.settings.seatId },
 			{ url: payload.url, token: payload.token, key: payload.key, seatId: payload.seatId },
@@ -1660,6 +1670,23 @@ function probeGuidance(verdict: ProbeVerdict): string {
 			return 'relay unreachable — check the URL and network'
 		default:
 			return 'relay not ready'
+	}
+}
+
+/** one accurate notice for a refused invite (validated before joining) */
+function inviteVerdictGuidance(verdict: InviteVerdict): string {
+	switch (verdict) {
+		case 'revoked':
+		case 'banned':
+			return 'this invite is no longer valid — you were removed from this room. Ask the owner for a new invite'
+		case 'invalid':
+			return 'invite credential invalid or expired — ask the owner for a new invite'
+		case 'unreachable':
+			return 'relay unreachable — check the invite URL and your network, then try again'
+		case 'bad-url':
+			return 'invite invalid — relay address or room token wrong; ask the owner for a new invite'
+		default:
+			return 'invite not accepted'
 	}
 }
 
