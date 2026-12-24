@@ -114,12 +114,12 @@ describe('pairingImportDecision (seat era, no mode change)', () => {
 		expect(pairingImportDecision(unconfigured, incoming)).toEqual({ differs: false })
 	})
 	test('identical url/token/key/seatId → no diff', () => {
-		expect(pairingImportDecision({ ...configured, seatId: 's1' } as never, incoming)).toEqual({ differs: false })
+		expect(pairingImportDecision({ ...configured, seatId: 's1' }, incoming)).toEqual({ differs: false })
 	})
 	test('different key → differs', () => {
 		expect(pairingImportDecision(configured, { ...incoming, key: 'k2' })).toEqual({ differs: true })
 	})
 	test('different seatId → differs', () => {
-		expect(pairingImportDecision({ ...configured, seatId: 's1' } as never, { ...incoming, seatId: 's2' })).toEqual({ differs: true })
+		expect(pairingImportDecision({ ...configured, seatId: 's1' }, { ...incoming, seatId: 's2' })).toEqual({ differs: true })
 	})
 })

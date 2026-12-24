@@ -99,7 +99,7 @@ function makeHarness(configOverrides: Partial<PresenceClientConfig> = {}, depsOv
 	return { client: new PresenceClient(deps), clock, http, rooms, conns, config }
 }
 
-async function flush(): Promise<void> { await new Promise((r) => setTimeout(r, 0)); await new Promise((r) => setTimeout(r, 0)) }
+async function flush(): Promise<void> { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)) }
 
 /** open the last POST's ciphertext → plaintext JSON (carry-window / sync assertions) */
 async function lastPostPlaintext(h: Harness): Promise<Record<string, any>> {

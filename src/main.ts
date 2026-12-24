@@ -3,29 +3,32 @@ import { anchorFromActiveFile, anchorFromTask, getTaskContextAtCursor } from './
 import { ensureBlockId, newBlockId, parseTaskEstimate, setTaskEstimate } from './anchor/taskLine'
 import { broadcastName, shouldBroadcast } from './broadcast'
 import { dayKey } from './format/time'
-import { PresenceClient, type HttpResult, type PresenceHttp } from './presence/client'
+import { PresenceClient, type HttpResult, type PresenceHttp, type SeatCredentials } from './presence/client'
 import { mergeByPerson, upsertSlots, visibleDiscovered, type PresencePanelState, type SlotEntry } from './presence/peerStore'
 import type { InviteRowModel } from './presence/invite'
 import { SyncFocusController } from './presence/syncController'
 import {
 	DEVICE_SUFFIX_KEY,
+	PAIRING_PREFIX,
 	REQUEST_TIMEOUT_MS,
+	SETUP_PREFIX,
 	WINDOW_MS,
 	ensureDeviceSuffix,
-	formatPairingString,
-	formatPairingStringV2,
+	forgetContact,
 	mergeMemberRoster,
 	pairingImportDecision,
-	parsePairingString,
 	parsePairingStringV2,
-	parseRoomState,
 	parseRoomStateV2,
+	parseSetupString,
 	recordToWire,
 	slotAgeMs,
 	type ConnectionState,
 	type DeviceKind,
 	type KeyValueStore,
+	type ProbeVerdict,
 } from './presence/protocol'
+import { generateRoomKey } from './presence/crypto'
+import { makeSeatInvite, probeRelay, seatHeaders } from './presence/roomActions'
 import { executePlan, planCopies, pruneCopiedKeys } from './presence/peerCopy'
 import { parseRecordLines } from './records/format'
 import { RecordIndex, type IndexedRecord } from './records/index'
@@ -247,6 +250,8 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 	private presenceConnection: ConnectionState = 'retrying'
 	/** personId → latest display name, accumulated from room responses (settings roster source) */
 	private presenceDiscovered = new Map<string, string>()
+	/** cached owner roster (admin/seats) for the settings member list — unbound seats + bans */
+	private roomSeats: { seats: Array<{ seatId: string; personId: string | null; revoked: boolean }>; bans: string[] } = { seats: [], bans: [] }
 	private personId = ''
 	private deviceSuffix = ''
 	private deviceKind: DeviceKind = 'desktop'
@@ -732,9 +737,11 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			getConfig: () => ({
 				relayUrl: this.settings.relayUrl,
 				roomToken: this.settings.roomToken,
-				// E2E v2 (design 2026-12-23 §6.4): key presence derives the mode —
-				// non-empty = encrypted v2, empty = plaintext v1
+				// encrypted-only (room-ux spec): the key is required, never a plaintext fallback
 				roomKey: this.settings.roomKey,
+				seatId: this.settings.seatId,
+				seatSecret: this.settings.seatSecret,
+				seatTicket: this.settings.seatTicket,
 				name: this.effectivePresenceName(),
 				broadcastMyPresence: this.settings.broadcastMyPresence,
 				watchPeers: this.settings.watchPeers,
@@ -767,10 +774,22 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 				this.refreshUI()
 			},
 			onKeyMismatch: () => {
-				new Notice('Apple Timer: room key does not match — ask for a new pairing string')
+				new Notice('Apple Timer: room key does not match — ask the owner for a new invite string')
+			},
+			onRemoved: () => {
+				new Notice('Apple Timer: you have been removed from this room')
+			},
+			onInvalidSeat: () => {
+				new Notice('Apple Timer: seat credential invalid — ask the room owner for a new invite')
+			},
+			onLegacyRelay: () => {
+				new Notice('Apple Timer: relay version too old — re-run install.sh on the server, then rebuild the room')
 			},
 		})
 		this.presence.start()
+		// owner roster cache for the settings member list (admin/seats); sparse — only
+		// on presence (re)start, never on the polling path
+		if (this.isOwner()) void this.refreshRoomSeats()
 	}
 
 	private stopPresence(): void {
@@ -899,108 +918,234 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 		return mergeMemberRoster(this.settings.knownContacts, discovered, this.personId)
 	}
 
-	async copyPairingString(): Promise<string | null> {
-		if (this.settings.relayUrl.trim() === '' || this.settings.roomToken.trim() === '') return null
-		this.ensurePersonId()
-		const base = {
-			url: this.settings.relayUrl,
-			token: this.settings.roomToken,
-			personId: this.personId,
-			name: this.effectivePresenceName(),
-		}
-		// v2 pairing carries the room key — the only key channel (design §6.4)
-		const pairing = this.settings.roomKey !== ''
-			? formatPairingStringV2({ ...base, key: this.settings.roomKey })
-			: formatPairingString(base)
-		try {
-			await navigator.clipboard.writeText(pairing)
-		} catch {
-			// clipboard unavailable (some mobile contexts): fall back to a
-			// long-press-to-copy modal; the settings Notice behind it is
-			// corrected by the modal's own instruction
-			new TextDisplayModal(this.app, 'Your pairing string', pairing).open()
-		}
-		return pairing
+	// ---- room-ux host actions (design 2026-12-24 §6.5/§6.6/§6.7) ----
+
+	isOwner(): boolean {
+		return this.settings.ownerToken !== ''
 	}
 
-	async pastePairingString(): Promise<void> {
+	getRoomSeats(): { seats: Array<{ seatId: string; personId: string | null; revoked: boolean }>; bans: string[] } {
+		return this.roomSeats
+	}
+
+	/** pull the owner roster (admin/seats) into the cache the settings member list reads */
+	async refreshRoomSeats(): Promise<void> {
+		if (!this.isOwner() || this.settings.relayUrl.trim() === '') {
+			this.roomSeats = { seats: [], bans: [] }
+			return
+		}
+		const base = this.settings.relayUrl.replace(/\/+$/, '')
+		const res = await obsidianPresenceHttp().get(`${base}/apple-presence/v2/admin/seats`, this.settings.ownerToken)
+		if (res.status === 200) {
+			try {
+				const j = JSON.parse(res.body) as { seats?: Array<{ seatId: string; personId: string | null; revoked: boolean }>; bans?: string[] }
+				this.roomSeats = { seats: j.seats ?? [], bans: j.bans ?? [] }
+			} catch {
+				/* leave the previous cache on a malformed response */
+			}
+		}
+	}
+
+	private adminPost(action: string, body: Record<string, unknown>): Promise<HttpResult> {
+		const base = this.settings.relayUrl.replace(/\/+$/, '')
+		return obsidianPresenceHttp().post(`${base}/apple-presence/v2/admin/${action}`, this.settings.ownerToken, JSON.stringify(body))
+	}
+
+	async copyInviteString(): Promise<string | null> {
+		if (!this.isOwner() || this.settings.relayUrl.trim() === '' || this.settings.roomToken.trim() === '' || this.settings.roomKey.trim() === '') return null
+		this.ensurePersonId()
+		const { invite } = await makeSeatInvite(
+			this.settings.ownerToken, this.settings.roomKey,
+			{ url: this.settings.relayUrl, token: this.settings.roomToken, personId: this.personId, name: this.effectivePresenceName() },
+			Date.now(),
+		)
+		try {
+			await navigator.clipboard.writeText(invite)
+		} catch {
+			new TextDisplayModal(this.app, 'Your invite string', invite).open()
+		}
+		return invite
+	}
+
+	async createRoomFlow(): Promise<void> {
+		const setup = await promptSetupModal(this.app)
+		if (setup === null) return
+		const verdict = await probeRelay(obsidianPresenceHttp(), setup.url, setup.token, setup.ownerToken)
+		if (verdict !== 'ready') {
+			new Notice(`Apple Timer: ${probeGuidance(verdict)}`)
+			return
+		}
+		this.ensurePersonId()
+		const key = generateRoomKey()
+		const { seat } = await makeSeatInvite(
+			setup.ownerToken, key,
+			{ url: setup.url, token: setup.token, personId: this.personId, name: this.effectivePresenceName() },
+			Date.now(),
+		)
+		Object.assign(this.settings, {
+			relayUrl: setup.url, roomToken: setup.token, ownerToken: setup.ownerToken, roomKey: key,
+			seatId: seat.seatId, seatSecret: seat.seatSecret, seatTicket: seat.ticket,
+		})
+		await this.saveSettings()
+		await this.refreshRoomSeats()
+		new Notice('Apple Timer: room created — copy an invite string to add each member')
+	}
+
+	async joinRoomFlow(): Promise<void> {
 		let text: string | null
 		try {
 			text = await navigator.clipboard.readText()
 		} catch {
-			text = await promptTextModal(this.app, 'Paste pairing string')
+			text = await promptTextModal(this.app, 'Paste invite string')
 		}
 		if (text === null) return
 		const trimmed = text.trim()
-		// v2 first (prefix-disjoint): an encrypted-room pairing carries the key
-		const v2 = parsePairingStringV2(trimmed)
-		const payload = v2 ?? parsePairingString(trimmed)
-		if (payload === null) {
-			new Notice('Invalid pairing string')
+		if (trimmed.startsWith(SETUP_PREFIX)) {
+			new Notice('Apple Timer: this is a setup string — use "Create a room", not "Join a room"')
 			return
 		}
-		// pasting my own pairing string would register myself as my own contact
-		// and put a phantom row in the member list (2026-12-09) — refuse it
+		if (trimmed.startsWith(PAIRING_PREFIX)) {
+			new Notice('Apple Timer: this invite is from an old version — ask the room owner for a new invite')
+			return
+		}
+		const payload = parsePairingStringV2(trimmed)
+		if (payload === null) {
+			new Notice('Apple Timer: invalid invite — ask the room owner for a new invite string')
+			return
+		}
 		if (payload.personId === this.personId) {
-			new Notice('This is your own pairing string — send it to your peer instead')
+			new Notice('Apple Timer: this is your own invite string — send it to your peer instead')
 			return
 		}
 		const decision = pairingImportDecision(
-			{ relayUrl: this.settings.relayUrl, roomToken: this.settings.roomToken, roomKey: this.settings.roomKey },
-			{ url: payload.url, token: payload.token, key: v2?.key },
+			{ relayUrl: this.settings.relayUrl, roomToken: this.settings.roomToken, roomKey: this.settings.roomKey, seatId: this.settings.seatId },
+			{ url: payload.url, token: payload.token, key: payload.key, seatId: payload.seatId },
 		)
 		const apply = async (replaceRelay: boolean): Promise<void> => {
 			if (replaceRelay) {
-				// atomic three-piece swap; a v1 string clears the key (downgrade)
-				this.settings.relayUrl = payload.url
-				this.settings.roomToken = payload.token
-				this.settings.roomKey = v2?.key ?? ''
+				// atomic room swap; joining as a member clears any owner credential
+				Object.assign(this.settings, {
+					relayUrl: payload.url, roomToken: payload.token, roomKey: payload.key,
+					seatId: payload.seatId, seatSecret: payload.seatSecret, seatTicket: payload.ticket, ownerToken: '',
+				})
 			}
-			// register the contact — but NEVER touch our own display name (design §8.3)
 			this.settings.knownContacts[payload.personId] = payload.name
-			await this.saveSettings() // triggers the presence hot restart
+			await this.saveSettings()
 			const label = payload.name !== '' ? payload.name : `member ${payload.personId.slice(-4)}`
-			new Notice(`Pairing imported — ${label} added to your contacts`)
+			new Notice(`Apple Timer: invite imported — ${label} added to your contacts`)
 		}
 		if (decision.differs) {
-			let message = "Replace the current relay URL, room token and room key with this pairing string's?"
-			if (decision.modeChange === 'downgrade') {
-				message += ' This pairing string has no room key — replacing switches you to a plaintext room.'
-			} else if (decision.modeChange === 'upgrade') {
-				message += ' This pairing string carries a room key — replacing switches you to an encrypted room.'
-			}
 			new ConfirmModal(
 				this.app,
-				message,
+				"Replace your current room with this invite's room? Your relay URL, room key and seat credential are swapped atomically.",
 				{ yes: 'Replace', no: 'Keep mine' },
 				() => { void apply(true) },
-				() => { void apply(false) }
+				() => { void apply(false) },
 			).open()
 		} else {
-			// either unconfigured (fill from the pairing string) or identical (no-op)
 			await apply(true)
 		}
+	}
+
+	async rebuildRoomFlow(): Promise<void> {
+		let url = this.settings.relayUrl
+		let token = this.settings.roomToken
+		let owner = this.settings.ownerToken
+		// ownerToken empty (e.g. a migrated plaintext room) → a new setup string is mandatory,
+		// otherwise no owner seat can be signed and every member would 403 (spec §6.7)
+		if (owner === '') {
+			const setup = await promptSetupModal(this.app)
+			if (setup === null) return
+			url = setup.url; token = setup.token; owner = setup.ownerToken
+		}
+		const verdict = await probeRelay(obsidianPresenceHttp(), url, token, owner)
+		if (verdict !== 'ready') {
+			new Notice(`Apple Timer: ${probeGuidance(verdict)}`)
+			return
+		}
+		new ConfirmModal(
+			this.app,
+			'Rebuild the room from scratch? A new room key is generated and ALL old seats are revoked — every old invite stops working and each member must be re-invited. The ban list is kept. Use this for a suspected key leak, token rotation, or moving hosts.',
+			{ yes: 'Rebuild', no: 'Cancel' },
+			() => {
+				void (async () => {
+					const http = obsidianPresenceHttp()
+					const base = url.replace(/\/+$/, '')
+					const list = await http.get(`${base}/apple-presence/v2/admin/seats`, owner)
+					if (list.status === 200) {
+						try {
+							const j = JSON.parse(list.body) as { seats?: Array<{ seatId: string; revoked: boolean }> }
+							for (const s of j.seats ?? []) {
+								if (!s.revoked) await http.post(`${base}/apple-presence/v2/admin/revoke`, owner, JSON.stringify({ seatId: s.seatId }))
+							}
+						} catch {
+							/* best-effort revocation; the new key still locks out old ciphertext */
+						}
+					}
+					this.ensurePersonId()
+					const key = generateRoomKey()
+					const { seat } = await makeSeatInvite(owner, key, { url, token, personId: this.personId, name: this.effectivePresenceName() }, Date.now())
+					Object.assign(this.settings, {
+						relayUrl: url, roomToken: token, ownerToken: owner, roomKey: key,
+						seatId: seat.seatId, seatSecret: seat.seatSecret, seatTicket: seat.ticket,
+					})
+					await this.saveSettings()
+					await this.refreshRoomSeats()
+					await this.copyInviteString()
+					new Notice('Apple Timer: room rebuilt — send the new invite string to every member')
+				})()
+			},
+		).open()
+	}
+
+	async leaveRoom(): Promise<void> {
+		new ConfirmModal(
+			this.app,
+			'Leave this room? Your relay URL, room key, owner token and seat credential are cleared. Contacts and sharing choices are kept.',
+			{ yes: 'Leave', no: 'Cancel' },
+			() => {
+				void (async () => {
+					Object.assign(this.settings, { relayUrl: '', roomToken: '', roomKey: '', ownerToken: '', seatId: '', seatSecret: '', seatTicket: '' })
+					this.roomSeats = { seats: [], bans: [] }
+					await this.saveSettings()
+					new Notice('Apple Timer: left the room')
+				})()
+			},
+		).open()
+	}
+
+	async kickMember(personId: string): Promise<void> {
+		await this.adminPost('kick', { personId })
+		forgetContact(this.settings, personId)
+		this.presenceDiscovered.delete(personId)
+		this.presenceSlots = this.presenceSlots.filter((s) => s.personId !== personId)
+		await this.refreshRoomSeats()
+		await this.saveSettings()
+	}
+
+	async revokeSeat(seatId: string): Promise<void> {
+		await this.adminPost('revoke', { seatId })
+		await this.refreshRoomSeats()
+	}
+
+	async unbanPerson(personId: string): Promise<void> {
+		await this.adminPost('unban', { personId })
+		await this.refreshRoomSeats()
 	}
 
 	async testPresenceConnection(): Promise<'ok' | 'unreachable' | 'unconfigured'> {
 		const url = this.settings.relayUrl.trim()
 		const token = this.settings.roomToken.trim()
-		if (url === '' || token === '') return 'unconfigured'
-		const encrypted = this.settings.roomKey.trim() !== ''
+		if (url === '' || token === '' || this.settings.roomKey.trim() === '') return 'unconfigured'
 		const base = url.replace(/\/+$/, '')
-		// mode-aware probe: v2 room has no me param (the relay cannot filter ciphertext)
-		const getUrl = encrypted
-			? `${base}/apple-presence/v2/room`
-			: `${base}/apple-presence/v1/room?me=${encodeURIComponent(this.personId)}`
-		// one-shot GET with the same 5s bound as the polling loop
+		const seat: SeatCredentials = { seatId: this.settings.seatId, seatSecret: this.settings.seatSecret, ticket: this.settings.seatTicket }
 		const result = await Promise.race([
-			obsidianPresenceHttp().get(getUrl, token),
+			obsidianPresenceHttp().get(`${base}/apple-presence/v2/room`, token, seat),
 			new Promise<HttpResult>((resolve) => {
 				window.setTimeout(() => resolve({ status: 0, body: '' }), REQUEST_TIMEOUT_MS)
 			}),
 		])
-		const parses = encrypted ? parseRoomStateV2(result.body) !== null : parseRoomState(result.body) !== null
-		return result.status === 200 && parses ? 'ok' : 'unreachable'
+		return result.status === 200 && parseRoomStateV2(result.body) !== null ? 'ok' : 'unreachable'
 	}
 
 	// ---- startup restore ----
@@ -1341,14 +1486,17 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
  * a single backoff signal for the client: status !== 200.
  */
 function obsidianPresenceHttp(): PresenceHttp {
-	const headers = (token: string) => ({ Authorization: `Bearer ${token}` })
+	const headers = (token: string, seat?: SeatCredentials) => ({
+		Authorization: `Bearer ${token}`,
+		...(seat ? seatHeaders(seat) : {}),
+	})
 	return {
-		async post(url, token, bodyText): Promise<HttpResult> {
+		async post(url, token, bodyText, seat): Promise<HttpResult> {
 			try {
 				const r = await requestUrl({
 					url,
 					method: 'POST',
-					headers: headers(token),
+					headers: headers(token, seat),
 					contentType: 'application/json',
 					body: bodyText,
 				})
@@ -1357,9 +1505,9 @@ function obsidianPresenceHttp(): PresenceHttp {
 				return { status: 0, body: '' }
 			}
 		},
-		async get(url, token): Promise<HttpResult> {
+		async get(url, token, seat): Promise<HttpResult> {
 			try {
-				const r = await requestUrl({ url, headers: headers(token) })
+				const r = await requestUrl({ url, headers: headers(token, seat) })
 				return { status: r.status, body: r.text }
 			} catch {
 				return { status: 0, body: '' }
@@ -1477,5 +1625,98 @@ class PromptTextModal extends Modal {
 function promptTextModal(app: App, heading: string): Promise<string | null> {
 	return new Promise((resolve) => {
 		new PromptTextModal(app, heading, resolve).open()
+	})
+}
+
+/** actionable guidance for each probe verdict (room-ux spec §6.6 / compatibility matrix) */
+function probeGuidance(verdict: ProbeVerdict): string {
+	switch (verdict) {
+		case 'legacy-v2':
+		case 'legacy-v1':
+			return 'relay version too old — re-run install.sh on the server, then rebuild the room'
+		case 'bad-owner-token':
+			return 'owner token rejected — check the setup string S (it must come from the current install.sh)'
+		case 'bad-token-or-url':
+			return 'relay address or room token wrong — check the setup string S'
+		case 'unreachable':
+			return 'relay unreachable — check the URL and network'
+		default:
+			return 'relay not ready'
+	}
+}
+
+/**
+ * Create-a-room input (room-ux spec §6.6): paste the setup string S, or fall back
+ * to manual URL / room token / owner token fields for old scripts / custom deployments.
+ * S is the owner's private credential — the modal warns never to share it.
+ */
+class SetupModal extends Modal {
+	private resolved = false
+
+	constructor(app: App, private resolve: (value: { url: string; token: string; ownerToken: string } | null) => void) {
+		super(app)
+	}
+
+	onOpen(): void {
+		this.titleEl.setText('Create a room')
+		this.contentEl.createEl('p', { text: 'Paste the setup string S printed by install.sh. S contains your owner token — keep it to yourself, never send it to members.' })
+		const area = this.contentEl.createEl('textarea')
+		area.rows = 3
+		area.addClass('at-modal-textarea')
+		area.placeholder = 'apple-presence:setup:v1:…'
+
+		const details = this.contentEl.createEl('details')
+		details.createEl('summary', { text: 'Advanced: manual setup (URL + tokens)' })
+		const urlInput = details.createEl('input', { type: 'text', placeholder: 'https://relay.example.ts.net' })
+		const tokenInput = details.createEl('input', { type: 'password', placeholder: 'Room token' })
+		const ownerInput = details.createEl('input', { type: 'password', placeholder: 'Owner token' })
+		for (const el of [urlInput, tokenInput, ownerInput]) el.addClass('at-setup-field')
+
+		const row = this.contentEl.createDiv({ cls: 'at-modal-buttons' })
+		const ok = row.createEl('button', { text: 'Create' })
+		ok.addClass('mod-cta')
+		ok.addEventListener('click', () => {
+			const pasted = area.value.trim()
+			if (pasted !== '') {
+				const parsed = parseSetupString(pasted)
+				if (parsed === null) {
+					new Notice('Apple Timer: invalid setup string — paste the full S from install.sh')
+					return
+				}
+				this.finish(parsed)
+				return
+			}
+			const url = urlInput.value.trim()
+			const token = tokenInput.value.trim()
+			const ownerToken = ownerInput.value.trim()
+			const lower = url.toLowerCase()
+			if (url === '' || token === '' || ownerToken === '' || (!lower.startsWith('http://') && !lower.startsWith('https://'))) {
+				new Notice('Apple Timer: fill URL (http/https), room token and owner token, or paste S')
+				return
+			}
+			this.finish({ url, token, ownerToken })
+		})
+		const cancel = row.createEl('button', { text: 'Cancel' })
+		cancel.addEventListener('click', () => this.finish(null))
+	}
+
+	private finish(value: { url: string; token: string; ownerToken: string } | null): void {
+		this.resolved = true
+		this.close()
+		this.resolve(value)
+	}
+
+	onClose(): void {
+		this.contentEl.empty()
+		if (!this.resolved) {
+			this.resolved = true
+			this.resolve(null)
+		}
+	}
+}
+
+function promptSetupModal(app: App): Promise<{ url: string; token: string; ownerToken: string } | null> {
+	return new Promise((resolve) => {
+		new SetupModal(app, resolve).open()
 	})
 }

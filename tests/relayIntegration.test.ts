@@ -293,7 +293,11 @@ describe('CLI / startup', () => {
 		expect(out).toMatch(/^[0-9a-f]{64}$/)
 	})
 	test('missing RELAY_TOKEN or RELAY_OWNER_TOKEN refuses to start', async () => {
-		for (const env of [{ RELAY_OWNER_TOKEN: OWNER, RELAY_PORT: '0' }, { RELAY_TOKEN: TOKEN, RELAY_PORT: '0' }]) {
+		const missingCases: Array<Record<string, string>> = [
+			{ RELAY_OWNER_TOKEN: OWNER, RELAY_PORT: '0' },
+			{ RELAY_TOKEN: TOKEN, RELAY_PORT: '0' },
+		]
+		for (const env of missingCases) {
 			const child = startRelay(env)
 			const code = await new Promise<number | null>((resolve) => child.on('exit', resolve))
 			expect(code).toBe(1)

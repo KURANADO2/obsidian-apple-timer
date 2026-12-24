@@ -2,7 +2,8 @@ import { describe, expect, test, vi, afterEach } from 'vitest'
 import { mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileSeatStore } from '../relay/seat-store.mjs'
+import { fileURLToPath } from 'node:url'
+const { fileSeatStore } = await import(fileURLToPath(new URL('../relay/seat-store.mjs', import.meta.url)))
 
 const dirs: string[] = []
 function tmpFile(): string {

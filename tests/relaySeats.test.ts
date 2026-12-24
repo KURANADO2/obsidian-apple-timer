@@ -1,15 +1,13 @@
 import { describe, expect, test, vi } from 'vitest'
 import { createHmac, createHash } from 'node:crypto'
-import {
-	TICKET_TTL_MS,
-	sha256Hex,
-	verifyTicket,
-	SeatRegistry,
-	upsertSlotV2,
-	renderRoomV2,
-	deleteSlotsByPersonId,
-	deleteSlotsBySeatId,
-} from '../relay/relay-core.mjs'
+import { fileURLToPath } from 'node:url'
+
+// relay-core.mjs is plain JS outside tsconfig include — load dynamically so tsc
+// never resolves the bare specifier (same pattern as tests/relayCore.test.ts).
+const {
+	TICKET_TTL_MS, sha256Hex, verifyTicket, SeatRegistry,
+	upsertSlotV2, renderRoomV2, deleteSlotsByPersonId, deleteSlotsBySeatId,
+} = await import(fileURLToPath(new URL('../relay/relay-core.mjs', import.meta.url)))
 
 const OWNER = 'o'.repeat(64)
 const NOW = 1_766_500_000_000
@@ -20,9 +18,12 @@ function makeTicket(seatId: string, seatSecret: string, issuedAt: number, owner 
 	return `${issuedAt}.${mac}`
 }
 
-function memStore(initial?: { seats: unknown[]; bans: string[] }) {
-	let state = initial ?? { seats: [], bans: [] }
-	const save = vi.fn((s: { seats: unknown[]; bans: string[] }) => { state = s })
+interface SeatRecord { seatId: string; secretHash: string; personId: string | null; revoked: boolean }
+interface SeatState { seats: SeatRecord[]; bans: string[] }
+
+function memStore(initial?: SeatState) {
+	let state: SeatState = initial ?? { seats: [], bans: [] }
+	const save = vi.fn((s: SeatState) => { state = s })
 	return { load: () => state, save, current: () => state }
 }
 

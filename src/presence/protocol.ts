@@ -383,41 +383,6 @@ export function sanitizePrivateEntry(raw: unknown): PrivateEntry | null {
 	return entry
 }
 
-/** strict parse of a GET /room response — anything off-shape is null (→ backoff) */
-export function parseRoomState(text: string): RoomState | null {
-	let raw: unknown
-	try {
-		raw = JSON.parse(text)
-	} catch {
-		return null
-	}
-	if (!isObj(raw)) return null
-	if (raw.v !== 1) return null
-	if (typeof raw.relayNow !== 'number' || !Number.isFinite(raw.relayNow)) return null
-	if (!Array.isArray(raw.members)) return null
-
-	const members: RoomMember[] = []
-	for (const m of raw.members) {
-		if (!isObj(m)) return null
-		if (typeof m.id !== 'string' || typeof m.personId !== 'string') return null
-		if (!DEVICES.includes(String(m.device))) return null
-		if (typeof m.seenAt !== 'number' || !Number.isFinite(m.seenAt)) return null
-		const presence = sanitizePresencePayload(m.presence)
-		if (presence === null) return null
-		const member: RoomMember = {
-			id: m.id,
-			personId: m.personId,
-			device: m.device as DeviceKind,
-			seenAt: m.seenAt,
-			presence,
-		}
-		const priv = sanitizePrivateEntry(m.private)
-		if (priv !== null) member.private = priv
-		members.push(member)
-	}
-	return { v: 1, relayNow: raw.relayNow, members }
-}
-
 // ---- E2E v2 wire (design 2026-12-23) ----
 
 export interface V2Envelope {
@@ -651,36 +616,6 @@ export function base64UrlDecode(encoded: string): string | null {
 	} catch {
 		return null
 	}
-}
-
-export function formatPairingString(p: PairingPayload): string {
-	return PAIRING_PREFIX + base64UrlEncode(JSON.stringify({ url: p.url, token: p.token, personId: p.personId, name: p.name }))
-}
-
-/**
- * Strict pairing-string parse: unknown prefix, bad encoding, non-JSON, missing
- * identity fields or a non-http(s) URL all yield null — pasted garbage must
- * never reach settings (a `javascript:` URL in relayUrl would be stored and
- * later handed to requestUrl).
- */
-export function parsePairingString(s: string): PairingPayload | null {
-	if (!s.startsWith(PAIRING_PREFIX)) return null
-	const json = base64UrlDecode(s.slice(PAIRING_PREFIX.length))
-	if (json === null) return null
-	let raw: unknown
-	try {
-		raw = JSON.parse(json)
-	} catch {
-		return null
-	}
-	if (!isObj(raw)) return null
-	const { url, token, personId, name } = raw
-	if (typeof url !== 'string' || url === '') return null
-	if (typeof token !== 'string' || token === '') return null
-	if (typeof personId !== 'string' || personId === '') return null
-	const lower = url.toLowerCase()
-	if (!lower.startsWith('http://') && !lower.startsWith('https://')) return null
-	return { url, token, personId, name: typeof name === 'string' ? name : '' }
 }
 
 export function formatPairingStringV2(p: PairingPayloadV2): string {

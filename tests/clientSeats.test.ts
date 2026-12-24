@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { PresenceClient, type PresenceClientConfig, type PresenceClientDeps, type HttpResult, type PresenceHttp, type SeatCredentials } from '../src/presence/client'
-import { buildPresenceMessage, splitForSealing, type ConnectionState, type RoomState } from '../src/presence/protocol'
-import { generateRoomKey, sealPayload } from '../src/presence/crypto'
+import { type ConnectionState } from '../src/presence/protocol'
+import { generateRoomKey } from '../src/presence/crypto'
 import type { TimerSnapshot } from '../src/types'
 
 class FakeClock {
@@ -17,7 +17,7 @@ class FakeClock {
 			let nextId: number | null = null, nextAt = Infinity
 			for (const [id, e] of this.timers) if (e.at <= target && (e.at < nextAt || (e.at === nextAt && nextId !== null && id < nextId))) { nextId = id; nextAt = e.at }
 			if (nextId === null) break
-			const e = this.timers.get(nextId!)!; this.timers.delete(nextId!); this.nowMs = e.at; e.fn()
+			const e = this.timers.get(nextId)!; this.timers.delete(nextId); this.nowMs = e.at; e.fn()
 		}
 		this.nowMs = target
 	}
