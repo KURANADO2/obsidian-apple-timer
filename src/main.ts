@@ -43,7 +43,7 @@ import { notifySystem, SoundPlayer, type SoundPhase } from './sound/sound'
 import { TimerEngine } from './timer/engine'
 import { clampDurationMs } from './timer/duration'
 import { ExpiredSessionModal } from './ui/restartModal'
-import { ConfirmModal } from './ui/confirmModal'
+import { ConfirmModal, confirmAsync } from './ui/confirmModal'
 import { EstimateModal } from './ui/estimateModal'
 import { InviteModal } from './ui/inviteModal'
 import { StatusBarDisplay } from './ui/statusBar'
@@ -1063,50 +1063,46 @@ export default class AppleTimerPlugin extends Plugin implements SettingsHost {
 			new Notice(`Apple Timer: ${probeGuidance(verdict)}`)
 			return
 		}
-		new ConfirmModal(
+		const ok = await confirmAsync(
 			this.app,
 			'Rebuild the room from scratch? A new room key is generated and ALL old seats are revoked — every old invite stops working and each member must be re-invited. The ban list is kept. Use this for a suspected key leak, token rotation, or moving hosts.',
 			{ yes: 'Rebuild', no: 'Cancel' },
-			() => {
-				void (async () => {
-					const http = obsidianPresenceHttp()
-					// abort if revocation cannot be completed — the confirmation promises ALL
-					// old seats revoked; proceeding after a partial failure would overclaim
-					const revoked = await revokeAllSeats(http, url, owner)
-					if (!revoked) {
-						new Notice('Apple Timer: rebuild aborted — could not revoke all old seats (check connection / owner token); try again')
-						return
-					}
-					this.ensurePersonId()
-					const key = generateRoomKey()
-					const { seat } = await makeSeatInvite(owner, key, { url, token, personId: this.personId, name: this.effectivePresenceName() }, Date.now())
-					Object.assign(this.settings, {
-						relayUrl: url, roomToken: token, ownerToken: owner, roomKey: key,
-						seatId: seat.seatId, seatSecret: seat.seatSecret, seatTicket: seat.ticket,
-					})
-					await this.saveSettings()
-					await this.refreshRoomSeats()
-					await this.copyInviteString()
-					new Notice('Apple Timer: room rebuilt — send the new invite string to every member')
-				})()
-			},
-		).open()
+		)
+		if (!ok) return
+		const http = obsidianPresenceHttp()
+		// abort if revocation cannot be completed — the confirmation promises ALL
+		// old seats revoked; proceeding after a partial failure would overclaim
+		const revoked = await revokeAllSeats(http, url, owner)
+		if (!revoked) {
+			new Notice('Apple Timer: rebuild aborted — could not revoke all old seats (check connection / owner token); try again')
+			return
+		}
+		this.ensurePersonId()
+		const key = generateRoomKey()
+		const { seat } = await makeSeatInvite(owner, key, { url, token, personId: this.personId, name: this.effectivePresenceName() }, Date.now())
+		Object.assign(this.settings, {
+			relayUrl: url, roomToken: token, ownerToken: owner, roomKey: key,
+			seatId: seat.seatId, seatSecret: seat.seatSecret, seatTicket: seat.ticket,
+		})
+		await this.saveSettings()
+		await this.refreshRoomSeats()
+		await this.copyInviteString()
+		new Notice('Apple Timer: room rebuilt — send the new invite string to every member')
 	}
 
 	async leaveRoom(): Promise<void> {
-		new ConfirmModal(
+		// await the decision so the settings tab's `.then(() => update())` refreshes
+		// AFTER the config is cleared, not when the modal merely opens
+		const ok = await confirmAsync(
 			this.app,
 			'Leave this room? Your relay URL, room key, owner token and seat credential are cleared. Contacts and sharing choices are kept.',
 			{ yes: 'Leave', no: 'Cancel' },
-			() => {
-				void (async () => {
-					Object.assign(this.settings, { relayUrl: '', roomToken: '', roomKey: '', ownerToken: '', seatId: '', seatSecret: '', seatTicket: '' })
-					this.roomSeats = { seats: [], bans: [] }
-					await this.saveSettings()
-					new Notice('Apple Timer: left the room')
-				})()
-			},
-		).open()
+		)
+		if (!ok) return
+		Object.assign(this.settings, { relayUrl: '', roomToken: '', roomKey: '', ownerToken: '', seatId: '', seatSecret: '', seatTicket: '' })
+		this.roomSeats = { seats: [], bans: [] }
+		await this.saveSettings()
+		new Notice('Apple Timer: left the room')
 	}
 
 	async kickMember(personId: string): Promise<void> {
