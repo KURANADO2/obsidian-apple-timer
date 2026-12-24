@@ -19,6 +19,47 @@ const KEY_BYTES = 32
 const NONCE_BYTES = 12
 const TAG_BYTES = 16
 
+/** seat ticket registration validity — 7 days, relay clock authoritative (room-ux spec §6.1).
+ *  Mirrored verbatim in relay/relay-core.mjs TICKET_TTL_MS. */
+export const TICKET_TTL_MS = 604_800_000
+
+function toHex(bytes: Uint8Array): string {
+	return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** SHA-256 of the UTF-8 bytes of a string, lowercase hex (WebCrypto). */
+export async function sha256Hex(text: string): Promise<string> {
+	const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+	return toHex(new Uint8Array(digest))
+}
+
+/** one seat credential: seatId = 16 hex (8 random bytes), seatSecret = 32 bytes base64url (room-ux spec §6.1) */
+export function generateSeat(): { seatId: string; seatSecret: string } {
+	const seatId = toHex(globalThis.crypto.getRandomValues(new Uint8Array(8)))
+	const seatSecret = base64UrlEncodeBytes(globalThis.crypto.getRandomValues(new Uint8Array(KEY_BYTES)))
+	return { seatId, seatSecret }
+}
+
+/**
+ * seat ticket = `${issuedAtMs}.${hmacHex}` (room-ux spec §6.1, plan decision 1/2).
+ * HMAC-SHA256 key = UTF-8(ownerToken) bytes; message = `seatId|sha256hex(seatSecret)|issuedAt`.
+ * issuedAt rides inside the ticket so the invite string and request headers stay exactly
+ * the spec's field set. Relay recomputes with node:crypto (tests/seatCrypto.test.ts pins
+ * cross-implementation byte equality).
+ */
+export async function computeTicket(ownerToken: string, seatId: string, seatSecret: string, issuedAtMs: number): Promise<string> {
+	const secretHash = await sha256Hex(seatSecret)
+	const key = await globalThis.crypto.subtle.importKey(
+		'raw',
+		new TextEncoder().encode(ownerToken),
+		{ name: 'HMAC', hash: 'SHA-256' },
+		false,
+		['sign'],
+	)
+	const mac = await globalThis.crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${seatId}|${secretHash}|${issuedAtMs}`))
+	return `${issuedAtMs}.${toHex(new Uint8Array(mac))}`
+}
+
 export function generateRoomKey(): string {
 	return base64UrlEncodeBytes(globalThis.crypto.getRandomValues(new Uint8Array(KEY_BYTES)))
 }
