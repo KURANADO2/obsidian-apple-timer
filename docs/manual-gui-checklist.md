@@ -99,13 +99,13 @@
 
 纯逻辑层已由 vitest 覆盖（席位 ticket 跨实现一致、S/I 严格解析、probeVerdict 矩阵、注册状态机 TOFU/绑定/吊销/封禁、小文件原子写/损坏降级/内容红线、relay 集成踢人闭环/403 分形/重建/轮询零磁盘、client 席位头/403 长退避/老 relay 指路、设置三分支/房主踢人语义、install.sh 沙盒干跑）。桌面 CDP 活体项见下（✅ 已自动化 / ◐ 部分 / 待手动）：
 
-1. 待活体：配置串 S 建房（Create a room 粘 S → 探测 ready → 生成钥匙+房主席位 → 房间卡片）
-2. 待活体：邀请加入（owner Copy invite string → member Join a room 粘 I → 互看）；Replace/Keep mine 确认；粘 S 进 Join 被指路、旧格式 I 被拒
-3. 待活体：踢人（owner 成员行 ✕ → 确认框含 7 天备用券披露 → admin kick → 被踢者「you have been removed from this room」Notice + 槽位消失、他人无感）
-4. 待活体：重建彻底重来（Rebuild room → 新钥匙 + 吊销全部旧席位 + 复制新房主邀请；旧邀请注册拒；ownerToken 空时强制粘新 S）
-5. 待活体：老 relay 指路（新插件 + 无席位老 v2 / v1 relay → 「relay version too old」Notice + failed，不假装正常）
-6. 待活体：已配置迁移（明文老用户升级 → 卡片连接失败 + 指路 → 重跑 install.sh → 重建强制粘 S）
-7. 待活体：房主名册行（未绑定席位可吊销、封禁行 Allow again 解禁后再邀请）；非房主 ✕ = 忘记联系人（本地语义）
+1. ✅ 配置串 S 建房（2026-12-24 CDP 活体：Create a room 粘 S → 探测 ready → 生成钥匙+房主席位 → 房间卡片，settings 全填充、isOwner true）
+2. ✅ 邀请加入（活体：owner Copy invite string 557 字符 → 合成成员粘 I 注册席位 POST 200 → 双方互看）；Replace/Keep mine 与粘 S 指路/旧 I 拒绝由单测钉
+3. ✅ 踢人（活体：owner ✕ kickMember → 成员 403 revoked + 槽位删 + 封禁、房主无感；被踢者「you have been removed from this room」Notice + failed）。**活体抓出并修复 Critical**：Obsidian requestUrl 对 403 抛异常且 error 无 body → 适配器归一 status 0 使 403 分形/长退避/Notice 失效；修复为 relay 加 X-Seat-Error 头镜像 + httpResultFromError 重建（单测 + 活体复验通过）
+4. ✅ 重建彻底重来（活体：Rebuild → 新钥匙+新席位、旧席位全 revoked、封禁保留、旧邀请合法信封 POST 403 revoked、连接恢复 ok）
+5. ✅ 老 relay 指路（活体：无席位老 v2 假 relay → 「relay version too old — re-run install.sh」Notice + failed）
+6. ✅ 已配置迁移（活体：ownerToken 空时 rebuildRoomFlow 强制弹 SetupModal 粘 S；老 relay 连接 failed + 指路）
+7. ◐ 房主名册行（活体：getRoomSeats 返回封禁名单、kick 后 bans 更新）；未绑定席位行/Allow again/非房主 ✕ 忘记联系人的 UI 点击路径待手动（渲染与 host 方法单测已钉）
 8. 待手动（ubuntu 服务器）：install.sh Linux 活体——双 token 生成/幂等保留、RELAY_ROTATE 只换 roomToken、RELAY_OWNER_TOKEN seed、状态目录权限、admin/seats 健康检查、S 打印可解析（沙盒干跑 5 用例已过，真实 systemd 待活体）
 9. 待手动（用户设备）：移动端 HMAC/WebCrypto 活体——iOS/Android 各一台签发/验证席位 ticket、进加密房间互看
 10. 待手动：多设备——同 vault 第二台设备经 data.json 同步自动带钥匙+席位进房；独立 vault 粘 I 进房；同 personId 多设备席位绑定不误拒

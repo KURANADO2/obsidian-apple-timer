@@ -33,6 +33,21 @@ export interface HttpResult {
 	body: string
 }
 
+/**
+ * Normalize a thrown requestUrl error into an HttpResult. Obsidian's requestUrl
+ * THROWS on non-2xx and the error carries `status` + `headers` but NOT the body.
+ * The relay mirrors the 403 revoked/banned marker into an `X-Seat-Error` header
+ * (room-ux spec §6.2 body contract stays for fetch clients), so reconstruct the
+ * body from that header here; other statuses pass through with an empty body.
+ */
+export function httpResultFromError(e: unknown): HttpResult {
+	const err = e as { status?: unknown; headers?: Record<string, string>; text?: unknown } | null
+	const status = typeof err?.status === 'number' ? err.status : 0
+	const seatError = err?.headers?.['x-seat-error']
+	if (seatError === 'revoked' || seatError === 'banned') return { status, body: JSON.stringify({ error: seatError }) }
+	return { status, body: typeof err?.text === 'string' ? err.text : '' }
+}
+
 export interface PresenceHttp {
 	post(url: string, token: string, bodyText: string, seat?: SeatCredentials): Promise<HttpResult>
 	get(url: string, token: string, seat?: SeatCredentials): Promise<HttpResult>

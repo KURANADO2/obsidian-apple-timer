@@ -91,10 +91,21 @@ function sendJson(res, status, obj) {
 	res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(body)) })
 	res.end(body)
 }
-/** 403 split (room-ux spec §6.2): revoked/banned carry a marker; other credential failures stay empty */
+/** 403 split (room-ux spec §6.2): revoked/banned carry a marker; other credential failures stay empty.
+ *  The marker rides BOTH the JSON body (fetch clients) and an X-Seat-Error header — Obsidian's
+ *  requestUrl throws on non-2xx and exposes headers but not the body, so the plugin reads the header. */
 function forbidden(res, error) {
-	if (error === 'revoked' || error === 'banned') sendJson(res, 403, { error })
-	else emptyStatus(res, 403)
+	if (error === 'revoked' || error === 'banned') {
+		const body = JSON.stringify({ error })
+		res.writeHead(403, {
+			'Content-Type': 'application/json',
+			'Content-Length': String(Buffer.byteLength(body)),
+			'X-Seat-Error': error,
+		})
+		res.end(body)
+	} else {
+		emptyStatus(res, 403)
+	}
 }
 
 function seatFromHeaders(req) {

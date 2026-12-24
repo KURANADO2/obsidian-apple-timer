@@ -179,6 +179,22 @@ describe('seat auth matrix', () => {
 	})
 })
 
+describe('403 X-Seat-Error header mirror (requestUrl exposes headers, not body)', () => {
+	test('revoked/banned 403 carries X-Seat-Error; empty 403 does not', async () => {
+		const seat = freshSeat('hdr')
+		await postPresence(base, 'hdr', seat)
+		await admin(base, 'kick', { personId: 'hdr' })
+		const revoked = await getRoom(base, seat)
+		expect(revoked.status).toBe(403)
+		expect(revoked.headers.get('x-seat-error')).toBe('revoked')
+		// a fresh unknown seat with a bad ticket → empty 403, no header
+		const bad = freshSeat('hdr2')
+		const res = await postPresence(base, 'hdr2', { ...bad, ticket: makeTicket(bad.seatId, bad.seatSecret, Date.now(), 'wrong-owner') })
+		expect(res.status).toBe(403)
+		expect(res.headers.get('x-seat-error')).toBeNull()
+	})
+})
+
 describe('admin auth (ownerToken, silence on failure)', () => {
 	test('roomToken on admin path → empty 404; ownerToken on room path → empty 404', async () => {
 		const a = await fetch(`${base}/apple-presence/v2/admin/seats`, { headers: { Authorization: `Bearer ${TOKEN}` } })

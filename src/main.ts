@@ -3,7 +3,7 @@ import { anchorFromActiveFile, anchorFromTask, getTaskContextAtCursor } from './
 import { ensureBlockId, newBlockId, parseTaskEstimate, setTaskEstimate } from './anchor/taskLine'
 import { broadcastName, shouldBroadcast } from './broadcast'
 import { dayKey } from './format/time'
-import { PresenceClient, type HttpResult, type PresenceHttp, type SeatCredentials } from './presence/client'
+import { PresenceClient, httpResultFromError, type HttpResult, type PresenceHttp, type SeatCredentials } from './presence/client'
 import { mergeByPerson, upsertSlots, visibleDiscovered, type PresencePanelState, type SlotEntry } from './presence/peerStore'
 import type { InviteRowModel } from './presence/invite'
 import { SyncFocusController } from './presence/syncController'
@@ -1501,16 +1501,16 @@ function obsidianPresenceHttp(): PresenceHttp {
 					body: bodyText,
 				})
 				return { status: r.status, body: r.text }
-			} catch {
-				return { status: 0, body: '' }
+			} catch (e) {
+				return httpResultFromError(e)
 			}
 		},
 		async get(url, token, seat): Promise<HttpResult> {
 			try {
 				const r = await requestUrl({ url, headers: headers(token, seat) })
 				return { status: r.status, body: r.text }
-			} catch {
-				return { status: 0, body: '' }
+			} catch (e) {
+				return httpResultFromError(e)
 			}
 		},
 	}

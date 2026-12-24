@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { PresenceClient, type PresenceClientConfig, type PresenceClientDeps, type HttpResult, type PresenceHttp, type SeatCredentials } from '../src/presence/client'
+import { PresenceClient, type PresenceClientConfig, type PresenceClientDeps, type HttpResult, type PresenceHttp, type SeatCredentials, httpResultFromError } from '../src/presence/client'
 import { type ConnectionState } from '../src/presence/protocol'
 import { generateRoomKey } from '../src/presence/crypto'
 import type { TimerSnapshot } from '../src/types'
@@ -148,5 +148,20 @@ describe('misconfiguration', () => {
 		h.clock.advance(0); await flush(); await flush()
 		expect(h.http.calls.length).toBe(0)
 		expect(h.conns).toEqual(['failed'])
+	})
+})
+
+describe('httpResultFromError (requestUrl throws on non-2xx, body unavailable)', () => {
+	test('403 with X-Seat-Error header reconstructs the revoked/banned body', () => {
+		expect(httpResultFromError({ status: 403, headers: { 'x-seat-error': 'revoked' } })).toEqual({ status: 403, body: '{"error":"revoked"}' })
+		expect(httpResultFromError({ status: 403, headers: { 'x-seat-error': 'banned' } })).toEqual({ status: 403, body: '{"error":"banned"}' })
+	})
+	test('403 without the header stays an empty body (silent credential failure)', () => {
+		expect(httpResultFromError({ status: 403, headers: {} })).toEqual({ status: 403, body: '' })
+	})
+	test('other non-2xx statuses are preserved; a bare throw normalizes to status 0', () => {
+		expect(httpResultFromError({ status: 404, headers: {} })).toEqual({ status: 404, body: '' })
+		expect(httpResultFromError(new Error('network down'))).toEqual({ status: 0, body: '' })
+		expect(httpResultFromError(null)).toEqual({ status: 0, body: '' })
 	})
 })
