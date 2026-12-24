@@ -23,7 +23,7 @@
  *
  * Privacy/security model: see relay/README.md. Unauthenticated or unknown
  * requests always get an empty 404 — the relay never admits it exists. Credential
- * failures on authenticated room requests get a 403: revoked/banned carry a body
+ * failures on authenticated room requests get a 403: revoked carries a body
  * marker, everything else is an empty 403 (silence discipline).
  */
 import http from 'node:http'
@@ -91,11 +91,11 @@ function sendJson(res, status, obj) {
 	res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(body)) })
 	res.end(body)
 }
-/** 403 split (room-ux spec §6.2): revoked/banned carry a marker; other credential failures stay empty.
+/** 403 split (room-ux spec §6.2, kick model B): revoked carries a marker; other credential failures stay empty.
  *  The marker rides BOTH the JSON body (fetch clients) and an X-Seat-Error header — Obsidian's
  *  requestUrl throws on non-2xx and exposes headers but not the body, so the plugin reads the header. */
 function forbidden(res, error) {
-	if (error === 'revoked' || error === 'banned') {
+	if (error === 'revoked') {
 		const body = JSON.stringify({ error })
 		res.writeHead(403, {
 			'Content-Type': 'application/json',
@@ -178,7 +178,9 @@ const server = http.createServer((req, res) => {
 			sendJson(res, 200, registry.list())
 			return
 		}
-		if (req.method === 'POST') {
+		// only kick/revoke are admin POST paths; anything else (e.g. the removed
+		// model-A unban) falls through to the silent 404 like an unknown path
+		if (req.method === 'POST' && (url.pathname === '/apple-presence/v2/admin/kick' || url.pathname === '/apple-presence/v2/admin/revoke')) {
 			readJsonBody(req, res, log, (body) => {
 				if (url.pathname === '/apple-presence/v2/admin/kick' && typeof body?.personId === 'string') {
 					registry.kick(body.personId)
@@ -190,12 +192,6 @@ const server = http.createServer((req, res) => {
 				if (url.pathname === '/apple-presence/v2/admin/revoke' && typeof body?.seatId === 'string') {
 					registry.revokeSeat(body.seatId)
 					deleteSlotsBySeatId(room, body.seatId)
-					log(200)
-					sendJson(res, 200, {})
-					return
-				}
-				if (url.pathname === '/apple-presence/v2/admin/unban' && typeof body?.personId === 'string') {
-					registry.unbanPersonId(body.personId)
 					log(200)
 					sendJson(res, 200, {})
 					return

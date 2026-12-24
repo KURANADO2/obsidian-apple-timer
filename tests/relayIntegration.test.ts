@@ -10,7 +10,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 /**
  * Integration tests against a REAL seat-authenticated relay process
  * (room-ux design 2026-12-24 §6.2/§6.4/§8): 404 silence, seat auth matrix,
- * TOFU + personId binding, kick closed loop, 403 revoked/banned vs empty split,
+ * TOFU + personId binding, kick closed loop (model B: revoke only, no ban),
+ * 403 revoked vs empty split,
  * admin ownerToken auth, rebuild revocation, polling zero-disk, v1 routes gone.
  */
 
@@ -208,17 +209,17 @@ describe('admin auth (ownerToken, silence on failure)', () => {
 		const res = await admin(base, 'seats', null, 'wrong-owner')
 		expect(res.status).toBe(404)
 	})
-	test('admin/seats returns roster + bans', async () => {
+	test('admin/seats returns roster only (no bans)', async () => {
 		const seat = freshSeat('grace')
 		await postPresence(base, 'grace', seat)
 		const list = await (await admin(base, 'seats', null)).json()
 		expect(list.seats.some((s: { seatId: string }) => s.seatId === seat.seatId)).toBe(true)
-		expect(Array.isArray(list.bans)).toBe(true)
+		expect(list.bans).toBeUndefined()
 	})
 })
 
 describe('kick closed loop', () => {
-	test('kick revokes + bans + deletes slots; victim 403 revoked; peer unaffected', async () => {
+	test('kick revokes seats + deletes slots; victim 403 revoked; peer unaffected', async () => {
 		const a = freshSeat('victim')
 		const b = freshSeat('peer')
 		await postPresence(base, 'victim', a)
@@ -236,11 +237,10 @@ describe('kick closed loop', () => {
 		expect(room.members.some((m: { personId: string }) => m.personId === 'victim')).toBe(false)
 		expect(room.members.some((m: { personId: string }) => m.personId === 'peer')).toBe(true)
 	})
-	test('kicked identity cannot bind a spare seat (banned); self-made seat without ticket rejected', async () => {
+	test('kicked identity CAN bind a fresh owner-signed seat (model B); self-made seat without ticket rejected', async () => {
 		const spare = freshSeat('victim') // new seatId, same personId, valid owner ticket
 		const res = await postPresence(base, 'victim', spare)
-		expect(res.status).toBe(403)
-		expect(await res.json()).toEqual({ error: 'banned' })
+		expect(res.status).toBe(200)
 		// self-made seat with NO valid ticket → empty 403
 		const fake = { seatId: 'ffffffffffffffff', seatSecret: 'selfmade', ticket: '0.00' }
 		const r2 = await postPresence(base, 'victim', fake)
@@ -250,10 +250,10 @@ describe('kick closed loop', () => {
 	test('kick is idempotent → 200', async () => {
 		expect((await admin(base, 'kick', { personId: 'victim' })).status).toBe(200)
 	})
-	test('unban then a fresh seat can register again', async () => {
-		expect((await admin(base, 'unban', { personId: 'victim' })).status).toBe(200)
-		const seat = freshSeat('victim')
-		expect((await postPresence(base, 'victim', seat)).status).toBe(200)
+	test('admin/unban endpoint is gone → empty 404', async () => {
+		const res = await admin(base, 'unban', { personId: 'victim' })
+		expect(res.status).toBe(404)
+		expect(await res.text()).toBe('')
 	})
 })
 
