@@ -105,11 +105,11 @@
 4. ✅ 重建彻底重来（活体：Rebuild → 新钥匙+新席位、旧席位全 revoked、旧邀请合法信封 POST 403 revoked、连接恢复 ok）
 5. ✅ 老 relay 指路（活体：无席位老 v2 假 relay → 「relay version too old — re-run install.sh」Notice + failed）
 6. ✅ 已配置迁移（活体：ownerToken 空时 rebuildRoomFlow 强制弹 SetupModal 粘 S；老 relay 连接 failed + 指路）
-7. ◐ 房主名册行（活体：getRoomSeats 返回名册、kick 后席位 revoked 更新；模型 B 无封禁行/Allow again）；未绑定席位行/非房主 ✕ 忘记联系人的 UI 点击路径待手动（渲染与 host 方法单测已钉）
+7. ◐ 房主名册行（活体：getRoomSeats 只返回 {seats} 无 bans、kick 后席位 revoked 更新、未绑定席位行 UI ✕→Revoke 吊销成功、全页无 Banned 行/Allow again；模型 B 无封禁行）；非房主 ✕ 忘记联系人的 UI 点击路径待手动（渲染与 host 方法单测已钉）
 8. 待手动（ubuntu 服务器）：install.sh Linux 活体——双 token 生成/幂等保留、RELAY_ROTATE 只换 roomToken、RELAY_OWNER_TOKEN seed、状态目录权限、admin/seats 健康检查、S 打印可解析（沙盒干跑 5 用例已过，真实 systemd 待活体）
 9. 待手动（用户设备）：移动端 HMAC/WebCrypto 活体——iOS/Android 各一台签发/验证席位 ticket、进加密房间互看
 10. 待手动：多设备——同 vault 第二台设备经 data.json 同步自动带钥匙+席位进房；独立 vault 粘 I 进房；同 personId 多设备席位绑定不误拒
-11. 待活体（踢人模型 B，2026-12-24 改单）：踢人→被踢者 PEERS/设置清空；房主 Copy 新邀请→被踢者粘贴即回房（单条 imported 通知、无「导入＋已被移除」矛盾）；旧吊销邀请→单条「邀请已失效」通知且不应用配置；未绑定席位行可吊销；Rebuild 保留可用
+11. ✅ 踢人模型 B 活体（2026-12-25 CDP，本地模型 B relay 127.0.0.1:8788，dev-vault 房主 + test-valut 成员双实例）：① UI ✕→确认框（新文案：吊销席位＋新邀请即回＋备用券 7 天＋彻底锁死靠 Rebuild）→Remove→被踢者「you have been removed from this room」Notice + relayUrl/seatId/联系人/Peers 全清；② 房主 Copy 新邀请→成员 Join 粘贴→单条 imported 通知 + 连接 ok + 双方互看，无「导入＋已被移除」矛盾；③ 旧吊销邀请 Join→单条「this invite is no longer valid」通知且配置不应用；④ 名册无 Banned 行/Allow again、admin/seats 无 bans 键、只 GET 注册的未绑定席位行 UI 可吊销；⑤ Rebuild 新文案（无 ban list kept）→旧席位全 revoked（含房主旧席位）+新钥匙+房主连接 ok+成员粘重建后新邀请回房 ok
 
 ## 完成后
 
